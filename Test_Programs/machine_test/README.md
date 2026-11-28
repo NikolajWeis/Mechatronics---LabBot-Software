@@ -5,7 +5,7 @@ page per subsystem:
 
 | Page | Axes | Keys (hold to jog, release = stop) |
 |---|---|---|
-| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), pump | ← / → = X, ↑ / ↓ = Y, **U / D** = the Z picked with the Z1/Z2 selector |
+| **Main controls** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), pump, **tube opener (servo)** | ← / → = X, ↑ / ↓ = Y, **U / D** = the Z picked with the Z1/Z2 selector |
 | **Tray carrier & collector** | tray carrier, tray collector | ← / → = carrier, ↑ / ↓ = collector |
 | **Tube shaker** | tube shaker | ← / → |
 | **Excenter shaker** | excenter shaker | ← / → |
@@ -40,6 +40,32 @@ Each page has:
 | Tray collector | A4 A4988 | J35 | 6 / 7 | GPB0 · J29 "inside" |
 | Excenter shaker | A2 A4988 | J33 | 2 / 3 | GPB2 · J31 "MagBeads index" |
 | Tube shaker | A1 A4988 | J32 | 0 / 1 | GPB5 · J28 |
+
+**Tube opener (servo).** It uses the extra-DC-motor output **J3**, plus a buck
+converter on **J27**:
+
+```
+J27 pin 1 (+12 V) ──── buck IN+          J27 pins 3 + 4 (I2C SCL/SDA): NOT connected, insulated
+J27 pin 2 (GND)   ──── buck IN− / OUT− ── servo GND (brown/black)
+buck OUT+ (5–6 V) ──────────────────────── servo + (red)
+J3 pin 1 ──[10 kΩ]──┬───────────────────── servo SIGNAL (orange/yellow)
+                    └─[4.7 kΩ]── GND       J3 pin 2: NOT connected, insulated
+```
+
+- **J3 pin 1** is Teensy **pin 30**, driven through the L293D. It switches about
+  0 / 10.5 V, and the divider brings that down to about 3.4 V. **Never leave out
+  the divider.**
+- **Pin 31** (J3 pin 2) is held LOW.
+- Measure the buck converter's output **before** you connect the servo: it must
+  be 5–6 V.
+- The servo is **off at startup** (no pulses) until the first command.
+- The **E-stop doesn't cut the servo's power** (the 12 V isn't switched by the
+  relay). So the firmware releases the servo when the safety chain opens, and
+  refuses new angles until it closes again.
+- **Pin 30 has no hardware PWM**, so the pulses come from Teensy's timer-based
+  `Servo` library. Its 544–2400 µs range is the same as the previous group's
+  `PWMServo`, so their angles still apply: **open 120°, close 5°, load/unload
+  15°**.
 
 **Endstops**
 - They are all read through the **MCP23017** at **0x20** on Wire2 (pins 24/25).
@@ -99,10 +125,38 @@ away in the homing direction.
 | **Zero** | Set position to 0 without homing |
 | Dots | Endstop state (X has two: X1 and X2) |
 
+**Home + position (tray collector).** There's an extra row under the homing:
+**After home: steps** (+ forward / − backward) and **speed**, plus a
+**⌂ Home + position** button.
+- It homes on the switch, then moves that many steps, e.g. to push the tray
+  against its walls so it always ends up in exactly the same place.
+- Positions still count from the switch (0), so after it the position shows
+  the step count you set.
+- If the extra steps go **toward the switch side**, turn off **Stop at switch**
+  for the collector. Otherwise the firmware refuses the move while the switch
+  is pressed.
+- Which axes have this row is set with `home_pos=True` in `gui/axes.py`.
+
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
-**Home all** (gantry page) homes in a safe order: **Z1 → Z2 → X → Y → pump**.
+**Home all** (Main controls page) homes in a safe order: **Z1 → Z2 → X → Y → pump**.
+
+### Tube-opener panel (Main controls page)
+
+| Control | What it does |
+|---|---|
+| **Open / Close / Load / unload** | Turn the servo to that preset angle. The angles next to the buttons can be edited (defaults 120° / 5° / 15°) and are remembered |
+| **Angle + Set** (or Enter) | Turn the servo to any angle from 0 to 120° |
+| **Release (off)** | Stop the pulses, so the servo goes limp |
+| Angle display | The last commanded angle, or "off" |
+
+A servo gives **no feedback**. The firmware reports "done" after an estimated
+travel time (0.3 s + 8 ms per degree, so about 1.3 s for 120°). Under load,
+for example a tight cap, it can take longer.
+
+STOP ALL / Esc releases the servo only if it's still moving. A servo that is
+holding a position keeps holding it.
 
 **Remembered between sessions** (`gui/settings.json`, loaded at start):
 - per axis: speed, home speed, steps, **Invert direction**, **Home toward**,
@@ -134,7 +188,54 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `MOVE` | an axis on the page | steps **from where it is now** (relative), **+ forward / − backward** | steps/s |
 | `GOTO` | an axis on the page | **absolute position** (0 = home); if it's already there, it holds | steps/s |
 | `HOME` | an axis on the page | – | homing speed |
+| `HOMEPOS` | tray collector | – (shows "panel") | – |
+
+A `HOMEPOS` row is **Home + position**. Its homing speed, steps and speed are
+**read from the collector's panel when the row runs**, so changing the panel
+changes every sequence that uses it. In the CSV the row is just
+`1,HOMEPOS,COLLECTOR,,`. **MOVE → GOTO** keeps a `MOVE` after a `HOMEPOS` as a
+`MOVE`, because the end position depends on the panel.
 | `WAIT` | – | pause in **ms** | – |
+| `SERVO` | `TUBE` (Main controls page only) | **angle** 0–120° | – |
+
+A `SERVO` row finishes after the estimated travel time. If the next step needs
+the cap fully open, put a `WAIT` in the same step, e.g. `SERVO TUBE 120` +
+`WAIT 1500`. The previous group waited 1.5 s after opening and 2 s after
+closing.
+
+**Named positions (tray page).** The **Positions** list to the right of the
+sequence holds named positions, saved in `gui/positions.json`:
+- the collector has **Collect** and **Wait for carrier**;
+- the carrier has **Tray 1–4 position 1/2**.
+
+A `GOTO` row can pick one of these in the **Position (GOTO)** dropdown instead
+of a number. Choose **Manual** to type a number as before.
+- **The value is looked up when the row runs**, so changing a position in the
+  list changes every sequence that uses it.
+- A name that is **not set** stops the run with a message.
+- In the CSV the name goes in the `position` column, with `steps` left empty.
+  Files without that column still load.
+
+Buttons in the list:
+- **Set value**: type a number for the selected position.
+- **Use current**: take the axis's position right now. Jog there **after
+  homing**, then press it.
+- **Go to**: drive the axis there at the panel's speed, to check the position.
+- **Add new** / **Remove**: add or delete a name. Names can't be renamed,
+  because sequences refer to them.
+
+**Speeds.** Every position has a **speed**. Under the list, **Sequence default
+speeds** sets a **home speed** and a **move speed** per axis.
+
+In the sequence editor, the speed has an **auto** tick box, which is ticked by
+default. An auto row (empty speed in the CSV) runs at:
+1. the position's speed, for a named GOTO;
+2. otherwise the axis's default: home speed for HOME, move speed for MOVE/GOTO;
+3. otherwise the axis panel's Speed / Home speed.
+
+Untick **auto** to type a speed for that one row. Like the positions, auto
+speeds are looked up when the row runs. The table shows e.g. `auto 775`.
+`positions.json` also stores the defaults.
 
 **Building a sequence**
 - Set **Step**, fill in the row, then press:
@@ -147,6 +248,9 @@ Each page has its own sequence, using only that page's axes. Every row has a
 - **▲ Earlier step / ▼ Later step** change the selected row's step number by
   one. Use them to join a row to the step before or after.
 - **Renumber** closes gaps, so the steps become 1, 2, 3…
+- **MOVE → GOTO** turns relative `MOVE` rows into absolute `GOTO` rows with the
+  same motion, counting from each axis's `HOME` in the sequence. A `MOVE`
+  before the axis is homed stays a `MOVE`. Save CSV afterwards.
 - **Remove** and **Clear** edit the list.
 - The table shades each step in its own band.
 
@@ -192,6 +296,7 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 | `<axis> H [sps]` | home (default 100 steps/s) |
 | `<axis> INV 0\|1` · `HD -1\|1` · `LIM 0\|1` | invert · homing direction · stop at switch |
 | `<axis> Z` · `?` · `W` | zero · report position · report switch |
+| `TUBE <deg>` · `TUBE OFF` · `TUBE S` · `TUBE ?` | tube-opener servo: angle 0–120 · release · stop (release if still moving) · report. Replies `TUBE OK`, `TUBE POS <deg>\|OFF`, `TUBE DONE`, `TUBE ERR …` |
 | `E 0\|1` | drivers off / on (all) |
 | `STOP` | stop all axes |
 | `SAFE?` · `I` · `STATUS` | safety · I2C scan · everything |
@@ -211,6 +316,12 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 - ✅ **On the machine (2026-11-26):** tray carrier and tray collector jog,
   home and run sequences (`tray_collect_v1/v2.csv`). Safety and I2C work.
 - ⬜ Not run yet: gantry X/Y/Z1/Z2, pump, tube shaker, excenter shaker.
+- ⬜ **Tube opener** (2026-11-28): firmware uploaded (`TUBE ?` answers `TUBE POS
+  OFF`), GUI and sequences tested in test mode. Not yet tested on the servo: it
+  waits for the J3 + divider + J27 buck wiring.
+
+Also new at startup: pins 26/27 (lid motor) and 8–12 (centrifuge buttons) are
+driven **LOW** (off / not pressed). Before, they were left floating.
 
 **Seen on the bench (2026-11-26):** the I2C bus to the MCP23017 locked up when
 the tray carrier reached its switch J24. All switches then read `?`, and the

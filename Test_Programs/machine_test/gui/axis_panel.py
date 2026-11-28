@@ -71,17 +71,39 @@ class AxisPanel(ttk.LabelFrame):
             box.bind("<Return>", lambda e: self.on_speed_changed())
             app.bind_jog_keys(box)
 
-        # --- row 3: steps
-        ttk.Label(self, text="Steps:").grid(row=3, column=0, sticky="e", **pad)
+        # --- row 3 (only axes with home_pos): Home + position = home, then move N steps
+        self.has_home_pos = bool(d.get("home_pos"))
+        r = 3
+        hp_controls = []
+        if self.has_home_pos:
+            hp = ttk.Frame(self)
+            hp.grid(row=r, column=0, columnspan=6, sticky="w", **pad)
+            ttk.Label(hp, text="After home:  steps").pack(side="left")
+            self.pos_steps_var = tk.StringVar(value=s["pos_steps"])
+            e1 = ttk.Entry(hp, textvariable=self.pos_steps_var, width=7)
+            e1.pack(side="left", padx=(3, 1))
+            ttk.Label(hp, text="(+ fwd / − back)   speed").pack(side="left")
+            self.pos_speed_var = tk.StringVar(value=s["pos_speed"])
+            e2 = ttk.Combobox(hp, textvariable=self.pos_speed_var, width=6, values=HOMING_SPEED_PRESETS)
+            e2.pack(side="left", padx=3)
+            self.b_home_pos = ttk.Button(hp, text="⌂ Home + position", command=self.home_pos)
+            self.b_home_pos.pack(side="left", padx=(6, 0))
+            for var in (self.pos_steps_var, self.pos_speed_var):
+                var.trace_add("write", lambda *_: app.schedule_save())
+            hp_controls = [e1, e2, self.b_home_pos]
+            r += 1
+
+        # --- steps
+        ttk.Label(self, text="Steps:").grid(row=r, column=0, sticky="e", **pad)
         self.steps_var = tk.StringVar(value=s["steps"])
         self.steps_entry = ttk.Entry(self, textvariable=self.steps_var, width=9)
-        self.steps_entry.grid(row=3, column=1, sticky="w", **pad)
+        self.steps_entry.grid(row=r, column=1, sticky="w", **pad)
         self.b_sback = ttk.Button(self, text="◀ Step", command=lambda: self.step(-1))
-        self.b_sback.grid(row=3, column=2, sticky="ew", **pad)
+        self.b_sback.grid(row=r, column=2, sticky="ew", **pad)
         self.b_sfwd = ttk.Button(self, text="Step ▶", command=lambda: self.step(+1))
-        self.b_sfwd.grid(row=3, column=3, sticky="ew", **pad)
+        self.b_sfwd.grid(row=r, column=3, sticky="ew", **pad)
         sw = ttk.Frame(self)
-        sw.grid(row=3, column=4, columnspan=2, sticky="e", **pad)
+        sw.grid(row=r, column=4, columnspan=2, sticky="e", **pad)
         self.dots = []
         for label in d["switches"]:
             c = tk.Canvas(sw, width=14, height=14, highlightthickness=0)
@@ -90,9 +112,9 @@ class AxisPanel(ttk.LabelFrame):
             self.dots.append(c)
         self.set_switches(["?"] * len(self.dots))
 
-        # --- row 4: direction settings
+        # --- direction settings
         opts = ttk.Frame(self)
-        opts.grid(row=4, column=0, columnspan=6, sticky="w", **pad)
+        opts.grid(row=r + 1, column=0, columnspan=6, sticky="w", **pad)
         self.invert_var = tk.BooleanVar(value=s["invert"])
         self.c_inv = ttk.Checkbutton(opts, text="Invert direction", variable=self.invert_var,
                                      command=self.on_invert)
@@ -110,10 +132,10 @@ class AxisPanel(ttk.LabelFrame):
                                      command=self.on_limit)
         self.c_lim.pack(side="left", padx=(8, 0))
 
-        # --- row 5: status
+        # --- status
         self.status_var = tk.StringVar(value="")
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555")
-        self.status_lbl.grid(row=5, column=0, columnspan=6, sticky="w", **pad)
+        self.status_lbl.grid(row=r + 2, column=0, columnspan=6, sticky="w", **pad)
 
         # Save automatically whenever a value is typed or picked (no Enter needed)
         for var in (self.speed_var, self.home_speed_var, self.steps_var):
@@ -121,13 +143,32 @@ class AxisPanel(ttk.LabelFrame):
 
         self.controls = [self.b_back, self.b_stop, self.b_fwd, self.b_zero, self.speed_box,
                          self.home_box, self.b_home, self.steps_entry, self.b_sback, self.b_sfwd,
-                         self.c_inv, self.r_hb, self.r_hf, self.c_lim]
+                         self.c_inv, self.r_hb, self.r_hf, self.c_lim] + hp_controls
 
     # ------------------------------------------------------------- settings
     def settings(self) -> dict:
-        return dict(speed=self.speed_var.get(), home_speed=self.home_speed_var.get(),
-                    steps=self.steps_var.get(), invert=self.invert_var.get(),
-                    home_dir=self.home_dir_var.get(), limit=self.limit_var.get())
+        s = dict(speed=self.speed_var.get(), home_speed=self.home_speed_var.get(),
+                 steps=self.steps_var.get(), invert=self.invert_var.get(),
+                 home_dir=self.home_dir_var.get(), limit=self.limit_var.get())
+        if self.has_home_pos:
+            s.update(pos_steps=self.pos_steps_var.get(), pos_speed=self.pos_speed_var.get())
+        return s
+
+    def home_pos_values(self, quiet=False):
+        """(home speed, extra steps, extra speed) from this panel, or None if invalid.
+        Used by the button AND by HOMEPOS rows in sequences (they follow this panel)."""
+        def get(var, name, lo, hi):
+            if not quiet:
+                return read_int(var, f"{self.name} {name}", lo, hi)
+            try:
+                v = int(float(var.get()))
+            except ValueError:
+                return None
+            return v if lo <= v <= hi else None
+        hs = get(self.home_speed_var, "homing speed", 1, MAX_SPEED)
+        n = get(self.pos_steps_var, "steps after home", -10_000_000, 10_000_000)
+        v = get(self.pos_speed_var, "speed after home", 1, MAX_SPEED)
+        return None if None in (hs, n, v) else (hs, n, v)
 
     def send_settings(self):
         """Bring the firmware in line with the GUI (after connecting)."""
@@ -166,7 +207,21 @@ class AxisPanel(ttk.LabelFrame):
             self.app.send(f"{self.name} {direction}")
 
     def stop(self):
+        for r in list(self.app.runners):          # e.g. a Home + position in progress
+            if self.name in r.pending:
+                r.abort(f"Stopped: {self.name} STOP")
         self.app.send(f"{self.name} S")
+
+    def home_pos(self):
+        """Home, then move the set number of steps (one HOMEPOS row, run on its own)."""
+        if self.home_pos_values() is None:
+            return
+        from sequence import SequenceRunner          # here: sequence imports axes only
+        self.status("Home + position: homing…")
+        row = dict(step=1, action="HOMEPOS", axis=self.name, steps="", speed="")
+        SequenceRunner(self.app, [row], on_finish=lambda msg, ok: self.status(
+            f"Home + position done ✔  (position = {self.pos_var.get()})" if ok else msg,
+            error=not ok)).start()
 
     def step(self, sign):
         n = read_int(self.steps_var, f"{self.name} steps", 1, 10_000_000)

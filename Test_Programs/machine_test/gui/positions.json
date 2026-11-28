@@ -1,0 +1,68 @@
+{
+  "positions": {
+    "COLLECTOR": [
+      {
+        "name": "Collect",
+        "pos": 23800,
+        "speed": 5600
+      },
+      {
+        "name": "Wait for carrier",
+        "pos": 14000,
+        "speed": 5600
+      }
+    ],
+    "CARRIER": [
+      {
+        "name": "Tray 1 position 1",
+        "pos": 7150,
+        "speed": 800
+      },
+      {
+        "name": "Tray 1 position 2",
+        "pos": 5150,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 2 position 1",
+        "pos": 12500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 2 position 2",
+        "pos": 14500,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 3 position 1",
+        "pos": 19500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 3 position 2",
+        "pos": 21200,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 4 position 1",
+        "pos": 26500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 4 position 2",
+        "pos": 28000,
+        "speed": 1600
+      }
+    ]
+  },
+  "defaults": {
+    "CARRIER": {
+      "home_speed": 2400,
+      "move_speed": 1600
+    },
+    "COLLECTOR": {
+      "home_speed": 3200,
+      "move_speed": 5600
+    }
+  }
+}

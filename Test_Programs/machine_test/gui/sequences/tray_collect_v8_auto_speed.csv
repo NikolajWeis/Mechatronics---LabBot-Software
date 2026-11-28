@@ -1,0 +1,10 @@
+step,action,axis,steps,speed,position
+1,HOME,CARRIER,,,
+1,HOME,COLLECTOR,,,
+2,GOTO,CARRIER,,,Tray 1 position 1
+2,GOTO,COLLECTOR,,,Collect
+5,HOME,COLLECTOR,,4800,
+6,WAIT,,1000,,
+7,GOTO,COLLECTOR,,,Wait for carrier
+8,GOTO,CARRIER,,,Tray 1 position 2
+9,HOME,COLLECTOR,,,

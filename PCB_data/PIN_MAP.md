@@ -77,6 +77,19 @@ controlled only by these direction pins: both LOW = off, one HIGH = run.
 
 Which direction (CW or CCW) opens the lid has **not** been verified.
 
+**J3 is used as the tube-opener servo signal** (user, 2026-11-28), because
+there's no free servo connector.
+- **J3 pin 1** (pin 30 → L293D 3A → 3Y) switches about **0 / 10.5 V**. Never
+  connect it to a servo directly.
+- A **10 kΩ / 4.7 kΩ divider** in the cable gives about 3.4 V on the servo's
+  signal input.
+- **J3 pin 2** (pin 31) is held LOW and left unconnected. It is **not GND**:
+  the L293D's low output sits about 1 V above ground.
+- The servo's power and GND come from a buck converter on **J27** (see I2C
+  below).
+- Pin 30 has no hardware PWM, so the firmware uses Teensy's timer-based
+  `Servo` library.
+
 ### Servos (5 V from PS1)
 
 | Function | Pin | Connector | Old |
@@ -94,6 +107,22 @@ Which direction (CW or CCW) opens the lid has **not** been verified.
 
 In Arduino code, pins 24/25 are the **`Wire2`** bus on the Teensy 4.1.
 J27 brings out 12 V, GND, SCL and SDA for off-board I2C devices.
+
+| J27 pin | Signal |
+|---|---|
+| 1 | +12 V |
+| 2 | GND |
+| 3 | I2C SCL (Teensy 24) |
+| 4 | I2C SDA (Teensy 25) |
+
+**Not on the schematic:** a **buck converter** hangs off J27. It takes 12 V
+from pin 1 and GND from pin 2, and powers the tube-opener servo at 5–6 V.
+**Pins 3 and 4 must stay unconnected and insulated.**
+
+The servo's signal used to be on pin 3 (SCL: the old servo pin 24). That made
+the servo twitch with the I2C traffic, and it was a likely cause of the I2C
+lock-ups (status item 9). From 2026-11-28 the signal goes to J3 instead (see
+the DC motors section).
 
 ### Safety
 
@@ -213,14 +242,14 @@ assuming the same pulleys and leadscrews.
 | # | Item | Status |
 |---|---|---|
 | 1 | J36→J37 cable built **reversed** as described above | **Built reversed** (user, 2026-11-23). **Partly confirmed (2026-11-26):** the tray carrier (M3, pins 4/5) and tray collector (M4, pins 6/7) run correctly in `machine_test`, so those four lines arrive right. M1/M2 (tube shaker / excenter shaker, pins 0–3) haven't been confirmed yet |
-| 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? Free pins: 16, 17, 33–37 | **OPEN.** There's no connector for it. Options: a bodge wire to free PWM pin 33/36/37 (with 5 V/GND from J9/J11), sharing J9/J11, or a connector in the next PCB revision. Never put it on J27 or pin 24 (I2C) |
+| 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? | **Decided (user, 2026-11-28):** the signal comes from **J3 pin 1** (pin 30, through the L293D) via a 10k/4.7k divider. Power comes from the buck converter on J27 (12 V/GND; SCL/SDA unconnected). Firmware: `TUBE <deg>` in `machine_test`. **Not yet tested on the servo.** Next PCB revision: add a proper servo connector on a free PWM pin (33/36/37) |
 | 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board |
 | 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
 | 5 | Lid motor: does CW (pin 26) open or close? | OPEN |
-| 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor still OPEN** |
+| 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |
 | 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | OPEN |
 | 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. Gantry (X/Y/Z), pump and shakers haven't been run yet |
-| 9 | **I2C bus lock-up** | **OPEN** (seen 2026-11-26). When the tray carrier reached its switch J24, the MCP23017 stopped answering: all switches read `?`, and the I2C scan hung even with the motors still. A Teensy reset brought it back. The cause isn't known: the switch/cable at J24 or motor noise. Isolate it: press J24 by hand with the drivers off, then run the carrier with J24 unplugged. The `machine_test` firmware now copes with it: it retries every 0.5 s, I2C runs at 100 kHz, and the GUI shows "ENDSTOPS OFFLINE" |
+| 9 | **I2C bus lock-up** | **Likely cause found (2026-11-28):** the tube-opener servo's signal wire was on J27 pin 3 (SCL). Moved to J3; confirm that the lock-up doesn't come back. **OPEN** (seen 2026-11-26). When the tray carrier reached its switch J24, the MCP23017 stopped answering: all switches read `?`, and the I2C scan hung even with the motors still. A Teensy reset brought it back. The cause isn't known: the switch/cable at J24 or motor noise. Isolate it: press J24 by hand with the drivers off, then run the carrier with J24 unplugged. The `machine_test` firmware now copes with it: it retries every 0.5 s, I2C runs at 100 kHz, and the GUI shows "ENDSTOPS OFFLINE" |
 
 When an item is resolved, update the table above **and** the copies in
 `README.md` ("Open questions") and `CLAUDE.md` ("Unresolved").

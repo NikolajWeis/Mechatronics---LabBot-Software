@@ -42,19 +42,21 @@
     },
     "CARRIER": {
       "speed": "800",
-      "home_speed": "800",
-      "steps": "62",
+      "home_speed": "2400",
+      "steps": "500",
       "invert": false,
       "home_dir": -1,
       "limit": false
     },
     "COLLECTOR": {
-      "speed": "2400",
-      "home_speed": "800",
-      "steps": "12",
+      "speed": "3200",
+      "home_speed": "4800",
+      "steps": "19",
       "invert": false,
       "home_dir": -1,
-      "limit": false
+      "limit": false,
+      "pos_steps": "-100",
+      "pos_speed": "100"
     },
     "TUBESHAKER": {
       "speed": "1600",
@@ -87,63 +89,224 @@
           "action": "HOME",
           "axis": "CARRIER",
           "steps": "",
-          "speed": 2400
+          "speed": 2400,
+          "position": ""
         },
         {
           "step": 1,
           "action": "HOME",
           "axis": "COLLECTOR",
           "steps": "",
-          "speed": 3200
+          "speed": 3200,
+          "position": ""
         },
         {
           "step": 2,
-          "action": "MOVE",
+          "action": "GOTO",
           "axis": "CARRIER",
-          "steps": 7150,
-          "speed": 775
+          "steps": "",
+          "speed": 775,
+          "position": "Tray 1 position 1"
         },
         {
           "step": 2,
-          "action": "MOVE",
+          "action": "GOTO",
           "axis": "COLLECTOR",
-          "steps": 24200,
-          "speed": 5600
+          "steps": "",
+          "speed": 5600,
+          "position": "Collect"
         },
         {
           "step": 5,
-          "action": "HOME",
+          "action": "HOMEPOS",
           "axis": "COLLECTOR",
           "steps": "",
-          "speed": 4800
+          "speed": "",
+          "position": ""
         },
         {
           "step": 6,
           "action": "WAIT",
           "axis": "",
           "steps": 1000,
-          "speed": ""
+          "speed": "",
+          "position": ""
         },
         {
           "step": 7,
-          "action": "MOVE",
+          "action": "GOTO",
           "axis": "COLLECTOR",
-          "steps": 23750,
-          "speed": 5600
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
         },
         {
           "step": 8,
-          "action": "MOVE",
+          "action": "GOTO",
           "axis": "CARRIER",
-          "steps": -2000,
-          "speed": 1600
+          "steps": "",
+          "speed": 1600,
+          "position": "Tray 1 position 2"
         },
         {
           "step": 9,
-          "action": "HOME",
+          "action": "GOTO",
           "axis": "COLLECTOR",
           "steps": "",
-          "speed": 3200
+          "speed": 3200,
+          "position": "Wait for carrier"
+        },
+        {
+          "step": 10,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 2 position 1"
+        },
+        {
+          "step": 11,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
+        },
+        {
+          "step": 12,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 2 position 2"
+        },
+        {
+          "step": 13,
+          "action": "HOMEPOS",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": "",
+          "position": ""
+        },
+        {
+          "step": 14,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
+        },
+        {
+          "step": 15,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 2 position 1"
+        },
+        {
+          "step": 16,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Wait for carrier"
+        },
+        {
+          "step": 17,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 3 position 1"
+        },
+        {
+          "step": 18,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
+        },
+        {
+          "step": 19,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 3 position 2"
+        },
+        {
+          "step": 20,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Wait for carrier"
+        },
+        {
+          "step": 21,
+          "action": "HOMEPOS",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": "",
+          "position": ""
+        },
+        {
+          "step": 22,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
+        },
+        {
+          "step": 23,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 3 position 1"
+        },
+        {
+          "step": 24,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Wait for carrier"
+        },
+        {
+          "step": 25,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 4 position 1"
+        },
+        {
+          "step": 26,
+          "action": "GOTO",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200,
+          "position": "Collect"
+        },
+        {
+          "step": 27,
+          "action": "GOTO",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 3200,
+          "position": "Tray 4 position 2"
+        },
+        {
+          "step": 28,
+          "action": "HOMEPOS",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": "",
+          "position": ""
         }
       ],
       "repeat": "1"
@@ -159,19 +322,29 @@
           "action": "MOVE",
           "axis": "EXSHAKER",
           "steps": 1700,
-          "speed": 8000
+          "speed": 8000,
+          "position": ""
         },
         {
           "step": 2,
           "action": "MOVE",
           "axis": "EXSHAKER",
           "steps": -1700,
-          "speed": 8000
+          "speed": 8000,
+          "position": ""
         }
       ],
       "repeat": "10"
     }
   },
   "window_size": "1536x931",
-  "port": "COM5"
+  "port": "COM5",
+  "servos": {
+    "TUBE": {
+      "open": "120",
+      "close": "15",
+      "load": "15",
+      "angle": "60"
+    }
+  }
 }

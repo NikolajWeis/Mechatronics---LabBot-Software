@@ -36,7 +36,18 @@
 //   STOP                stop all axes
 //   SAFE?               report safety state
 //   I                   I2C scan on Wire2
-//   STATUS              SAFETY + every axis' POS and SWITCH
+//   STATUS              SAFETY + every axis' POS and SWITCH (+ TUBE POS)
+//
+// Tube-opener servo (on the extra-DC-motor output J3, see PIN_MAP.md):
+//   Teensy pin 30 -> L293D (U1) 3A -> J3 pin 1 (~0/10.5 V) -> 10k/4.7k divider in the
+//   cable -> servo signal. Servo power: 5 V buck converter on J27 (12 V / GND).
+//   J3 pin 2 (pin 31) is kept LOW and must be left unconnected.
+//   TUBE <deg>          turn the servo to 0..120 deg (refused while safety is open)
+//   TUBE OFF            stop the pulses (servo goes limp)
+//   TUBE S              stop: like OFF if the servo is still moving
+//   TUBE ?              report the angle
+//   Replies: TUBE OK | TUBE ERR <why> | TUBE POS <deg>|OFF | TUBE DONE (after the
+//   estimated travel time; a servo gives no feedback)
 //
 // Replies:
 //   READY
@@ -49,12 +60,27 @@
 #include <Arduino.h>
 #include <AccelStepper.h>
 #include <Wire.h>
+#include <Servo.h>      // Teensy 4: timer-based, works on any pin (30 has no hardware PWM)
 
 // ---------------------------------------------------------------------------
 // Pins and constants
 // ---------------------------------------------------------------------------
 const uint8_t PIN_EN     = 13;   // EN for ALL drivers, active LOW, pull-up R20. LED on = disabled
 const uint8_t PIN_SAFETY = 32;   // LOW = safe (relay K1 on, +24V SAFE on). Pull-down R19
+// Tube opener servo on the extra-DC-motor H-bridge channel (J3). Same pulse range as
+// the previous group's PWMServo (544-2400 us), so their angles (5 / 15 / 120) still apply.
+const uint8_t PIN_TUBE_SERVO = 30;   // L293D 3A -> J3 pin 1
+const uint8_t PIN_J3_OTHER   = 31;   // L293D 4A -> J3 pin 2: always LOW, leave unconnected
+const int     TUBE_MIN_DEG   = 0;
+const int     TUBE_MAX_DEG   = 120;
+const int     TUBE_PULSE_MIN = 544;
+const int     TUBE_PULSE_MAX = 2400;
+const uint32_t TUBE_SETTLE_BASE_MS   = 300;   // estimated travel time = base + per degree
+const uint32_t TUBE_SETTLE_PER_DEG_MS = 8;
+// Outputs this program doesn't use, held at their "off / not pressed" level so that a
+// floating Teensy pin can't run the lid motor or press a centrifuge button:
+const uint8_t IDLE_LOW_PINS[] = {26, 27,              // lid motor (L293D 1A/2A, J2)
+                                 8, 9, 10, 11, 12};   // centrifuge buttons (HIGH = press)
 const uint8_t MCP_ADDR   = 0x20;
 const uint8_t MCP_IODIRA = 0x00;
 const uint8_t MCP_GPIOA  = 0x12;
@@ -143,6 +169,11 @@ bool     safetyOk       = false;
 uint8_t  safetyCount    = 0;
 bool     mcpOk          = false;
 uint32_t lastPollUs     = 0;
+
+Servo    tubeServo;
+int      tubeAngle      = -1;      // -1 = off (no pulses)
+bool     tubeBusy       = false;   // moving: DONE follows at tubeDoneAt
+uint32_t tubeDoneAt     = 0;
 
 char    lineBuf[64];
 uint8_t lineLen = 0;
@@ -293,6 +324,62 @@ void pollEndstops() {
 }
 
 // ---------------------------------------------------------------------------
+// Tube-opener servo
+// ---------------------------------------------------------------------------
+void reportTube() {
+    Serial.print("TUBE POS ");
+    if (tubeAngle < 0) Serial.println("OFF");
+    else               Serial.println(tubeAngle);
+}
+
+void tubeOff() {
+    if (tubeServo.attached()) tubeServo.detach();
+    pinMode(PIN_TUBE_SERVO, OUTPUT);
+    digitalWrite(PIN_TUBE_SERVO, LOW);
+    tubeAngle = -1;
+    tubeBusy = false;
+}
+
+void handleTube(const char* arg) {
+    if (!arg || strcmp(arg, "?") == 0) { reportTube(); return; }
+    if (strcmp(arg, "OFF") == 0) {
+        tubeOff();
+        Serial.println("TUBE OK");
+        reportTube();
+        return;
+    }
+    if (strcmp(arg, "S") == 0) {           // stop: a servo can only stop by going limp
+        bool wasBusy = tubeBusy;
+        if (wasBusy) tubeOff();
+        Serial.println("TUBE OK");
+        if (wasBusy) reportTube();
+        return;
+    }
+    char* end;
+    long deg = strtol(arg, &end, 10);
+    if (end == arg || (*end && *end != '.')) { Serial.println("TUBE ERR unknown command"); return; }
+    if (deg < TUBE_MIN_DEG || deg > TUBE_MAX_DEG) { Serial.println("TUBE ERR angle must be 0-120"); return; }
+    if (!safetyOk) { Serial.println("TUBE ERR safety open"); return; }
+    int from = (tubeAngle < 0) ? -1 : tubeAngle;
+    if (!tubeServo.attached()) tubeServo.attach(PIN_TUBE_SERVO, TUBE_PULSE_MIN, TUBE_PULSE_MAX);
+    tubeServo.write((int)deg);
+    // Unknown start (servo was off): assume the longest possible travel.
+    uint32_t travel = (from < 0) ? (TUBE_MAX_DEG - TUBE_MIN_DEG) : (uint32_t)abs((int)deg - from);
+    tubeAngle = (int)deg;
+    tubeBusy = true;
+    tubeDoneAt = millis() + TUBE_SETTLE_BASE_MS + travel * TUBE_SETTLE_PER_DEG_MS;
+    Serial.println("TUBE OK");
+}
+
+void serviceTube() {
+    if (tubeBusy && (int32_t)(millis() - tubeDoneAt) >= 0) {
+        tubeBusy = false;
+        reportTube();
+        Serial.println("TUBE DONE");
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Safety
 // ---------------------------------------------------------------------------
 void updateSafety() {
@@ -305,6 +392,12 @@ void updateSafety() {
     if (!safetyOk) {
         for (auto& a : axes) {
             if (a.mode != IDLE) { stopAxis(a); reply(a, "ERR safety open: motor power cut"); }
+        }
+        // The servo's 5 V (buck on J27, from +12 V) is NOT cut by the E-stop: release it.
+        if (tubeServo.attached()) {
+            tubeOff();
+            Serial.println("TUBE ERR safety open: servo released");
+            reportTube();
         }
     }
 }
@@ -507,6 +600,8 @@ void handleCommand(char* line) {
     char* t1 = strtok(nullptr, " ");
     char* t2 = strtok(nullptr, " ");
 
+    if (strcmp(t0, "TUBE") == 0) { handleTube(t1); return; }
+
     Axis* a = findAxis(t0);
     if (a) {
         if (!t1) { reply(*a, "ERR missing command"); return; }
@@ -524,6 +619,7 @@ void handleCommand(char* line) {
         Serial.println("SYS OK");
     } else if (strcmp(t0, "STOP") == 0) {
         stopAll();
+        if (tubeBusy) { tubeOff(); reportTube(); }   // a moving servo stops by going limp
         Serial.println("SYS OK");
     } else if (strcmp(t0, "SAFE?") == 0) {
         reportSafety();
@@ -535,6 +631,7 @@ void handleCommand(char* line) {
         reportSafety();
         if (!mcpOk) Serial.println("SYS ERR endstops unavailable (MCP23017 not answering)");
         for (auto& ax : axes) { reportPos(ax); reportSwitch(ax); }
+        reportTube();
         Serial.println("SYS OK");
     } else {
         Serial.println("SYS ERR unknown command");
@@ -564,6 +661,10 @@ void setup() {
     pinMode(PIN_EN, OUTPUT);
     setEnabled(false);                     // drivers off until the user enables them
     pinMode(PIN_SAFETY, INPUT);            // external pull-down R19
+    for (uint8_t p : IDLE_LOW_PINS) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
+    pinMode(PIN_J3_OTHER, OUTPUT);
+    digitalWrite(PIN_J3_OTHER, LOW);
+    tubeOff();                             // no servo pulses until the first TUBE command
 
     for (auto& m : motors) m.st.setMaxSpeed(MAX_SPEED);   // upper limit for setSpeed()
     for (auto& a : axes) applyDirInvert(a);
@@ -591,5 +692,6 @@ void loop() {
     readSerial();
     updateSafety();
     pollEndstops();
+    serviceTube();
     for (auto& a : axes) service(a);
 }

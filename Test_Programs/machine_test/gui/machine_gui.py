@@ -2,7 +2,8 @@
 machine_gui.py  --  Machine test GUI for OUR PCB (Teensy 4.1, ../firmware).
 
 Pages (tabs):
-  Gantry & toolhead        X (X1 + X2, opposite directions), Y, Z1, Z2, pump
+  Main controls            X (X1 + X2, opposite directions), Y, Z1, Z2, pump,
+                           tube opener (servo)
   Tray carrier & collector
   Tube shaker
   Excenter shaker
@@ -10,7 +11,7 @@ Every page: run / step / home each axis, change direction, and a sequence
 (queue) that can be saved to / loaded from CSV.
 
 Keys (only on the page that is shown; HOLD a key to jog, release = stop):
-  Gantry:  ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
+  Main:    ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
   Tray:    ← / → = tray carrier,  ↑ / ↓ = tray collector
   Shakers: ← / →
   Esc = STOP ALL
@@ -33,10 +34,12 @@ from tkinter import messagebox, ttk
 import serial
 import serial.tools.list_ports
 
-from axes import AXES, DEFAULT_AXIS_SETTINGS, HOME_ALL_ORDER, PAGES
+from axes import AXES, DEFAULT_AXIS_SETTINGS, HOME_ALL_ORDER, PAGES, SERVOS
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
 from sequence import SequencePanel, SequenceRunner
+from servo_panel import ServoPanel
+from positions import PositionsPanel, PositionStore, SpeedsPanel
 
 POLL_MS = 30
 REPLY_TIMEOUT_MS = 1500
@@ -64,10 +67,14 @@ class MachineGUI:
         self.jogging: dict[str, str] = {}        # keysym -> axis being jogged
         self.jog_boxes = []                      # comboboxes where the jog keys still work
         self.panels: dict[str, AxisPanel] = {}
+        self.servo_panels: dict[str, ServoPanel] = {}
         self.seq_panels: dict[str, SequencePanel] = {}
         self.save_after_id = None
         self.loading = True                      # don't save while the window is being built
         self.settings = self._load_settings()
+        self.positions = PositionStore()         # named positions (gui/positions.json)
+        self.positions.listeners.append(
+            lambda: [sp.refresh_positions() for sp in self.seq_panels.values()])
         size = self.settings.get("window_size")
         if isinstance(size, str) and "x" in size:
             try:
@@ -173,7 +180,18 @@ class MachineGUI:
                 p = AxisPanel(left, self, ax)
                 p.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
                 self.panels[ax] = p
-            sp = SequencePanel(page, self, title, axes)
+            servos = [n for n, s in SERVOS.items() if s["page"] == key]
+            for j, name in enumerate(servos):              # next free slots after the axes
+                i = len(axes) + j
+                sv = ServoPanel(left, self, name)
+                sv.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
+                self.servo_panels[name] = sv
+            if any(ax in self.positions.data for ax in axes):   # right of the sequence:
+                right = ttk.Frame(page)
+                right.grid(row=0, column=2, sticky="nsew", padx=4, pady=4)
+                PositionsPanel(right, self, axes).grid(row=0, column=0, sticky="nsew")
+                SpeedsPanel(right, self, axes).grid(row=1, column=0, sticky="nsew", pady=(6, 0))
+            sp = SequencePanel(page, self, title, axes, servos=servos)
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
             page.columnconfigure(1, weight=1)
             self.seq_panels[key] = sp
@@ -208,7 +226,7 @@ class MachineGUI:
                                           "(check J21 / J22 / J23)", bg="#d9534f")
 
     def _set_connected_ui(self, on):
-        for p in self.panels.values():
+        for p in list(self.panels.values()) + list(self.servo_panels.values()):
             p.set_enabled(on)
         for w in (self.c_enable, self.b_stop_all, self.b_i2c, self.b_home_all):
             w.configure(state="normal" if on else "disabled")
@@ -269,6 +287,7 @@ class MachineGUI:
             return
         self.save_after_id = None
         self.settings["axes"] = {n: p.settings() for n, p in self.panels.items()}
+        self.settings["servos"] = {n: p.settings() for n, p in self.servo_panels.items()}
         self.settings["z_key"] = self.zsel_var.get()
         self.settings["page"] = self.current_page()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
@@ -415,6 +434,10 @@ class MachineGUI:
                 r.on_reply(head, words[1:])
             if len(words) > 1 and words[1] == "POS":
                 return                            # too many to log
+        elif head in self.servo_panels:
+            self.servo_panels[head].handle(words[1:])
+            for r in list(self.runners):
+                r.on_reply(head, words[1:])
         elif head == "SAFETY":
             self._set_safety(line.endswith("1"))
         elif head == "I2C":
@@ -480,7 +503,7 @@ class MachineGUI:
         rows = [dict(action="HOME", axis=ax, steps="", speed=self._home_speed(ax))
                 for ax in HOME_ALL_ORDER]
         if any(r["speed"] is None for r in rows):
-            messagebox.showwarning("Home all", "Check the homing speeds on the gantry page.")
+            messagebox.showwarning("Home all", "Check the homing speeds on the Main controls page.")
             return
         runner = SequenceRunner(self, rows,              # no step numbers: one axis at a time
                                 on_step=lambda gi, step, grp, rep: self.home_all_var.set(

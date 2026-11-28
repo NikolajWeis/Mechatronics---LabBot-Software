@@ -15,6 +15,8 @@ MAX_SPEED = 8000              # must match MAX_SPEED in the firmware
 #   switches  endstop labels (X has two)
 #   back/fwd  button names for the two directions
 #   limit     default for "Stop at endstop" (off for rotating shakers with an index switch)
+#   home_pos  True = has "Home + position": home, then move a set number of steps
+#             (e.g. to push the tray against its walls). Panel + sequence action HOMEPOS
 AXES = {
     "X": dict(title="X  (X1 + X2, opposite directions)",
               info="U2 J14 + U3 J16 · endstops X1 J4, X2 J10",
@@ -30,7 +32,8 @@ AXES = {
     "CARRIER": dict(title="Tray carrier", info="A3 A4988 J34 · endstop J24 (chain home)",
                     switches=["Carrier"], back="Backward", fwd="Forward", limit=True),
     "COLLECTOR": dict(title="Tray collector", info="A4 A4988 J35 · endstop J29 (inside)",
-                      switches=["Collector"], back="Backward", fwd="Forward", limit=True),
+                      switches=["Collector"], back="Backward", fwd="Forward", limit=True,
+                      home_pos=True),
     "TUBESHAKER": dict(title="Tube shaker", info="A1 A4988 J32 · index switch J28",
                        switches=["Index"], back="Backward", fwd="Forward", limit=False),
     "EXSHAKER": dict(title="Excenter shaker", info="A2 A4988 J33 · index switch J31 (MagBeads)",
@@ -40,7 +43,8 @@ AXES = {
 # Pages: (key, tab title, axes, key bindings {keysym: (axis or "ZSEL", direction)})
 # Direction "F" = forward, "B" = backward. "ZSEL" = the Z chosen with the Z1/Z2 selector.
 PAGES = [
-    ("gantry", "Gantry & toolhead", ["X", "Y", "Z1", "Z2", "PUMP"],
+    # the key stays "gantry" so saved settings and sequences keep working
+    ("gantry", "Main controls", ["X", "Y", "Z1", "Z2", "PUMP"],
      {"Left": ("X", "B"), "Right": ("X", "F"),
       "Up": ("Y", "F"), "Down": ("Y", "B"),
       "u": ("ZSEL", "B"), "d": ("ZSEL", "F")}),
@@ -60,8 +64,40 @@ KEY_HINTS = {
     "TUBESHAKER": "← / →", "EXSHAKER": "← / →",
 }
 
-# "Home all" order on the gantry page: Z up first, then X / Y, then the pump
+# "Home all" order on the Main controls page: Z up first, then X / Y, then the pump
 HOME_ALL_ORDER = ["Z1", "Z2", "X", "Y", "PUMP"]
 
+# Named positions (absolute steps from home) that GOTO rows can pick instead of a number.
+# These are only the DEFAULTS for a new gui/positions.json; edit them in the GUI
+# (Positions list on the page), not here. None = not set yet (a GOTO to it is refused).
+# Tray 1 values taken from tray_collect_v6_goto.csv (2026-11-28).
+# (name, position, speed); speed None = the axis' default move speed below.
+DEFAULT_POSITIONS = {
+    "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
+    "CARRIER": [("Tray 1 position 1", 7150, 775), ("Tray 1 position 2", 5150, 1600),
+                ("Tray 2 position 1", None, None), ("Tray 2 position 2", None, None),
+                ("Tray 3 position 1", None, None), ("Tray 3 position 2", None, None),
+                ("Tray 4 position 1", None, None), ("Tray 4 position 2", None, None)],
+}
+
+# Default speeds for sequence rows whose speed is "auto" (empty). None = the axis panel's
+# Speed / Home speed. Edited in the GUI (Sequence default speeds); these seed positions.json.
+DEFAULT_SEQ_SPEEDS = {
+    "CARRIER": {"home_speed": 2400, "move_speed": 1600},
+    "COLLECTOR": {"home_speed": 3200, "move_speed": 5600},
+}
+
+# Servos (no steps, no endstop): name -> settings. Must match the firmware ("TUBE ...").
+#   page     the page whose panel and sequence can use it
+#   presets  (key, button text, default angle). Defaults = the previous group's
+#            tube_opener_station.py: open 120, close 5, load/unload 15.
+SERVOS = {
+    "TUBE": dict(title="Tube opener  (servo)",
+                 info="signal: J3 pin 1 (Teensy 30) via 10k/4.7k divider · 5 V: buck on J27",
+                 page="gantry", min=0, max=120,
+                 presets=[("open", "Open", 120), ("close", "Close", 5), ("load", "Load / unload", 15)]),
+}
+
 DEFAULT_AXIS_SETTINGS = dict(speed="400", home_speed="100", steps="200",
-                             invert=False, home_dir=-1)
+                             invert=False, home_dir=-1,
+                             pos_steps="0", pos_speed="100")    # Home + position

@@ -27,7 +27,12 @@ of it into another folder when asked. Writing *into* it is never allowed.
 |---|---|
 | `Data_from_last_group_maynotbechanged/` | Read-only reference (see above) |
 | `Software_LabBot-main/` | **Our working copy** of the program. All changes to the main program go here |
-| `Test_Programs/` | Small standalone scripts that test one subsystem at a time and verify the new PCB. Each test has its own subfolder with a README. Existing: `stepper_test/` (2 independent A4988 steppers + homing endstops on an Arduino Uno: PlatformIO firmware in `firmware/`, tkinter GUI in `gui/`; protocol prefixes every command/reply with the motor number). Working on the bench; open issues are listed in its README section 5. Also `pcb_test/`: bring-up of OUR PCB on the Teensy 4.1 (dropdown selects any of the 10 drivers: TMC2209 X1/X2/Y/Z1/Z2/PUMP = U2–U7 and A4988 M1–M4 = A1–A4; motion and the STEP/DIR pin test go to the selected one; safety pin 32, pin test, I2C scan on Wire2), with a staged procedure in its README. Also `machine_test/`: the paged control program, **in use on the real PCB** (pages for gantry+toolhead, tray carrier+collector, tube shaker, excenter shaker). Axis-prefixed protocol (`X F`, `CARRIER M 400` relative, `CARRIER G 24000` absolute, global `E`/`STOP`/`SAFE?`/`I`/`STATUS`); X1+X2 move together with X2 opposite; homing on MCP23017 endstops (NC); constant speed, no ramp. Per-page sequences: rows with a **step number**, same step = run in parallel; actions `MOVE`/`GOTO`/`HOME`/`WAIT`; CSV header `step,action,axis,steps,speed` (old files without `step` load as one row per step). `SimLink` test mode. GUI settings auto-save to `gui/settings.json` (½ s after a change). The user's own sequences are in `gui/sequences/` (e.g. `tray_collect_v1.csv`, `tray_collect_v2.csv`): don't change their behaviour without asking. The Teensy is on **COM5** |
+| `Test_Programs/` | Small standalone scripts that test one subsystem at a time and verify the new PCB. Each test has its own subfolder with a README. Existing: `stepper_test/` (2 independent A4988 steppers + homing endstops on an Arduino Uno: PlatformIO firmware in `firmware/`, tkinter GUI in `gui/`; protocol prefixes every command/reply with the motor number). Working on the bench; open issues are listed in its README section 5. Also `pcb_test/`: bring-up of OUR PCB on the Teensy 4.1 (dropdown selects any of the 10 drivers: TMC2209 X1/X2/Y/Z1/Z2/PUMP = U2–U7 and A4988 M1–M4 = A1–A4; motion and the STEP/DIR pin test go to the selected one; safety pin 32, pin test, I2C scan on Wire2), with a staged procedure in its README. Also `machine_test/`: the paged control program, **in use on the real PCB** (pages: **Main controls** = gantry + toolhead + tube-opener servo (page key still `gantry`), tray carrier+collector, tube shaker, excenter shaker). Tube opener: `TUBE <deg>`/`OFF`/`S`/`?`, pin 30 via J3, `Servo` library, 0–120°, sequence action `SERVO` (Main controls only). Axis-prefixed protocol (`X F`, `CARRIER M 400` relative, `CARRIER G 24000` absolute, global `E`/`STOP`/`SAFE?`/`I`/`STATUS`); X1+X2 move together with X2 opposite; homing on MCP23017 endstops (NC); constant speed, no ramp. Per-page sequences: rows with a **step number**, same step = run in parallel; actions `MOVE`/`GOTO`/`HOME`/`HOMEPOS`/`WAIT`/`SERVO`; CSV header `step,action,axis,steps,speed,position` (old files without `step` load as one row per step, without `position` = manual GOTO numbers). **Values that are looked up when a row runs:**
+- a named GOTO (`position` column) uses `gui/positions.json`;
+- an empty speed means "auto": the position's speed, then the axis default home/move speed (also in `positions.json`), then the axis panel's speed;
+- `HOMEPOS` uses the axis panel's "After home" steps and speed (collector only, `home_pos=True` in `axes.py`).
+
+So editing a position or a speed changes every sequence that uses it. `positions.json` is the user's machine data: don't overwrite it, and back it up in tests. Files: `positions.py` (store + Positions/Speeds panels), `servo_panel.py`, `sequence.py` (runner, editor, CSV, MOVE → GOTO). `SimLink` test mode. GUI settings auto-save to `gui/settings.json` (½ s after a change). The user's own sequences are in `gui/sequences/` (e.g. `tray_collect_v1.csv`, `tray_collect_v2.csv`): don't change their behaviour without asking. The Teensy is on **COM5** |
 | `PCB_data/` | Our KiCad project: the source of truth for pins and wiring. Top sheet `PCB_Kicad.kicad_sch` plus the sheets `a4988_motors`, `stepper_motors`, `dc_brush_motors` and `sikkerhed`; board file `PCB_Kicad.kicad_pcb`; custom footprints in `KICAD_LIBS.pretty/`. **Start with `PCB_data/PIN_MAP.md`**: the pin map plus the open questions. Update it whenever something is verified or changes |
 
 **Our PCB has changed a lot compared with the previous group's:** many pins
@@ -42,14 +47,14 @@ Flag them, ask the user, or leave a clear `TODO` that names the question. The
 details are in the status table at the end of `PCB_data/PIN_MAP.md`; keep that
 table and the copy in README.md in sync.
 
-1. **Tube-opener servo:** it has no pin or connector on the new board (old pin 24 is now I2C SCL). Never route it to J27 or pin 24.
+1. **Tube-opener servo:** decided by the user (2026-11-28): signal from J3 pin 1 (pin 30 through the L293D, about 10.5 V) via a 10k/4.7k divider; 5 V from a buck converter on J27 (12 V/GND; pins 3/4 = I2C must stay unconnected). Implemented in `machine_test`, **not yet tested on the servo**. Never put a servo signal on J27 or pin 24.
 2. **Microstepping jumpers JP1–JP10:** are they still bridged (1/16)? Not checked on the board.
 3. **J36→J37 cable:** built reversed (pin n → 9−n) per the user. M3/M4 run correctly, so pins 4–7 are right; M1/M2 (pins 0–3) aren't confirmed yet.
 4. **Endstop switch type:** the user says NC (2026-11-26), so HIGH = triggered. All inputs read "free" when unpressed, which fits NC, but pressing each switch hasn't been checked.
 5. **Lid motor direction** (pin 26 CW: open or close?).
-6. **What the extra DC motor and mini servos 1/2 drive.** (M1–M4 are answered: tube shaker, excenter shaker, tray carrier, tray collector; see PIN_MAP.md)
+6. **What mini servos 1/2 (J9/J11) drive.** (Answered: M1–M4 = tube shaker, excenter shaker, tray carrier, tray collector; the extra DC motor output J3 = tube-opener signal; see PIN_MAP.md)
 7. **Hardware verification is partial.** Verified: safety chain, I2C at 0x20, tray carrier + collector (jog, home, sequences). Not run yet: gantry X/Y/Z, pump, both shakers.
-8. **I2C bus lock-up:** the MCP23017 stopped answering when the carrier reached its switch J24, until a Teensy reset. Cause unknown (J24 wiring or motor noise).
+8. **I2C bus lock-up:** the MCP23017 stopped answering when the carrier reached its switch J24, until a Teensy reset. Likely cause: the tube-opener servo signal wire on J27 pin 3 (SCL); now moved to J3. Not yet confirmed that it's gone.
 
 ## Working with the test programs (lessons learned)
 
@@ -86,7 +91,14 @@ table and the copy in README.md in sync.
   - While the MCP23017 is offline, every I2C call can block for 16–50 ms, so
     never poll a dead bus in the motion loop.
 - Test GUI changes in test mode with a script, and **back up and restore
-  `gui/settings.json`** around it, because the GUI auto-saves.
+  `gui/settings.json` and `gui/positions.json`** around it, because the GUI
+  auto-saves both. Read positions with `pos_var` only after the motion has
+  finished: `SimLink` reports POS every 100 ms.
+- When converting the user's sequences (MOVE → GOTO, named positions, auto
+  speeds), save a **new file** (`_v6`, `_v7`, …) and check in test mode that it
+  sends the same commands as the original.
+- PowerShell 5.1 mangles `"` inside `python -c "…"`, and `Set-Content -Encoding
+  utf8` adds a BOM. Use the Edit tool or a script file in the scratchpad instead.
 - Motor directions and labels were set from the user's hardware tests. Don't
   change `*_INVERT_DIR`, `*_HOME_DIR` or the Up/Down labels without asking.
 - The user explains hardware behaviour in their own words. When something

@@ -93,6 +93,8 @@ class SimLink:
         self.axes = {name: _SimAxis(name) for name in AXES}
         self.enabled = False
         self.closed = False
+        self.tube_angle = None          # None = off (no pulses), like the firmware
+        self.tube_done_at = None
         self._say("READY")
         self._say("SAFETY 1")
         threading.Thread(target=self._tick_loop, daemon=True).start()
@@ -147,6 +149,9 @@ class SimLink:
     def _handle(self, line):
         tok = line.split()
         if not tok:
+            return
+        if tok[0] == "TUBE":
+            self._tube(tok[1] if len(tok) > 1 else "?")
             return
         a = self.axes.get(tok[0])
         if a is None:
@@ -277,6 +282,35 @@ class SimLink:
         else:
             self._reply(a, "ERR unknown command")
 
+    # ---------------------------------------------------------------- tube servo
+    def _tube_pos(self):
+        self._say(f"TUBE POS {'OFF' if self.tube_angle is None else self.tube_angle}")
+
+    def _tube(self, arg):
+        if arg == "?":
+            self._tube_pos()
+            return
+        if arg in ("OFF", "S"):
+            busy = self.tube_done_at is not None
+            if arg == "OFF" or busy:
+                self.tube_angle, self.tube_done_at = None, None
+            self._say("TUBE OK")
+            if arg == "OFF" or busy:
+                self._tube_pos()
+            return
+        try:
+            deg = int(float(arg))
+        except ValueError:
+            self._say("TUBE ERR unknown command")
+            return
+        if not 0 <= deg <= 120:
+            self._say("TUBE ERR angle must be 0-120")
+            return
+        travel = 120 if self.tube_angle is None else abs(deg - self.tube_angle)
+        self.tube_angle = deg
+        self.tube_done_at = time.time() + (300 + 8 * travel) / 1000
+        self._say("TUBE OK")
+
     def _global(self, tok):
         cmd = tok[0]
         if cmd == "E":
@@ -291,6 +325,9 @@ class SimLink:
         elif cmd == "STOP":
             for a in self.axes.values():
                 self._stop(a)
+            if self.tube_done_at is not None:
+                self.tube_angle, self.tube_done_at = None, None
+                self._tube_pos()
             self._say("SYS OK")
         elif cmd == "SAFE?":
             self._say("SAFETY 1")
@@ -301,6 +338,7 @@ class SimLink:
             for a in self.axes.values():
                 self._pos(a)
                 self._switch(a)
+            self._tube_pos()
             self._say("SYS OK")
         else:
             self._say("SYS ERR unknown command")
@@ -315,6 +353,10 @@ class SimLink:
             with self.lock:
                 for a in self.axes.values():
                     self._tick(a, dt, now)
+                if self.tube_done_at is not None and now >= self.tube_done_at:
+                    self.tube_done_at = None
+                    self._tube_pos()
+                    self._say("TUBE DONE")
 
     def _tick(self, a, dt, now):
         if a.mode == "IDLE":
