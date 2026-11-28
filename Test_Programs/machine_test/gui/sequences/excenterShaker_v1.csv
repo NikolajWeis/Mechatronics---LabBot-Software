@@ -1,0 +1,3 @@
+step,action,axis,steps,speed
+1,MOVE,EXSHAKER,1700,8000
+2,MOVE,EXSHAKER,-1700,8000

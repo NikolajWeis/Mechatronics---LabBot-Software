@@ -1,0 +1,217 @@
+(footprint "1890963"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "1890963-2")
+	(tags "Connector")
+	(property "Reference" "REF**"
+		(at 2.5 0 0)
+		(layer "F.SilkS")
+		(uuid "9d12ac50-af00-4900-9dc1-8e0d87452cb1")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(property "Value" "Power IND"
+		(at 2.5 0 0)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "35d6dae5-9122-4f2d-9eb6-f3baaf152cd9")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(property "Datasheet" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "f0113c80-56a9-4af8-bd80-463b3f51f129")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" ""
+		(at 0 0 0)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "5276b0f0-9664-4eed-81d2-0caaf02b2b36")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property ki_fp_filters "Connector*:*_1x??_*")
+	(sheetname "/")
+	(sheetfile "PCB_Kicad.kicad_sch")
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -2.5 -4.75)
+		(end 7.5 -4.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "9c7ea3e3-1cf9-443e-a926-1e3c0e4dcbc4")
+	)
+	(fp_line
+		(start -2.5 4.75)
+		(end -2.5 -4.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "7667008b-53d7-4052-9555-71f1e214581e")
+	)
+	(fp_line
+		(start 7.5 -4.75)
+		(end 7.5 4.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "d58013ce-2948-40a3-9648-309deff9f19d")
+	)
+	(fp_line
+		(start 7.5 4.75)
+		(end -2.5 4.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "66d753b6-6b9d-4922-9e08-36d1e6951b99")
+	)
+	(fp_line
+		(start -3.5 -5.75)
+		(end 8.5 -5.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "1042a62b-3632-4e37-a109-ee6f9ab114f4")
+	)
+	(fp_line
+		(start -3.5 5.75)
+		(end -3.5 -5.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "fb17be60-288e-4769-9d6c-b43450ef12a5")
+	)
+	(fp_line
+		(start 8.5 -5.75)
+		(end 8.5 5.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "62a365b2-8d1b-45e0-b40b-eef48e1dd066")
+	)
+	(fp_line
+		(start 8.5 5.75)
+		(end -3.5 5.75)
+		(stroke
+			(width 0.1)
+			(type solid)
+		)
+		(layer "F.CrtYd")
+		(uuid "748c968e-1d0b-4569-b104-264816d5af2c")
+	)
+	(fp_line
+		(start -2.5 -4.75)
+		(end 7.5 -4.75)
+		(stroke
+			(width 0.2)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "7da5c9db-c11c-4f27-ae4e-dc78444b55f7")
+	)
+	(fp_line
+		(start -2.5 4.75)
+		(end -2.5 -4.75)
+		(stroke
+			(width 0.2)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "2edf2a42-d5b6-4122-9072-ccee29aeabe0")
+	)
+	(fp_line
+		(start 7.5 -4.75)
+		(end 7.5 4.75)
+		(stroke
+			(width 0.2)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "7fc525a2-a4fc-449a-942f-4615c379cbcb")
+	)
+	(fp_line
+		(start 7.5 4.75)
+		(end -2.5 4.75)
+		(stroke
+			(width 0.2)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "d1172786-c6cd-4d64-83b6-52a8450e9205")
+	)
+	(fp_text user "${REFERENCE}"
+		(at 2.5 0 0)
+		(layer "F.Fab")
+		(uuid "71ad236c-e042-432a-b59e-200be4ec1aea")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(pad "1" thru_hole rect
+		(at 0 0)
+		(size 1.95 1.95)
+		(drill 1.3)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "f9f7c58d-d1f4-48fa-8f4e-7d6028e376bb")
+	)
+	(pad "2" thru_hole circle
+		(at 5 0)
+		(size 1.95 1.95)
+		(drill 1.3)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "50ee1ed8-7afd-4a86-b8cf-42d24800d33e")
+	)
+	(embedded_fonts no)
+	(model "C:/Users/chris/OneDrive/KICAD_LIBS/12V-Connector_PC-1890963.stp"
+		(offset
+			(xyz -3 -4.5 0)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 -0 90)
+		)
+	)
+)

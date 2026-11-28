@@ -1,0 +1,260 @@
+(footprint "TSR-1-24120"
+	(version 20260206)
+	(generator "pcbnew")
+	(generator_version "10.0")
+	(layer "F.Cu")
+	(descr "TSR-1-24120")
+	(tags "Power Supply")
+	(property "Reference" "REF**"
+		(at -0.72 3.572 180)
+		(layer "F.SilkS")
+		(uuid "8bda5356-5af5-4e07-a89e-2ba1b650da2f")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(property "Value" "TSR_1-2450"
+		(at -0.321 -1.077 180)
+		(layer "F.SilkS")
+		(hide yes)
+		(uuid "72465f44-175f-425f-bf43-74f16d9390c7")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(property "Datasheet" "https://tracopower.com/tsr1-datasheet/"
+		(at 0 0 180)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "adf543a6-15f8-4747-8d41-d6da0749b679")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Description" "1 Amp POL switching regulator, 4.6 to -36 VDC input, pos.-pos. circuit, LM78 compatible, SIP-3"
+		(at 0 0 180)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "e0c1e0ef-cc5a-4ac1-b9ca-67baa0b01580")
+		(effects
+			(font
+				(size 1.27 1.27)
+			)
+		)
+	)
+	(property "Height" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "036469e7-6e37-47cc-b9c1-12283d9b7d29")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Farnell Part Number" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "d39c3ce8-5742-4308-895b-cd1cff95b52a")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Farnell Price/Stock" ""
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "46e558bc-44e8-4e35-973b-5437823023ce")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Manufacturer_Name" "Traco Power"
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "1cb27d08-0ff4-4521-9c06-d7168642eb4d")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(property "Manufacturer_Part_Number" "TSR 1-2450"
+		(at 0 0 0)
+		(unlocked yes)
+		(layer "F.Fab")
+		(hide yes)
+		(uuid "4943f718-3ada-4b71-8938-33f9995a7c74")
+		(effects
+			(font
+				(size 1 1)
+				(thickness 0.15)
+			)
+		)
+	)
+	(sheetname "/")
+	(sheetfile "dc_brush_motors.kicad_sch")
+	(attr through_hole)
+	(duplicate_pad_numbers_are_jumpers no)
+	(fp_line
+		(start -5.85 -5.6)
+		(end -5.85 2)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "5ce75991-cabc-452d-ab89-85f083f591f3")
+	)
+	(fp_line
+		(start -5.85 2)
+		(end 5.85 2)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "9232d552-b0c7-4575-85fc-6d7f5d4d2ee5")
+	)
+	(fp_line
+		(start 5.85 -5.6)
+		(end -5.85 -5.6)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "98df99f4-5979-4ee8-8ba7-ba80a3a48ecd")
+	)
+	(fp_line
+		(start 5.85 2)
+		(end 5.85 -5.6)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.SilkS")
+		(uuid "93305900-47be-411f-b543-443a23e791d6")
+	)
+	(fp_circle
+		(center -2.955 2.633)
+		(end -2.955 2.774)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(fill no)
+		(layer "F.SilkS")
+		(uuid "9fdf8a98-5e88-418c-a6ea-0950b18c023b")
+	)
+	(fp_line
+		(start -5.85 -5.6)
+		(end 5.85 -5.6)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "77b297bb-f9e8-4ff0-b8ba-63ef55efad4e")
+	)
+	(fp_line
+		(start -5.85 2)
+		(end -5.85 -5.6)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "66adadae-5a12-4c2d-b6e6-31cb1f9d13fd")
+	)
+	(fp_line
+		(start 5.85 -5.6)
+		(end 5.85 2)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "3589de24-c7a2-4556-8843-2c9183f81962")
+	)
+	(fp_line
+		(start 5.85 2)
+		(end -5.85 2)
+		(stroke
+			(width 0.254)
+			(type solid)
+		)
+		(layer "F.Fab")
+		(uuid "6b7493e7-76fd-4545-8fee-0bdb93bd9deb")
+	)
+	(fp_text user "${REFERENCE}"
+		(at -0.321 -1.077 180)
+		(layer "F.Fab")
+		(uuid "c24037de-f97b-4683-af0d-fc9d1f81c322")
+		(effects
+			(font
+				(size 1.27 1.27)
+				(thickness 0.254)
+			)
+		)
+	)
+	(pad "1" thru_hole circle
+		(at -2.54 0)
+		(size 1.28 1.28)
+		(drill 0.78)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "9e8a1391-0e35-445a-8aaa-bca690468f48")
+	)
+	(pad "2" thru_hole circle
+		(at 0 0)
+		(size 1.28 1.28)
+		(drill 0.78)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "1e91b382-2935-4455-969e-1817a91f6488")
+	)
+	(pad "3" thru_hole circle
+		(at 2.54 0)
+		(size 1.28 1.28)
+		(drill 0.78)
+		(layers "*.Cu" "*.Mask")
+		(remove_unused_layers no)
+		(uuid "aa09852f-9271-4a1b-bd96-2cb195108616")
+	)
+	(embedded_fonts no)
+	(model "TSR_1-2450.stp"
+		(offset
+			(xyz 0 1.789999935 5.199999731)
+		)
+		(scale
+			(xyz 1 1 1)
+		)
+		(rotate
+			(xyz -90 0 0)
+		)
+	)
+)

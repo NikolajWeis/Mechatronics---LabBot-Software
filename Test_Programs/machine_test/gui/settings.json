@@ -1,0 +1,177 @@
+{
+  "axes": {
+    "X": {
+      "speed": "1600",
+      "home_speed": "400",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": true
+    },
+    "Y": {
+      "speed": "1600",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": true
+    },
+    "Z1": {
+      "speed": "2400",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": true
+    },
+    "Z2": {
+      "speed": "2400",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": true
+    },
+    "PUMP": {
+      "speed": "1600",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": true
+    },
+    "CARRIER": {
+      "speed": "800",
+      "home_speed": "800",
+      "steps": "62",
+      "invert": false,
+      "home_dir": -1,
+      "limit": false
+    },
+    "COLLECTOR": {
+      "speed": "2400",
+      "home_speed": "800",
+      "steps": "12",
+      "invert": false,
+      "home_dir": -1,
+      "limit": false
+    },
+    "TUBESHAKER": {
+      "speed": "1600",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": false
+    },
+    "EXSHAKER": {
+      "speed": "800",
+      "home_speed": "100",
+      "steps": "200",
+      "invert": false,
+      "home_dir": -1,
+      "limit": false
+    }
+  },
+  "z_key": "Z1",
+  "page": "exc",
+  "sequences": {
+    "gantry": {
+      "rows": [],
+      "repeat": "1"
+    },
+    "tray": {
+      "rows": [
+        {
+          "step": 1,
+          "action": "HOME",
+          "axis": "CARRIER",
+          "steps": "",
+          "speed": 2400
+        },
+        {
+          "step": 1,
+          "action": "HOME",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200
+        },
+        {
+          "step": 2,
+          "action": "MOVE",
+          "axis": "CARRIER",
+          "steps": 7150,
+          "speed": 800
+        },
+        {
+          "step": 2,
+          "action": "MOVE",
+          "axis": "COLLECTOR",
+          "steps": 24000,
+          "speed": 5600
+        },
+        {
+          "step": 5,
+          "action": "HOME",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 4800
+        },
+        {
+          "step": 6,
+          "action": "WAIT",
+          "axis": "",
+          "steps": 1000,
+          "speed": ""
+        },
+        {
+          "step": 7,
+          "action": "MOVE",
+          "axis": "COLLECTOR",
+          "steps": 23750,
+          "speed": 5600
+        },
+        {
+          "step": 8,
+          "action": "MOVE",
+          "axis": "CARRIER",
+          "steps": -2000,
+          "speed": 1600
+        },
+        {
+          "step": 9,
+          "action": "HOME",
+          "axis": "COLLECTOR",
+          "steps": "",
+          "speed": 3200
+        }
+      ],
+      "repeat": "1"
+    },
+    "tube": {
+      "rows": [],
+      "repeat": "1"
+    },
+    "exc": {
+      "rows": [
+        {
+          "step": 1,
+          "action": "MOVE",
+          "axis": "EXSHAKER",
+          "steps": 1700,
+          "speed": 8000
+        },
+        {
+          "step": 2,
+          "action": "MOVE",
+          "axis": "EXSHAKER",
+          "steps": -1700,
+          "speed": 8000
+        }
+      ],
+      "repeat": "10"
+    }
+  },
+  "window_size": "1536x931",
+  "port": "COM5"
+}

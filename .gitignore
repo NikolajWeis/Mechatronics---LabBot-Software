@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PlatformIO build output
+.pio/
+
+# KiCad backups, history, lock files and local view settings
+*-backups/
+.history/
+*.lck
+*.kicad_prl
+fp-info-cache
+*.bak
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+.vscode/*
+!.vscode/extensions.json

@@ -1,0 +1,226 @@
+# PIN MAP: our PCB (KiCad project `PCB_Kicad`)
+
+The reference for what is wired to what on **our** board. It was derived from
+`PCB_Kicad.kicad_pcb` (pad → net → part), so it reflects the routed board,
+not just the schematic.
+
+> **Keep this file up to date.** When something is verified on the real
+> hardware, or the board or cables change, update the table and the
+> [Status / open questions](#status--open-questions) section.
+> Firmware (`Software_LabBot-main/src/Teensy code/config.h`) and test scripts
+> (`Test_Programs/`) must follow this file, **not** the previous group's `config.h`.
+
+Legend in the "Old" column: `=` same pin as the previous group's firmware;
+`MOVED` = same function, different pin; `NEW` = didn't exist before.
+
+---
+
+## 1. Teensy 4.1 (U9) pin map
+
+### Main steppers: TMC2209 stepsticks (U2–U7), STEP/DIR mode
+
+| Function | STEP pin | DIR pin | Driver | Motor connector | Old |
+|---|---|---|---|---|---|
+| X1 | 23 | 21 | U2 | J14 | = |
+| X2 | 22 | 20 | U3 | J16 | = |
+| Y | 19 | 41 | U4 | J18 | = |
+| Z1 (pipette) | 18 | 40 | U5 | J19 | = |
+| Z2 (gripper) | 15 | 39 | U6 | J20 | = |
+| Pump / PIP (plunger) | 14 | 38 | U7 | J13 | = |
+| **EN (all drivers, incl. A4988)** | 13 | | all | | = (now with 10k pull-up R20 → drivers OFF at boot) |
+
+Net names on the board use `PWM_xx` for the STEP signals.
+
+### Extra steppers: A4988 (A1–A4) via cable J36 → J37 (NEW)
+
+The Teensy signals go out on header **J36**. The A4988 STEP/DIR inputs come in
+on header **J37**. A user-made cable connects the two.
+**The cable must be REVERSED** (J36 pin n → J37 pin 9−n) so that the net
+names are true:
+
+| Motor | STEP pin | DIR pin | Driver | Motor connector | J36 pin → J37 pin |
+|---|---|---|---|---|---|
+| M1 Tube shaker | 0 | 1 | A1 | J32 | 8→1 (STEP), 7→2 (DIR) |
+| M2 Excenter shaker | 2 | 3 | A2 | J33 | 6→3, 5→4 |
+| M3 Tray carrier | 4 | 5 | A3 | J34 | 4→5, 3→6 |
+| M4 Tray collector | 6 | 7 | A4 | J35 | 2→7, 1→8 |
+
+Pins 0–7 were the previous group's endstop inputs. Those moved to the
+MCP23017 (section 2).
+
+### Centrifuge front-panel buttons: through BC547 transistors Q1–Q5 to J5 (MOVED, POLARITY INVERTED)
+
+**Teensy output HIGH = button pressed.** The previous group's firmware pulled
+the pins LOW to press, so it must be inverted (idle = LOW).
+
+| Button | Pin | Transistor | J5 pin | Old |
+|---|---|---|---|---|
+| Open (lid) | 8 | Q5 (R17) | 5 | MOVED (was "Lid" on 12) |
+| SpeedDown | 9 | Q4 (R14) | 4 | MOVED (was 11) |
+| SpeedUp | 10 | Q3 (R13) | 3 | = |
+| ShortSpin | 11 | Q2 (R12) | 2 | MOVED (was 9) |
+| Start/Stop | 12 | Q1 (R11) | 1 | NEW |
+
+J5 pin 8 = GND; pins 6–7 unused.
+
+### DC motors: L293D H-bridge (U1), logic 5 V, motor supply 12 V (CHANGED DRIVER)
+
+Both L293D enable pins are tied to 3.3 V (always enabled), so the motors are
+controlled only by these direction pins: both LOW = off, one HIGH = run.
+
+| Function | Pin | Connector | Old |
+|---|---|---|---|
+| Lid motor CW | 26 | J2 "Låg åbner" | = (was H-bridge A) |
+| Lid motor CCW | 27 | J2 | = (was H-bridge B) |
+| Extra DC motor CW | 30 | J3 "Ekstra DC Motor" | NEW |
+| Extra DC motor CCW | 31 | J3 | NEW |
+
+Which direction (CW or CCW) opens the lid has **not** been verified.
+
+### Servos (5 V from PS1)
+
+| Function | Pin | Connector | Old |
+|---|---|---|---|
+| Mini servo 1 | 28 | J9 | = (was Servo A, gripper jaw) |
+| Mini servo 2 | 29 | J11 | = (was Servo B, continuous rod servo) |
+| ~~Tube-opener servo~~ | ~~24~~ | — | **REMOVED.** Pin 24 is now I2C SCL. See open questions |
+
+### I2C bus (Wire2) (NEW)
+
+| Signal | Pin | Pull-up | Goes to |
+|---|---|---|---|
+| SCL | 24 | 4.7k (R22) | MCP23017 U10, J27 |
+| SDA | 25 | 4.7k (R21) | MCP23017 U10, J27 |
+
+In Arduino code, pins 24/25 are the **`Wire2`** bus on the Teensy 4.1.
+J27 brings out 12 V, GND, SCL and SDA for off-board I2C devices.
+
+### Safety
+
+| Function | Pin | Logic | Old |
+|---|---|---|---|
+| Sikkerhed_OK | 32 | **LOW = safe**, HIGH = E-stop pressed or door open | = (same pin and logic) |
+
+Circuit: 5 V → E-stop (J21) → door 1 (J22) → door 2 (J23) → coil of relay K1
+(flyback diode D1). When everything is closed, the coil is energised and:
+- the NC contact (3.3 V → pin 32) opens, so R19 pulls pin 32 LOW = safe;
+- the NO contact connects **+24 V → "+24V SAFE"**, which powers VMOT on all
+  six TMC2209 and all four A4988 drivers.
+
+So an E-stop or an open door **cuts motor power in hardware**. The firmware
+pin is only for reporting.
+
+### Free Teensy pins (not connected on the PCB)
+
+16, 17, 33, 34, 35, 36, 37. These could be bodged in for extra I/O, e.g. the
+tube-opener servo; 33, 36 and 37 can do PWM.
+
+---
+
+## 2. MCP23017 I/O expander (U10), I2C on Wire2
+
+- Address: **0x20** (A0, A1, A2 all tied to GND).
+- RESET is pulled up via R23. INTA/INTB are **not connected**, so the
+  firmware has to poll the chip.
+- All endstops now live here. Reads go over I2C (tens of µs each), so the old
+  "poll the pin in a tight loop while stepping" homing code must be redesigned.
+
+| Port pin | Signal | Connector | Wiring / logic | Old Teensy pin |
+|---|---|---|---|---|
+| GPA0 | Pump home | J15 | pull-up, switch to GND | 5 |
+| GPA1 | Centrifuge lid OPEN switch ("Åben") | J17 pin 2 | pull-up (R16), switch to GND | 6 |
+| GPA2 | Centrifuge lid CLOSED switch ("Lukket") | J17 pin 1 | pull-up (R15), switch to GND | 7 |
+| GPA3 | Z1 home | J12 | pull-up (R4), switch to GND | 3 |
+| GPA4 | Z2 home | J8 | pull-up (R3), switch to GND | 4 |
+| GPA5 | X1 home | J4 | pull-up (R1), switch to GND | 0 |
+| GPA6 | X2 home | J10 | pull-up (R6), switch to GND | 1 |
+| GPA7 | Y home | J6 | pull-up (R2), switch to GND | 2 |
+| GPB0 | Tray collector home, inside | J29 | pull-up (R26), switch to GND | NEW |
+| GPB1 | Tray collector home, outside | J30 | pull-up (R27), switch to GND | NEW |
+| GPB2 | MagBeads shaker index | J31 | pull-up (R28), switch to GND | NEW |
+| GPB3 | Rod endstop | J7 | **pull-DOWN (R18), switch to 3.3 V** | 16 |
+| GPB4 | Chain home | J24 | pull-up (R24), switch to GND | NEW |
+| GPB5 | Tube shaker index | J28 | pull-up (R25), switch to GND | NEW |
+| GPB6, GPB7 | free | — | — | — |
+
+Logic for the pull-up switches: with an **NC** switch (as the previous group
+used), the input reads HIGH when triggered, which is also what you get from a
+broken cable (fail-safe). With an NO switch it's the other way round.
+**The user says all switches are NC (2026-11-26)**, so HIGH = triggered. This
+is what `Test_Programs/machine_test` uses. Not yet verified on the board.
+
+**Which axis homes on which input** (user, 2026-11-26):
+- tray carrier → GPB4 "Chain home" (J24);
+- tray collector → GPB0 "inside" (J29);
+- excenter shaker → GPB2 "MagBeads shaker index" (J31);
+- tube shaker → GPB5 (J28).
+
+The gantry, Z and pump inputs are as named in the table.
+
+---
+
+## 3. Power
+
+| Rail | Source | Feeds |
+|---|---|---|
+| +24 V | J1 "Power IND", fuse F1 8 A slow | relay K1 COM, PS1, U8 |
+| +24V SAFE | +24 V through relay K1 (only when safety OK) | VMOT on all stepper drivers |
+| 5V_Power | PS1 TSR-2-2450 (24 V → 5 V) | servos J9/J11, L293D logic, safety chain J21 |
+| +12 V | U8 TSR-3-24120 (24 V → 12 V), fuse F2 3 A slow | L293D motor supply, J25 blower, J26 LED, J27 |
+| +3V3 | Teensy 3.3 V pin | driver logic, pull-ups, MCP23017, MS jumpers |
+
+J25 (12 V blower) and J26 (12 V LED) are **always on**. There's no switching
+transistor.
+
+## 4. Stepper motor connectors (4-pin, all 10 the same pattern)
+
+Checked pad by pad in `PCB_Kicad.kicad_pcb`. On **every** motor connector,
+**pins 1+2 are one coil and pins 3+4 are the other coil**:
+
+| Connector pin | TMC2209 (J13, J14, J16, J18, J19, J20) | A4988 (J32–J35) |
+|---|---|---|
+| 1 | A2 | 2B |
+| 2 | A1 | 2A |
+| 3 | B1 | 1A |
+| 4 | B2 | 1B |
+
+So a motor cable is: coil A on pins 1–2, coil B on pins 3–4. Swapping the
+two wires of one coil (or swapping the coils) only reverses the direction.
+A wire pair split across pins 2–3 gives a motor that buzzes but doesn't turn.
+
+## 5. Microstepping (solder jumpers)
+
+Every jumper is the "SolderJumper_2_**Bridged**" type, which is closed by
+default as manufactured, connecting the MS pins to 3.3 V.
+
+| Jumper | Driver | Bridged (default) | Cut |
+|---|---|---|---|
+| JP1 | U2 X1 (TMC2209, MS1+MS2 tied) | MS1=MS2=HIGH → **1/16** | LOW/LOW → 1/8 |
+| JP2 | U3 X2 | same | same |
+| JP3 | U4 Y | same | same |
+| JP5 | U5 Z1 | same | same |
+| JP6 | U6 Z2 | same | same |
+| JP4 | U7 Pump | same | same |
+| JP7–JP10 | A1–A4 (A4988, MS1+MS2+MS3 tied) | all HIGH → **1/16** | all LOW → full step |
+
+At 1/16 the previous group's steps/mm still hold: X/Y = 100 and Z1/Z2/PIP = 400,
+assuming the same pulleys and leadscrews.
+
+---
+
+## Status / open questions
+
+| # | Item | Status |
+|---|---|---|
+| 1 | J36→J37 cable built **reversed** as described above | **Built reversed** (user, 2026-11-23). **Partly confirmed (2026-11-26):** the tray carrier (M3, pins 4/5) and tray collector (M4, pins 6/7) run correctly in `machine_test`, so those four lines arrive right. M1/M2 (tube shaker / excenter shaker, pins 0–3) haven't been confirmed yet |
+| 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? Free pins: 16, 17, 33–37 | **OPEN.** There's no connector for it. Options: a bodge wire to free PWM pin 33/36/37 (with 5 V/GND from J9/J11), sharing J9/J11, or a connector in the next PCB revision. Never put it on J27 or pin 24 (I2C) |
+| 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board |
+| 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
+| 5 | Lid motor: does CW (pin 26) open or close? | OPEN |
+| 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor still OPEN** |
+| 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | OPEN |
+| 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. Gantry (X/Y/Z), pump and shakers haven't been run yet |
+| 9 | **I2C bus lock-up** | **OPEN** (seen 2026-11-26). When the tray carrier reached its switch J24, the MCP23017 stopped answering: all switches read `?`, and the I2C scan hung even with the motors still. A Teensy reset brought it back. The cause isn't known: the switch/cable at J24 or motor noise. Isolate it: press J24 by hand with the drivers off, then run the carrier with J24 unplugged. The `machine_test` firmware now copes with it: it retries every 0.5 s, I2C runs at 100 kHz, and the GUI shows "ENDSTOPS OFFLINE" |
+
+When an item is resolved, update the table above **and** the copies in
+`README.md` ("Open questions") and `CLAUDE.md` ("Unresolved").

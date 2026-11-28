@@ -1,0 +1,103 @@
+{
+  "recipe": {
+    "navn": "Standard_Ekstraktion",
+    "antal_proever": "2",
+    "buffer_vol_ul": "500.0",
+    "max_afpipettering_ul": "800.0",
+    "pipette_hastighed": "50.0",
+    "centrifuge1_tid_sek": "120.0",
+    "centrifuge1_rpm": "3000",
+    "centrifuge2_tid_sek": "60.0",
+    "centrifuge2_rpm": "4000",
+    "vision_z_offset_mm": "2.0",
+    "vision_threshold": "128",
+    "vision_rest_s": "1.0",
+    "hastighed_xy_travel_mm_s": "140.0",
+    "hastighed_xy_approach_mm_s": "40.0",
+    "hastighed_z_travel_mm_s": "40.0",
+    "hastighed_z_approach_mm_s": "10.0",
+    "hastighed_pip_mm_s": "20.0",
+    "ul_per_mm": "17.5"
+  },
+  "positions": {
+    "Griber_Prøvebakke 1": {
+      "x": "349.5",
+      "y": "234.5",
+      "z": "110.0"
+    },
+    "Griber_Prøvebakke 2": {
+      "x": "349.5",
+      "y": "118.5",
+      "z": "110.0"
+    },
+    "Griber_Prøvebakke 3": {
+      "x": "349.5",
+      "y": "3.5",
+      "z": "110.0"
+    },
+    "Griber_Centrifuge": {
+      "x": "539",
+      "y": "81.0",
+      "z": "107.5"
+    },
+    "Griber_Vision": {
+      "x": "528.0",
+      "y": "279.5",
+      "z": "95.0"
+    },
+    "Griber_Tube Åbner": {
+      "x": "416",
+      "y": "326",
+      "z": "104"
+    },
+    "Pumpe_Prøvebakke 1": {
+      "x": "470.5",
+      "y": "236.0",
+      "z": "77.5"
+    },
+    "Pumpe_Prøvebakke 2": {
+      "x": "470.5",
+      "y": "120.0",
+      "z": "77.5"
+    },
+    "Pumpe_Prøvebakke 3": {
+      "x": "470.5",
+      "y": "5.0",
+      "z": "77.5"
+    },
+    "Pumpe_Pipettebakke 1": {
+      "x": "52.5",
+      "y": "184.5",
+      "z": "124.5"
+    },
+    "Pumpe_Pipettebakke 2": {
+      "x": "52.5",
+      "y": "342.5",
+      "z": "125.5"
+    },
+    "Pumpe_Aftager station": {
+      "x": "92.0",
+      "y": "335.5",
+      "z": "96.0"
+    },
+    "Pumpe_Bufferbeholder": {
+      "x": "576.0",
+      "y": "228.0",
+      "z": "129.0"
+    },
+    "Pumpe_Tube Åbner": {
+      "x": "538",
+      "y": "326",
+      "z": "69"
+    },
+    "Park_Stop Position": {
+      "x": "300",
+      "y": "300",
+      "z": "0.0"
+    }
+  },
+  "calibration": {
+    "z2_safe_travel_mm": "28.0",
+    "z1_safe_travel_mm": "0.0"
+  }
+}

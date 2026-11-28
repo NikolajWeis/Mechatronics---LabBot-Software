@@ -1,0 +1,563 @@
+"""
+machine_gui.py  --  Machine test GUI for OUR PCB (Teensy 4.1, ../firmware).
+
+Pages (tabs):
+  Gantry & toolhead        X (X1 + X2, opposite directions), Y, Z1, Z2, pump
+  Tray carrier & collector
+  Tube shaker
+  Excenter shaker
+Every page: run / step / home each axis, change direction, and a sequence
+(queue) that can be saved to / loaded from CSV.
+
+Keys (only on the page that is shown; HOLD a key to jog, release = stop):
+  Gantry:  ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
+  Tray:    ← / → = tray carrier,  ↑ / ↓ = tray collector
+  Shakers: ← / →
+  Esc = STOP ALL
+
+Test mode: "Test mode" (or the offer after a failed connect) runs the GUI against
+a simulation, without a Teensy.
+
+Run:
+    python -m pip install -r requirements.txt
+    python machine_gui.py
+"""
+
+import json
+import os
+import queue
+import threading
+import tkinter as tk
+from tkinter import messagebox, ttk
+
+import serial
+import serial.tools.list_ports
+
+from axes import AXES, DEFAULT_AXIS_SETTINGS, HOME_ALL_ORDER, PAGES
+from axis_panel import AxisPanel
+from link import SerialLink, SimLink
+from sequence import SequencePanel, SequenceRunner
+
+POLL_MS = 30
+REPLY_TIMEOUT_MS = 1500
+DISCONNECTED = "__DISCONNECTED__"
+SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+JOG_KEYS = ["Left", "Right", "Up", "Down", "u", "d", "U", "D"]
+
+
+def draw_dot(canvas: tk.Canvas, color: str):
+    canvas.delete("all")
+    canvas.create_oval(2, 2, 14, 14, fill=color, outline="")
+
+
+class MachineGUI:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        root.title("Machine Test - Teensy 4.1")
+
+        self.link = None
+        self.stop_reader = threading.Event()
+        self.lines: queue.Queue[str] = queue.Queue()
+        self.got_reply = False
+        self.wrong_fw_warned = False
+        self.runners: list[SequenceRunner] = []
+        self.jogging: dict[str, str] = {}        # keysym -> axis being jogged
+        self.jog_boxes = []                      # comboboxes where the jog keys still work
+        self.panels: dict[str, AxisPanel] = {}
+        self.seq_panels: dict[str, SequencePanel] = {}
+        self.save_after_id = None
+        self.loading = True                      # don't save while the window is being built
+        self.settings = self._load_settings()
+        size = self.settings.get("window_size")
+        if isinstance(size, str) and "x" in size:
+            try:
+                root.geometry(size)
+            except tk.TclError:
+                pass
+
+        pad = {"padx": 6, "pady": 3}
+        self._build_connection(pad)
+        self._build_safety(pad)
+        self._build_controls(pad)
+        self._build_pages(pad)
+        self._build_log(pad)
+        root.columnconfigure(0, weight=1)
+        root.rowconfigure(3, weight=1)
+        self._set_connected_ui(False)
+        self.refresh_ports()
+        self._restore_page_and_sequences()
+        self.loading = False
+        self.log(f"Settings loaded from {os.path.basename(SETTINGS_FILE)}" if self.settings
+                 else f"No saved settings yet: defaults used ({os.path.basename(SETTINGS_FILE)} "
+                      "is created when you change something)")
+
+        for key in JOG_KEYS:
+            root.bind_all(f"<KeyPress-{key}>", self.on_key_press)
+            root.bind_all(f"<KeyRelease-{key}>", self.on_key_release)
+        root.bind_all("<Escape>", lambda e: (self.stop_all(), "break")[1])
+        root.bind("<FocusOut>", lambda e: root.after(50, self._check_focus))
+        root.protocol("WM_DELETE_WINDOW", self.on_close)
+        root.after(POLL_MS, self.poll_serial)
+
+    # ================================================================= layout
+    def _build_connection(self, pad):
+        f = ttk.LabelFrame(self.root, text="Connection")
+        f.grid(row=0, column=0, sticky="ew", **pad)
+        self.port_var = tk.StringVar()
+        self.port_box = ttk.Combobox(f, textvariable=self.port_var, width=34, state="readonly")
+        self.port_box.grid(row=0, column=0, **pad)
+        self.b_refresh = ttk.Button(f, text="Refresh", command=self.refresh_ports)
+        self.b_refresh.grid(row=0, column=1, **pad)
+        self.connect_btn = ttk.Button(f, text="Connect", command=self.toggle_connection)
+        self.connect_btn.grid(row=0, column=2, **pad)
+        self.test_btn = ttk.Button(f, text="Test mode (no Teensy)", command=self.start_test_mode)
+        self.test_btn.grid(row=0, column=3, **pad)
+        self.status_dot = tk.Canvas(f, width=16, height=16, highlightthickness=0)
+        self.status_dot.grid(row=0, column=4, padx=(10, 2))
+        self.status_var = tk.StringVar()
+        ttk.Label(f, textvariable=self.status_var, width=30).grid(row=0, column=5, sticky="w")
+        self._set_status("Disconnected", "grey")
+
+    def _build_safety(self, pad):
+        self.safety_label = tk.Label(self.root, text="", font=("Segoe UI", 11, "bold"),
+                                     fg="white", pady=4)
+        self.safety_label.grid(row=1, column=0, sticky="ew", **pad)
+        self._set_safety(None)
+
+    def _build_controls(self, pad):
+        f = ttk.Frame(self.root)
+        f.grid(row=2, column=0, sticky="ew", **pad)
+        self.enable_var = tk.BooleanVar(value=False)
+        self.c_enable = ttk.Checkbutton(f, text="Drivers enabled  (EN pin 13: ALL drivers)",
+                                        variable=self.enable_var, command=self.on_enable)
+        self.c_enable.pack(side="left")
+        self.b_stop_all = tk.Button(f, text="■  STOP ALL  [Esc]", command=self.stop_all,
+                                    bg="#d9534f", fg="white", font=("Segoe UI", 11, "bold"),
+                                    activebackground="#c9302c", padx=14)
+        self.b_stop_all.pack(side="left", padx=20)
+        self.b_i2c = ttk.Button(f, text="I2C scan", command=lambda: self.send("I"))
+        self.b_i2c.pack(side="left")
+        self.i2c_var = tk.StringVar(value="")
+        self.i2c_lbl = ttk.Label(f, textvariable=self.i2c_var, foreground="#555")
+        self.i2c_lbl.pack(side="left", padx=6)
+        ttk.Label(f, text="Hold a key to jog, release = stop.  Esc = stop all.",
+                  foreground="#555").pack(side="right")
+
+    def _build_pages(self, pad):
+        self.nb = ttk.Notebook(self.root)
+        self.nb.grid(row=3, column=0, sticky="nsew", **pad)
+        self.page_keys = []
+        for key, title, axes, _ in PAGES:
+            page = ttk.Frame(self.nb)
+            self.nb.add(page, text=f"  {title}  ")
+            self.page_keys.append(key)
+            left = ttk.Frame(page)
+            left.grid(row=0, column=0, sticky="nw", padx=4, pady=4)
+            row0 = 0
+            if key == "gantry":
+                top = ttk.Frame(left)
+                top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
+                ttk.Label(top, text="U / D keys move:").pack(side="left")
+                self.zsel_var = tk.StringVar(value=self.settings.get("z_key", "Z1"))
+                for z in ("Z1", "Z2"):
+                    ttk.Radiobutton(top, text=z, value=z, variable=self.zsel_var,
+                                    command=self.save_settings).pack(side="left", padx=4)
+                self.b_home_all = ttk.Button(top, text="⌂ Home all  (Z1, Z2, X, Y, pump)",
+                                             command=self.home_all)
+                self.b_home_all.pack(side="left", padx=20)
+                self.home_all_var = tk.StringVar(value="")
+                ttk.Label(top, textvariable=self.home_all_var, foreground="#555").pack(side="left")
+                row0 = 1
+            cols = 2 if len(axes) > 2 else 1
+            for i, ax in enumerate(axes):
+                p = AxisPanel(left, self, ax)
+                p.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
+                self.panels[ax] = p
+            sp = SequencePanel(page, self, title, axes)
+            sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
+            page.columnconfigure(1, weight=1)
+            self.seq_panels[key] = sp
+        self.nb.bind("<<NotebookTabChanged>>", lambda e: (self.stop_jogs(), self.schedule_save()))
+
+    def _build_log(self, pad):
+        f = ttk.LabelFrame(self.root, text="Log")
+        f.grid(row=4, column=0, sticky="ew", **pad)
+        self.log_box = tk.Text(f, height=5, state="disabled", font=("Consolas", 9))
+        self.log_box.pack(fill="x", padx=4, pady=2)
+
+    # ================================================================ helpers
+    def bind_jog_keys(self, box):
+        """Jog keys keep working while a speed dropdown has the focus."""
+        self.jog_boxes.append(box)
+        for key in ("Left", "Right", "Up", "Down"):
+            box.bind(f"<KeyPress-{key}>", self.on_key_press)
+
+    def _set_status(self, text, color):
+        self.status_var.set(text)
+        draw_dot(self.status_dot, color)
+
+    def _set_safety(self, state):
+        test = " (TEST MODE – simulated, no Teensy)" if self.link and self.link.is_test else ""
+        if state is None:
+            self.safety_label.config(text="Safety: unknown (not connected)", bg="#bbbbbb")
+        elif state:
+            self.safety_label.config(text="Safety OK – motor power (+24V SAFE) ON" + test,
+                                     bg="#e69500" if test else "#2e8b57")
+        else:
+            self.safety_label.config(text="Safety OPEN – E-stop/door chain open, NO motor power "
+                                          "(check J21 / J22 / J23)", bg="#d9534f")
+
+    def _set_connected_ui(self, on):
+        for p in self.panels.values():
+            p.set_enabled(on)
+        for w in (self.c_enable, self.b_stop_all, self.b_i2c, self.b_home_all):
+            w.configure(state="normal" if on else "disabled")
+        self.port_box.configure(state="disabled" if on else "readonly")
+        self.test_btn.configure(state="disabled" if on else "normal")
+        self.b_refresh.configure(state="disabled" if on else "normal")
+        if not on:
+            self._set_safety(None)
+
+    def log(self, text):
+        self.log_box.configure(state="normal")
+        self.log_box.insert("end", text + "\n")
+        if int(self.log_box.index("end-1c").split(".")[0]) > 400:
+            self.log_box.delete("1.0", "2.0")
+        self.log_box.see("end")
+        self.log_box.configure(state="disabled")
+
+    def connected(self):
+        return self.link is not None
+
+    def current_page(self):
+        try:
+            return self.page_keys[self.nb.index(self.nb.select())]
+        except (tk.TclError, IndexError):
+            return None
+
+    # =============================================================== settings
+    def _load_settings(self):
+        try:
+            with open(SETTINGS_FILE, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def axis_settings(self, name):
+        s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"])
+        s.update(self.settings.get("axes", {}).get(name, {}))
+        return s
+
+    def _restore_page_and_sequences(self):
+        seqs = self.settings.get("sequences", {})
+        for key, sp in self.seq_panels.items():
+            sp.restore(seqs.get(key))
+        page = self.settings.get("page")
+        if page in self.page_keys:
+            self.nb.select(self.page_keys.index(page))
+
+    def schedule_save(self):
+        """Save shortly after the last change (many changes in a row = one write)."""
+        if self.loading:
+            return
+        if self.save_after_id:
+            self.root.after_cancel(self.save_after_id)
+        self.save_after_id = self.root.after(500, self.save_settings)
+
+    def save_settings(self):
+        if self.loading:
+            return
+        self.save_after_id = None
+        self.settings["axes"] = {n: p.settings() for n, p in self.panels.items()}
+        self.settings["z_key"] = self.zsel_var.get()
+        self.settings["page"] = self.current_page()
+        self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
+        try:
+            if self.root.state() == "normal":
+                self.settings["window_size"] = (f"{self.root.winfo_width()}x"
+                                                f"{self.root.winfo_height()}")
+        except tk.TclError:
+            pass
+        # Write to a temp file first, then swap it in: a crash mid-write can't corrupt the file
+        tmp = SETTINGS_FILE + ".tmp"
+        try:
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(self.settings, f, indent=2)
+            os.replace(tmp, SETTINGS_FILE)
+        except OSError as exc:
+            self.log(f"!! Could not save settings: {exc}")
+
+    # ============================================================= connection
+    def refresh_ports(self):
+        ports = [f"{p.device} - {p.description}" for p in serial.tools.list_ports.comports()]
+        self.port_box["values"] = ports
+        if ports and self.port_var.get() not in ports:
+            last = self.settings.get("port")                 # the port used last time, if present
+            match = [p for p in ports if p.split(" - ")[0] == last]
+            self.port_var.set(match[0] if match else ports[0])
+        elif not ports:
+            self.port_var.set("")
+
+    def toggle_connection(self):
+        if self.link:
+            self.disconnect("Disconnected")
+        else:
+            self.connect()
+
+    def connect(self):
+        choice = self.port_var.get()
+        if not choice:
+            if messagebox.askyesno("No port",
+                                   "No COM port found (is the Teensy plugged in?).\n\n"
+                                   "Start in TEST MODE instead (simulated, no Teensy)?"):
+                self.start_test_mode()
+            return
+        port = choice.split(" - ")[0]
+        try:
+            link = SerialLink(port)
+        except serial.SerialException as exc:
+            if messagebox.askyesno("Could not connect",
+                                   f"Could not open {port}:\n{exc}\n\n"
+                                   "Is another program (Serial Monitor, another GUI) using it?\n\n"
+                                   "Start in TEST MODE instead (simulated, no Teensy)?"):
+                self.start_test_mode()
+            return
+        self.settings["port"] = port
+        self.schedule_save()
+        self._start(link)
+        self.root.after(REPLY_TIMEOUT_MS, self._check_reply)
+
+    def start_test_mode(self):
+        if self.link:
+            return
+        self._start(SimLink())
+
+    def _start(self, link):
+        self.link = link
+        self.got_reply = False
+        self.wrong_fw_warned = False
+        self.stop_reader.clear()
+        threading.Thread(target=self._reader_loop, args=(link,), daemon=True).start()
+        test = link.is_test
+        self._set_status("TEST MODE (simulated)" if test else f"Connected ({link.port})",
+                         "orange" if test else "green")
+        self.root.title("Machine Test - " + ("TEST MODE (no Teensy)" if test else "Teensy 4.1"))
+        self.connect_btn.configure(text="Disconnect")
+        self._set_connected_ui(True)
+        self.log("Started TEST MODE (simulation)" if test else f"Connected to {link.port}")
+        # Known state: drivers OFF, firmware settings = GUI settings
+        self.enable_var.set(False)
+        self.send("E 0")
+        for p in self.panels.values():
+            p.send_settings()
+        self.send("STATUS")
+
+    def _check_reply(self):
+        if self.link and not self.link.is_test and not self.got_reply:
+            self._set_status("No reply!", "orange")
+            self.log("!! No reply from the Teensy. Is the machine_test firmware uploaded?")
+            if messagebox.askyesno("No reply from Teensy",
+                                   "The port is open, but the Teensy does not answer.\n"
+                                   "Most likely the machine_test firmware is not uploaded.\n\n"
+                                   "Disconnect and start in TEST MODE instead?"):
+                self.disconnect("Disconnected")
+                self.start_test_mode()
+
+    def disconnect(self, status):
+        self.stop_reader.set()
+        for r in list(self.runners):
+            r.abort("Stopped: disconnected")
+        self.jogging.clear()
+        if self.link:
+            self.link.close()
+        self.link = None
+        self.connect_btn.configure(text="Connect")
+        self.root.title("Machine Test - Teensy 4.1")
+        self._set_connected_ui(False)
+        self._set_status(status, "grey" if status == "Disconnected" else "red")
+        self.log(status)
+
+    # ============================================================= serial I/O
+    def _reader_loop(self, link):
+        while not self.stop_reader.is_set():
+            try:
+                line = link.readline()
+            except ConnectionError:
+                if not self.stop_reader.is_set():
+                    self.lines.put(DISCONNECTED)
+                return
+            if line:
+                self.lines.put(line)
+
+    def poll_serial(self):
+        try:
+            while True:
+                line = self.lines.get_nowait()
+                if line == DISCONNECTED:
+                    if self.link:
+                        self.disconnect("Connection lost")
+                        messagebox.showerror("Connection lost", "The Teensy stopped responding (unplugged?).")
+                    continue
+                self.got_reply = True
+                self.handle_line(line)
+        except queue.Empty:
+            pass
+        self.root.after(POLL_MS, self.poll_serial)
+
+    def handle_line(self, line):
+        words = line.split()
+        if not words:
+            return
+        head = words[0]
+        if head in self.panels:
+            self.panels[head].handle(words[1:])
+            for r in list(self.runners):
+                r.on_reply(head, words[1:])
+            if len(words) > 1 and words[1] == "POS":
+                return                            # too many to log
+        elif head == "SAFETY":
+            self._set_safety(line.endswith("1"))
+        elif head == "I2C":
+            found = line[3:].strip()
+            ok = "0x20" in found
+            self.i2c_var.set("MCP23017 (0x20) answers ✔" if ok else f"I2C: {found}  ✖ endstop chip missing")
+            self.i2c_lbl.configure(foreground="#555" if ok else "#c9302c")
+        elif head == "SYS" and "endstops unavailable" in line:
+            self.i2c_var.set("⚠ ENDSTOPS OFFLINE (MCP23017 not answering): no homing, no switch "
+                             "protection")
+            self.i2c_lbl.configure(foreground="#c9302c")
+        elif head == "SYS" and "endstops available" in line:
+            self.i2c_var.set("Endstops back online ✔")
+            self.i2c_lbl.configure(foreground="#2e8b57")
+        elif head in ("OK", "ERR", "SEL", "POS", "DONE") or line.startswith("error:"):
+            self._wrong_firmware()
+        self.log(f"<< {line}")
+
+    def _wrong_firmware(self):
+        if self.wrong_fw_warned:
+            return
+        self.wrong_fw_warned = True
+        self._set_status("Wrong firmware!", "orange")
+        self.log("!! The Teensy runs OTHER firmware (pcb_test or the previous group's). "
+                 "Upload Test_Programs/machine_test/firmware.")
+        messagebox.showwarning("Wrong firmware on the Teensy",
+                               "The Teensy answers, but in a different protocol (probably the "
+                               "pcb_test firmware or the previous group's program).\n\n"
+                               "Close this GUI, upload Test_Programs/machine_test/firmware, "
+                               "and connect again.")
+
+    def send(self, cmd) -> bool:
+        if not self.link:
+            return False
+        try:
+            self.link.write(cmd)
+        except ConnectionError:
+            self.disconnect("Connection lost")
+            messagebox.showerror("Connection lost", "Could not send to the Teensy (unplugged?).")
+            return False
+        self.log(f">> {cmd}")
+        return True
+
+    # =============================================================== commands
+    def on_enable(self):
+        self.send(f"E {1 if self.enable_var.get() else 0}")
+
+    def stop_all(self):
+        for r in list(self.runners):
+            r.abort("Stopped: STOP ALL")
+        self.jogging.clear()
+        self.send("STOP")
+        self.home_all_var.set("")
+
+    def add_runner(self, r):
+        self.runners.append(r)
+
+    def remove_runner(self, r):
+        if r in self.runners:
+            self.runners.remove(r)
+
+    def home_all(self):
+        rows = [dict(action="HOME", axis=ax, steps="", speed=self._home_speed(ax))
+                for ax in HOME_ALL_ORDER]
+        if any(r["speed"] is None for r in rows):
+            messagebox.showwarning("Home all", "Check the homing speeds on the gantry page.")
+            return
+        runner = SequenceRunner(self, rows,              # no step numbers: one axis at a time
+                                on_step=lambda gi, step, grp, rep: self.home_all_var.set(
+                                    f"Homing {', '.join(r['axis'] for r in grp)}…"),
+                                on_finish=lambda msg, ok: self.home_all_var.set(
+                                    "All homed ✔" if ok else msg))
+        runner.start()
+
+    def _home_speed(self, ax):
+        try:
+            v = int(float(self.panels[ax].home_speed_var.get()))
+            return v if v >= 1 else None
+        except ValueError:
+            return None
+
+    # =============================================================== keyboard
+    def _key_target(self, keysym):
+        page = self.current_page()
+        for key, _, _, bindings in PAGES:
+            if key == page and keysym in bindings:
+                axis, direction = bindings[keysym]
+                if axis == "ZSEL":
+                    axis = self.zsel_var.get()
+                return axis, direction
+        return None
+
+    def on_key_press(self, event):
+        keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
+        w = event.widget
+        if isinstance(w, ttk.Treeview):
+            return None                               # arrows move the table selection
+        if isinstance(w, (tk.Entry, ttk.Entry, ttk.Spinbox)):
+            if w not in self.jog_boxes or len(keysym) == 1:
+                return None                           # typing in a field
+        if not self.link:
+            return None
+        target = self._key_target(keysym)
+        if target is None:
+            return None
+        if keysym in self.jogging:
+            return "break"                            # Windows auto-repeat
+        if w in self.jog_boxes:
+            self.root.focus_set()
+        axis, direction = target
+        self.panels[axis].run(direction)
+        self.jogging[keysym] = axis
+        return "break"
+
+    def on_key_release(self, event):
+        keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
+        axis = self.jogging.pop(keysym, None)
+        if axis:
+            self.send(f"{axis} S")
+
+    def stop_jogs(self):
+        for axis in set(self.jogging.values()):
+            self.send(f"{axis} S")
+        self.jogging.clear()
+
+    def _check_focus(self):
+        if self.jogging and self.root.focus_get() is None:
+            self.stop_jogs()                          # window lost focus while a key was held
+
+    def on_close(self):
+        if self.link:
+            self.send("STOP")
+            self.send("E 0")
+            self.disconnect("Disconnected")
+        if self.save_after_id:
+            self.root.after_cancel(self.save_after_id)
+        try:
+            self.save_settings()
+        finally:
+            self.root.destroy()
+
+
+if __name__ == "__main__":
+    root = tk.Tk()
+    MachineGUI(root)
+    root.mainloop()
