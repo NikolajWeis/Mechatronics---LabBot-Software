@@ -392,6 +392,7 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         int8_t d = (cmd[0] == 'F') ? 1 : -1;
         if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
         a.mode = RUN;
+        a.wasMoving = true;
         a.runDir = d;
         applySpeed(a);
         reply(a, "OK");
@@ -412,6 +413,7 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
             s.moveTo(base + n);
         }
         a.mode = MOVE;
+        a.wasMoving = true;     // guarantees a DONE even if it finishes in the first loop pass
         applySpeed(a);                         // after moveTo(), which changes the speed
         reply(a, "OK");
     } else if (strcmp(cmd, "G") == 0) {
@@ -429,6 +431,7 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
             s.moveTo(s.currentPosition() + (target - cur));
         }
         a.mode = MOVE;
+        a.wasMoving = true;     // guarantees a DONE even if it finishes in the first loop pass
         applySpeed(a);
         reply(a, "OK");
     } else if (strcmp(cmd, "V") == 0) {
@@ -450,6 +453,7 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
             m.st.setSpeed(a.homeDir * hs);
         }
         a.mode = HOME;
+        a.wasMoving = true;     // already on the switch -> HOMED at once, and DONE must follow
         reply(a, "OK");
     } else if (strcmp(cmd, "INV") == 0 || strcmp(cmd, "HD") == 0 || strcmp(cmd, "LIM") == 0) {
         if (a.mode != IDLE) { reply(a, "ERR stop the axis first"); return; }

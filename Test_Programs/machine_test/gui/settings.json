@@ -74,7 +74,7 @@
     }
   },
   "z_key": "Z1",
-  "page": "exc",
+  "page": "tray",
   "sequences": {
     "gantry": {
       "rows": [],
@@ -101,13 +101,13 @@
           "action": "MOVE",
           "axis": "CARRIER",
           "steps": 7150,
-          "speed": 800
+          "speed": 775
         },
         {
           "step": 2,
           "action": "MOVE",
           "axis": "COLLECTOR",
-          "steps": 24000,
+          "steps": 24200,
           "speed": 5600
         },
         {

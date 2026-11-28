@@ -79,6 +79,10 @@ table and the copy in README.md in sync.
   - `M` is relative and adds up; use `G` for absolute positions.
   - After homing, the firmware sends `HOMED` and then `DONE`. A runner must
     wait for both, or the late `DONE` ends the next move of that axis.
+  - Every motion command must set `a.wasMoving = true`. Otherwise a motion
+    that finishes in the first loop pass (homing while already on the switch,
+    a 1-step move) sends no `DONE`, and the sequence hangs. `SimLink` doesn't
+    show this bug, so test it on the machine.
   - While the MCP23017 is offline, every I2C call can block for 16–50 ms, so
     never poll a dead bus in the motion loop.
 - Test GUI changes in test mode with a script, and **back up and restore
