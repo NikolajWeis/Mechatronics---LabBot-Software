@@ -76,7 +76,7 @@
     }
   },
   "z_key": "Z1",
-  "page": "tray",
+  "page": "gantry",
   "sequences": {
     "gantry": {
       "rows": [],

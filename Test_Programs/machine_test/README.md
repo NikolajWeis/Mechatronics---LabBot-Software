@@ -94,6 +94,9 @@ Teensy.
 
 ## GUI: start
 
+> **On the Raspberry Pi:** see [RASPBERRY_PI.md](RASPBERRY_PI.md) (connect the
+> Pi, give it read-only GitHub access, pull new versions).
+
 ```powershell
 python -m pip install -r Test_Programs/machine_test/gui/requirements.txt
 python Test_Programs/machine_test/gui/machine_gui.py
@@ -170,6 +173,10 @@ press Enter or close the window, so nothing is lost if the GUI crashes. On
 every connect, the direction and speed settings are resent to the Teensy.
 
 To get the defaults back, close the GUI and delete `settings.json`.
+
+`settings.json` and `positions.json` are **not in Git**: every machine (laptop,
+Pi) keeps its own. On a fresh clone, the GUI starts from
+`settings.example.json` / `positions.example.json`.
 
 ## Sequences
 

@@ -19,6 +19,9 @@ from tkinter import messagebox, ttk
 from axes import AXES, DEFAULT_POSITIONS, DEFAULT_SEQ_SPEEDS, MAX_SPEED
 
 POSITIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.json")
+# positions.json is this machine's own file (not in Git). The first time it doesn't exist,
+# positions.example.json (in Git) is the starting point; saving then creates positions.json.
+POSITIONS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.example.json")
 LIMIT = 10_000_000
 SPEED_KINDS = ("home_speed", "move_speed")
 
@@ -32,8 +35,9 @@ def _int_or_none(v, lo, hi):
 
 
 class PositionStore:
-    def __init__(self, path=POSITIONS_FILE):
+    def __init__(self, path=POSITIONS_FILE, example=POSITIONS_EXAMPLE):
         self.path = path
+        self.example = example
         self.data: dict[str, list[list]] = {}          # axis -> [[name, pos, speed], ...]
         self.defaults: dict[str, dict] = {}            # axis -> {"home_speed", "move_speed"}
         self.listeners = []
@@ -43,11 +47,12 @@ class PositionStore:
     def load(self):
         self.data = {ax: [[n, p, s] for n, p, s in lst] for ax, lst in DEFAULT_POSITIONS.items()}
         self.defaults = {ax: dict(d) for ax, d in DEFAULT_SEQ_SPEEDS.items()}
+        src = self.path if os.path.exists(self.path) else self.example
         try:
-            with open(self.path, encoding="utf-8") as f:
+            with open(src, encoding="utf-8") as f:
                 raw = json.load(f)
-        except (OSError, ValueError):
-            return
+        except (OSError, ValueError, TypeError):
+            return                                     # neither file: the defaults in axes.py
         try:
             pos = raw.get("positions", raw if "defaults" not in raw else {})  # old file: no keys
             default_speed = {(ax, n): s for ax, lst in DEFAULT_POSITIONS.items() for n, _, s in lst}

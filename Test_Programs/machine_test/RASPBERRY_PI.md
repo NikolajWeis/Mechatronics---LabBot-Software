@@ -1,0 +1,318 @@
+# Running machine_test on the Raspberry Pi
+
+The Pi is the one the previous group already set up. The code is changed **only
+on the laptop**. The Pi only **pulls** new versions, and it keeps its **own**
+settings and positions.
+
+**Rule: never edit the code on the Pi, and never push from it.**
+
+**Password:** the Pi's login password is known to the group. The **keyring**
+password ("default keyring" window) is the **same** one. It is deliberately not
+written here, because this file is on GitHub.
+
+**Terminal tips for the Pi:**
+- **Open a Terminal:** the black `>_` icon at the top left, or `Ctrl+Alt+T`.
+- **Paste:** `Ctrl+Shift+V`. **Copy:** select the text, then `Ctrl+Shift+C`.
+  Plain `Ctrl+C` *stops* the running command.
+- **Run a command:** type or paste it, then press `Enter`. Lines starting with
+  `#` are only comments.
+- **`sudo`** asks for the Pi's password. Nothing appears while you type it;
+  that's normal.
+
+| Part | What | When |
+|---|---|---|
+| 0 | Settings and positions out of Git (on the laptop) | ✅ done |
+| 1 | Stop the old program from starting by itself | once |
+| 2 | Check and install what's needed | once |
+| 3 | GitHub access (read-only key) | once |
+| 4 | Download our program | once |
+| 5 | Start the GUI (+ optional desktop icon) | every time |
+| 6 | Get the newest version | after every change on the laptop |
+
+---
+
+## Part 0 (on the laptop, once): settings and positions out of Git
+
+The GUI saves `gui/settings.json` and `gui/positions.json` automatically. If
+those files are in Git, `git pull` on the Pi fails as soon as the GUI has run
+there ("Your local changes would be overwritten").
+
+So both files are removed from Git and added to `.gitignore`. The repository
+holds starting copies instead (`settings.example.json`,
+`positions.example.json`).
+- On a machine that doesn't have its own files yet (a fresh clone), the GUI
+  starts from these copies. The log says *"First start on this machine"*.
+- The first change creates that machine's own `settings.json` and
+  `positions.json`. Pulls never touch them.
+- ✅ **Done (2026-11-29).** To give the Pi new starting values later, update
+  the `.example` files on the laptop. The Pi only uses them if it has no files
+  of its own; to start over, delete the Pi's `settings.json`/`positions.json`.
+
+---
+
+## Part 1: stop the old program from starting by itself
+
+> ✅ **Done on our Pi (2026-11-29).** The old GUI was started by one line in
+> `~/.config/labwc/autostart` (their venv in `~/Documents/DNA extraction
+> robot/LabBot/`). It was disabled with
+> `sed -i.bak '/gui\.py/s/^/# disabled (old LabBot GUI): /' ~/.config/labwc/autostart`.
+> Undo: `cp ~/.config/labwc/autostart.bak ~/.config/labwc/autostart`.
+> The steps below are for another Pi, or if it ever starts again.
+
+**1.1 Prepare**
+1. Power off the Pi.
+2. **Unplug the Teensy's USB cable from the Pi.** Then the old program can't
+   send anything to the machine while you work.
+3. Connect:
+   - the **monitor** via HDMI (Pi 4/5: the micro-HDMI port **closest to the
+     power input**);
+   - the **keyboard** and **mouse** via USB.
+4. Power on, last, and wait for the desktop.
+5. A **"default keyring"** window may appear (often when the browser opens).
+   Type the Pi's password and press **Unlock**.
+
+**1.2 Close the old program if it has started.** It's the window with tabs like
+*Automatisk Kørsel*, *Manuel Kørsel*, *Recepter*.
+- Close it with the **X**, or click in it and press **`Alt+F4`**.
+- If it fills the whole screen with no X, press `Alt+F4`. You can also press
+  `Ctrl+Alt+T` to open a Terminal on top, then type `pkill -f gui.py` and press
+  `Enter`.
+
+**1.3 Find where it is started from.** Open a Terminal and paste the whole block
+at once:
+
+```bash
+echo "== 1 autostart files";  ls -l ~/.config/autostart/ /etc/xdg/autostart/ 2>/dev/null
+echo "== 1b which mention it"; grep -il -E "gui\.py|labbot|gantry|python" ~/.config/autostart/* /etc/xdg/autostart/* 2>/dev/null
+echo "== 2 desktop autostart lists"; grep -n -i -E "gui\.py|python|labbot" ~/.config/labwc/autostart ~/.config/wayfire.ini ~/.config/lxsession/LXDE-pi/autostart /etc/xdg/lxsession/LXDE-pi/autostart 2>/dev/null
+echo "== 3 services"; systemctl list-unit-files --type=service | grep -i -E "gantry|labbot|gui|dna"; systemctl --user list-unit-files --type=service 2>/dev/null | grep -i -E "gantry|labbot|gui|dna"
+echo "== 4 crontab";  crontab -l 2>/dev/null | grep -v "^#"
+echo "== 5 login scripts"; grep -n -E "gui\.py|python" ~/.bashrc ~/.profile /etc/rc.local 2>/dev/null
+echo "== 6 running now"; ps aux | grep -i -E "gui\.py|labbot" | grep -v grep
+echo "== done"
+```
+
+- The output has sections `== 1` to `== 6`. An **empty section** means nothing
+  was found there.
+- **Take a photo of the screen.** It shows you (and Claude) where the program
+  starts from, and it's your record for undoing the change.
+- Under `== 1`, autostart files are listed even if they have nothing to do with
+  the old program (for example `pwrkey.desktop`). **Only touch the ones listed
+  under `== 1b`**, or the ones whose name clearly refers to their program.
+
+**1.4 Turn it off, without deleting anything.** Do the row that matches the
+section where you found something:
+
+| Section | Example of what you see | How to disable it (reversible) | How to undo |
+|---|---|---|---|
+| `== 1b` | `/home/<user>/.config/autostart/labbot.desktop` | `mv ~/.config/autostart/labbot.desktop ~/.config/autostart/labbot.desktop.off` (use the real file name) | `mv` it back without `.off` |
+| `== 1b` with `/etc/xdg/…` | `/etc/xdg/autostart/labbot.desktop` | the same with `sudo mv …` | `sudo mv` it back |
+| `== 2` | `3:python3 /home/<user>/…/gui.py &` | `nano <that file>`, put `#` at the start of the line, save with `Ctrl+O`, `Enter`, then quit with `Ctrl+X` | remove the `#` |
+| `== 3` | `labbot.service  enabled` | `sudo systemctl disable --now labbot.service` (if it was in the second, `--user` list: `systemctl --user disable --now labbot.service`, without sudo) | `sudo systemctl enable labbot.service` |
+| `== 4` | `@reboot python3 …/gui.py` | `crontab -e`, put `#` in front of the line, save | remove the `#` |
+| `== 5` | `12:python3 …/gui.py` in `.bashrc` | `nano ~/.bashrc`, put `#` in front of that line | remove the `#` |
+| `== 6` | a line with `python3 … gui.py` | `pkill -f gui.py` (stops it now; the rows above stop it at the next boot) | – |
+
+If several sections show something, do **all** of them.
+
+**1.5 Check.** Restart with:
+
+```bash
+sudo reboot
+```
+
+After the desktop appears:
+1. The old window must **not** appear.
+2. In a Terminal, run `ps aux | grep -i gui.py | grep -v grep`. It must print
+   **nothing**.
+3. If it still starts, send Claude the photo from 1.3.
+
+Their files are still there, so the old program can still be started by hand if
+you ever need it.
+
+---
+
+## Part 2: check and install what's needed
+
+```bash
+cat /etc/os-release | head -2
+python3 -c "import tkinter, serial; print('tkinter + pyserial OK')"
+git --version
+groups
+ping -c 2 github.com
+```
+
+| Result | What to do |
+|---|---|
+| `import tkinter, serial` gives an error | `sudo apt update && sudo apt install -y python3-tk python3-serial` (use apt, not pip) |
+| `git: command not found` | `sudo apt install -y git` |
+| `dialout` isn't among the words from `groups` | `sudo usermod -aG dialout $USER`, then `sudo reboot` (needed to open the Teensy's port) |
+| `ping` says "unknown host" or "unreachable" | Connect to Wi-Fi via the network icon at the top right, or plug in a network cable |
+
+---
+
+## Part 3: GitHub access for OUR repository
+
+The previous group's GitHub login on the Pi belongs to **their** account.
+**Leave it alone.** The Pi gets its **own read-only key** (a *deploy key*) for
+our repository. With it the Pi can pull, but it can never push.
+
+**3.1 Make the key.**
+
+```bash
+ls ~/.ssh/
+ssh-keygen -t ed25519 -C "labbot-pi" -f ~/.ssh/labbot_deploy -N ""
+cat ~/.ssh/labbot_deploy.pub
+```
+
+- `ls` shows which keys already exist, probably the previous group's. The new
+  key gets its own name (`labbot_deploy`), so none of them is overwritten.
+- `ssh-keygen` makes the key. It prints a small "randomart" box; that's normal.
+- `cat` prints **one long line**, starting with `ssh-ed25519 AAAA…` and ending
+  with `labbot-pi`. That is the public key. It's safe to put on GitHub.
+
+**3.2 Put the key on GitHub**, from the Pi's own browser:
+1. In the Terminal, select the whole line from `ssh-ed25519` to `labbot-pi`
+   and press `Ctrl+Shift+C`.
+2. Open the browser (the globe icon at the top left). If the keyring asks, type
+   the Pi's password.
+3. Go to **github.com/NikolajWeis/Mechatronics---LabBot-Software**. Log in with
+   **your** GitHub account, the one that owns the repository.
+4. Click **Settings** (the tab at the top of the repository, not your profile
+   settings).
+5. In the left menu, click **Deploy keys**, then **Add deploy key**.
+6. Fill in:
+   - **Title:** `Raspberry Pi`
+   - **Key:** paste with `Ctrl+V`
+   - **Allow write access:** **leave it UNTICKED**
+7. Click **Add key**, and confirm with your password or 2FA if asked.
+8. **Log out of GitHub in the browser** (avatar at the top right → *Sign
+   out*). The Pi doesn't need your login, only the key.
+
+**3.3 Tell the Pi to use this key.** Paste the whole block at once:
+
+```bash
+cat >> ~/.ssh/config <<'EOF'
+
+Host github-labbot
+    HostName github.com
+    User git
+    IdentityFile ~/.ssh/labbot_deploy
+    IdentitiesOnly yes
+EOF
+chmod 600 ~/.ssh/config
+```
+
+This adds a nickname, `github-labbot`, that always uses the new key. The
+previous group's setup is unchanged.
+
+**3.4 Test.**
+
+```bash
+ssh -T github-labbot
+```
+
+- The first time it asks *"Are you sure you want to continue connecting
+  (yes/no)?"*. Type `yes` and press `Enter`.
+- ✅ Expected: *"Hi NikolajWeis/Mechatronics---LabBot-Software! You've
+  successfully authenticated, but GitHub does not provide shell access."*
+- ❌ *"Permission denied (publickey)"*: the key wasn't added to **this**
+  repository (3.2), or it was copied incompletely. Run `cat` again and compare.
+
+---
+
+## Part 4: download our program (once)
+
+```bash
+cd ~
+git clone github-labbot:NikolajWeis/Mechatronics---LabBot-Software.git labbot
+ls ~/labbot
+```
+
+- `git clone` downloads everything (about 100 MB) into a **new** folder,
+  `~/labbot`. The previous group's folders are not touched.
+- ✅ `ls` shows: `CLAUDE.md  Data_from_last_group_maynotbechanged  PCB_data  README.md  Software_LabBot-main  Test_Programs`
+- ❌ *"fatal: destination path 'labbot' already exists"*: the folder is
+  already there. Use it, or pick another name.
+
+---
+
+## Part 5: start the GUI
+
+1. **Firmware:** the Teensy must run the `machine_test` firmware. Upload it from
+   the laptop as usual. It's already on the Teensy if you've used
+   `machine_test` on the laptop.
+2. Plug the Teensy into the Pi's USB.
+3. Start the GUI:
+
+```bash
+cd ~/labbot/Test_Programs/machine_test/gui
+python3 machine_gui.py
+```
+
+4. In the **port dropdown**, choose **`/dev/ttyACM0`**. On Linux it's not
+   called COM5. If nothing is listed, press **Refresh**. `ls /dev/ttyACM*` in a
+   second Terminal shows whether the Pi sees the Teensy.
+5. Press **Connect**. The log should show `READY`/`SAFETY …`, and the safety
+   banner turns green when the E-stop chain is closed.
+
+| Problem | Cause / fix |
+|---|---|
+| "Permission denied: '/dev/ttyACM0'" | The `dialout` step from part 2 isn't active yet: `sudo reboot` |
+| "Could not open port … busy" | The old program still has it: `pkill -f gui.py`, and check part 1 |
+| "Wrong firmware" warning | The Teensy runs another program: upload `machine_test` from the laptop |
+| The window is cut off | It's about 1640 px wide; use a 1920×1080 monitor |
+
+**Optional: a desktop icon**, so you don't need the Terminal:
+
+```bash
+cat > ~/Desktop/LabBot.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=LabBot machine test
+Exec=bash -c "cd ~/labbot/Test_Programs/machine_test/gui && python3 machine_gui.py"
+Terminal=false
+EOF
+chmod +x ~/Desktop/LabBot.desktop
+```
+
+Double-click it. The first time, choose **Execute**.
+
+---
+
+## Part 6: get the newest version (every time)
+
+1. **Close the GUI** (the X).
+2. In the Terminal:
+
+```bash
+cd ~/labbot
+git pull
+```
+
+3. Read the output:
+   - *"Already up to date."*: nothing new.
+   - A list of files: new version downloaded. **If
+     `Test_Programs/machine_test/firmware/src/main.cpp` is in the list, the
+     firmware changed.** Move the Teensy to the laptop, upload, and plug it
+     back into the Pi.
+4. Start the GUI again (part 5).
+
+**If `git pull` refuses** ("Your local changes … would be overwritten"), a
+tracked file was changed on the Pi. Typically that's a sequence CSV saved
+under an existing name.
+1. Run `git status`. It lists the file under *modified*.
+2. To keep the Pi's version, copy it under a new name first:
+   `cp <file> <file>.pi`.
+3. Run `git checkout -- <file>`, then `git pull` again.
+
+**Save new or changed sequences on the Pi under a new name.**
+
+## What stays on the Pi (and is not overwritten by a pull)
+
+- `gui/settings.json`: speeds, directions, home directions, the last port, the
+  window size.
+- `gui/positions.json`: named positions and default speeds.
+- Sequence CSVs saved under new names.
+
+To copy them to the laptop, use a USB stick. They aren't in Git.

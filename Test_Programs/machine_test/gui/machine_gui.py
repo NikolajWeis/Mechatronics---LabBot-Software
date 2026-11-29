@@ -45,6 +45,7 @@ POLL_MS = 30
 REPLY_TIMEOUT_MS = 1500
 DISCONNECTED = "__DISCONNECTED__"
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
+SETTINGS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.example.json")
 JOG_KEYS = ["Left", "Right", "Up", "Down", "u", "d", "U", "D"]
 
 
@@ -94,9 +95,12 @@ class MachineGUI:
         self.refresh_ports()
         self._restore_page_and_sequences()
         self.loading = False
-        self.log(f"Settings loaded from {os.path.basename(SETTINGS_FILE)}" if self.settings
-                 else f"No saved settings yet: defaults used ({os.path.basename(SETTINGS_FILE)} "
-                      "is created when you change something)")
+        if os.path.exists(SETTINGS_FILE):
+            self.log(f"Settings loaded from {os.path.basename(SETTINGS_FILE)}")
+        else:
+            self.log(f"First start on this machine: settings from "
+                     f"{os.path.basename(SETTINGS_EXAMPLE) if self.settings else 'defaults'} "
+                     f"({os.path.basename(SETTINGS_FILE)} is created when you change something)")
 
         for key in JOG_KEYS:
             root.bind_all(f"<KeyPress-{key}>", self.on_key_press)
@@ -255,11 +259,16 @@ class MachineGUI:
 
     # =============================================================== settings
     def _load_settings(self):
-        try:
-            with open(SETTINGS_FILE, encoding="utf-8") as f:
-                return json.load(f)
-        except (OSError, ValueError):
-            return {}
+        """settings.json is this machine's own file (not in Git). The first time it doesn't
+        exist yet, start from settings.example.json (in Git); saving then creates it."""
+        for path in (SETTINGS_FILE, SETTINGS_EXAMPLE):
+            if os.path.exists(path):
+                try:
+                    with open(path, encoding="utf-8") as f:
+                        return json.load(f)
+                except (OSError, ValueError):
+                    pass
+        return {}
 
     def axis_settings(self, name):
         s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"])

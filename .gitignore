@@ -21,3 +21,9 @@ desktop.ini
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
+
+# GUI files that every machine (laptop, Pi, ...) saves for itself. The repository
+# keeps starting copies: settings.example.json / positions.example.json
+Test_Programs/*/gui/settings.json
+Test_Programs/machine_test/gui/positions.json
+*.tmp
