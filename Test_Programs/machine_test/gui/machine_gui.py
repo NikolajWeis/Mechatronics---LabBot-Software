@@ -47,6 +47,7 @@ DISCONNECTED = "__DISCONNECTED__"
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 SETTINGS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.example.json")
 JOG_KEYS = ["Left", "Right", "Up", "Down", "u", "d", "U", "D"]
+TEENSY_VID = 0x16C0                       # PJRC (Teensy) USB vendor id
 
 
 def draw_dot(canvas: tk.Canvas, color: str):
@@ -317,7 +318,16 @@ class MachineGUI:
 
     # ============================================================= connection
     def refresh_ports(self):
-        ports = [f"{p.device} - {p.description}" for p in serial.tools.list_ports.comports()]
+        # The Teensy first (USB vendor id 0x16C0, or a USB-ACM port on Linux), so a Pi's
+        # own serial ports (/dev/ttyAMA0, /dev/ttyS0 ...) are never picked by mistake.
+        def rank(p):
+            if p.vid == TEENSY_VID:
+                return 0
+            if "ACM" in p.device or "usbmodem" in p.device:
+                return 1
+            return 2 if p.vid else 3                          # other USB, then built-in UARTs
+        found = sorted(serial.tools.list_ports.comports(), key=rank)
+        ports = [f"{p.device} - {p.description}" for p in found]
         self.port_box["values"] = ports
         if ports and self.port_var.get() not in ports:
             last = self.settings.get("port")                 # the port used last time, if present
@@ -385,8 +395,12 @@ class MachineGUI:
             self._set_status("No reply!", "orange")
             self.log("!! No reply from the Teensy. Is the machine_test firmware uploaded?")
             if messagebox.askyesno("No reply from Teensy",
-                                   "The port is open, but the Teensy does not answer.\n"
-                                   "Most likely the machine_test firmware is not uploaded.\n\n"
+                                   f"The port ({self.link.port}) is open, but the Teensy does not "
+                                   "answer.\n\nCheck:\n"
+                                   "• Is it the Teensy's port? (Raspberry Pi: /dev/ttyACM0, not "
+                                   "/dev/ttyAMA… or /dev/ttyS…; Windows: the COM port of the "
+                                   "'USB Serial' device)\n"
+                                   "• Is the machine_test firmware uploaded?\n\n"
                                    "Disconnect and start in TEST MODE instead?"):
                 self.disconnect("Disconnected")
                 self.start_test_mode()
