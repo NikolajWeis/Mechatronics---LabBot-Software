@@ -1,0 +1,485 @@
+{
+  "positions": {
+    "COLLECTOR": [
+      {
+        "name": "Collect",
+        "pos": 23800,
+        "speed": 5600
+      },
+      {
+        "name": "Wait for carrier",
+        "pos": 14000,
+        "speed": 5600
+      }
+    ],
+    "CARRIER": [
+      {
+        "name": "Tray 1 position 1",
+        "pos": 7150,
+        "speed": 800
+      },
+      {
+        "name": "Tray 1 position 2",
+        "pos": 5150,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 2 position 1",
+        "pos": 12500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 2 position 2",
+        "pos": 14500,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 3 position 1",
+        "pos": 19500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 3 position 2",
+        "pos": 21200,
+        "speed": 1600
+      },
+      {
+        "name": "Tray 4 position 1",
+        "pos": 26500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 4 position 2",
+        "pos": 28000,
+        "speed": 1600
+      }
+    ],
+    "X": [
+      {
+        "name": "TubeShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Buffer (CD2) solution pipette position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera tube mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipette analysis position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "Y": [
+      {
+        "name": "TubeShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Buffer (CD2) solution pipette position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera tube mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipette analysis position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "Z1": [
+      {
+        "name": "TubeShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Buffer (CD2) solution pipette position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera tube mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipette analysis position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "Z2": [
+      {
+        "name": "TubeShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker tube position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pipette dismount position 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Buffer (CD2) solution pipette position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera tube mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipette analysis position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "TUBESHAKER": [
+      {
+        "name": "TubeShaker Inner",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "TubeShaker Outer",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "EXSHAKER": [
+      {
+        "name": "ExcenterShaker Inner",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker Outer",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "PUMP": [
+      {
+        "name": "Pump Neutral",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pump fill 5 ml",
+        "pos": null,
+        "speed": null
+      }
+    ],
+    "TUBE": [
+      {
+        "name": "TubeOpener Open",
+        "pos": 120,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener Closed",
+        "pos": 15,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener Load / unload",
+        "pos": 15,
+        "speed": null
+      }
+    ]
+  },
+  "defaults": {
+    "CARRIER": {
+      "home_speed": 2400,
+      "move_speed": 1600
+    },
+    "COLLECTOR": {
+      "home_speed": 3200,
+      "move_speed": 5600
+    },
+    "X": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "Y": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "Z1": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "Z2": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "PUMP": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "TUBESHAKER": {
+      "home_speed": null,
+      "move_speed": null
+    },
+    "EXSHAKER": {
+      "home_speed": null,
+      "move_speed": null
+    }
+  },
+  "groups": {
+    "Tray tube position": {
+      "count": 36,
+      "per_row": 6,
+      "p1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "p2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "row2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "fix": {}
+    },
+    "Pipette tip": {
+      "count": 96,
+      "per_row": 8,
+      "p1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "p2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "row2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "fix": {}
+    },
+    "Final tray position": {
+      "count": 96,
+      "per_row": 8,
+      "p1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "p2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "row2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "fix": {}
+    }
+  },
+  "seeded": {
+    "COLLECTOR": [
+      "Collect",
+      "Wait for carrier"
+    ],
+    "CARRIER": [
+      "Tray 1 position 1",
+      "Tray 1 position 2",
+      "Tray 2 position 1",
+      "Tray 2 position 2",
+      "Tray 3 position 1",
+      "Tray 3 position 2",
+      "Tray 4 position 1",
+      "Tray 4 position 2"
+    ],
+    "X": [
+      "TubeShaker tube position",
+      "ExcenterShaker tube position",
+      "Pipette dismount position 1",
+      "Pipette dismount position 2",
+      "Buffer (CD2) solution pipette position",
+      "Camera tube mounting position",
+      "Camera pipetting position",
+      "Camera pipette analysis position",
+      "Centrifuge mounting position"
+    ],
+    "Y": [
+      "TubeShaker tube position",
+      "ExcenterShaker tube position",
+      "Pipette dismount position 1",
+      "Pipette dismount position 2",
+      "Buffer (CD2) solution pipette position",
+      "Camera tube mounting position",
+      "Camera pipetting position",
+      "Camera pipette analysis position",
+      "Centrifuge mounting position"
+    ],
+    "Z1": [
+      "TubeShaker tube position",
+      "ExcenterShaker tube position",
+      "Pipette dismount position 1",
+      "Pipette dismount position 2",
+      "Buffer (CD2) solution pipette position",
+      "Camera tube mounting position",
+      "Camera pipetting position",
+      "Camera pipette analysis position",
+      "Centrifuge mounting position"
+    ],
+    "Z2": [
+      "TubeShaker tube position",
+      "ExcenterShaker tube position",
+      "Pipette dismount position 1",
+      "Pipette dismount position 2",
+      "Buffer (CD2) solution pipette position",
+      "Camera tube mounting position",
+      "Camera pipetting position",
+      "Camera pipette analysis position",
+      "Centrifuge mounting position"
+    ],
+    "TUBESHAKER": [
+      "TubeShaker Inner",
+      "TubeShaker Outer"
+    ],
+    "EXSHAKER": [
+      "ExcenterShaker Inner",
+      "ExcenterShaker Outer"
+    ],
+    "PUMP": [
+      "Pump Neutral",
+      "Pump fill 5 ml"
+    ],
+    "TUBE": [
+      "TubeOpener Open",
+      "TubeOpener Closed",
+      "TubeOpener Load / unload"
+    ]
+  }
+}
