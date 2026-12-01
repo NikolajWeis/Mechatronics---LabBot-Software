@@ -312,12 +312,12 @@
     "CARRIER": {
       "home_speed": 2400,
       "move_speed": 1600,
-      "collect_speed": null
+      "collect_speed": 1600
     },
     "COLLECTOR": {
       "home_speed": 3200,
       "move_speed": 5600,
-      "collect_speed": null
+      "collect_speed": 4800
     },
     "X": {
       "home_speed": null,
