@@ -4,7 +4,7 @@ Started automatically on the Raspberry Pi (see machine_test/RASPBERRY_PI.md,
 part 7). Also runs on the laptop.
 
 - Start a program: one GUI at a time (they share the serial port).
-- Get newest version: git pull --ff-only.
+- Get newest version from git: git pull --ff-only.
 - Upload firmware: flashes firmware/prebuilt/firmware.hex with teensy_loader_cli
   (built and committed on the laptop by copy_hex.py). Without teensy_loader_cli
   (the Windows laptop) it builds and uploads with PlatformIO instead.
@@ -141,7 +141,7 @@ class Launcher:
         # --- update
         ttk.Label(main, text="Get the newest version (after changes on the laptop)",
                   style="Head.TLabel").pack(anchor="w")
-        self.pull_btn = ttk.Button(main, text="Get newest version", style="Big.TButton",
+        self.pull_btn = ttk.Button(main, text="Get newest version from git", style="Big.TButton",
                                    command=self.git_pull)
         self.pull_btn.pack(anchor="w", pady=4)
 

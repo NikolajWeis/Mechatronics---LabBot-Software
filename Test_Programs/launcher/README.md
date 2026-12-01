@@ -39,7 +39,7 @@ Test_Programs/<machine_test|pcb_test>/firmware/prebuilt/BUILD_INFO.json
 1. Change `main.cpp` on the laptop.
 2. Upload from the laptop as usual (or run `pio run`). This updates `prebuilt/`.
 3. **Commit `src/` and `prebuilt/` together**, then push.
-4. On the Pi, in the launcher: **Get newest version**, then **Upload**.
+4. On the Pi, in the launcher: **Get newest version from git**, then **Upload**.
 
 ## Which uploader it uses
 
@@ -57,7 +57,7 @@ With `teensy_loader_cli`, the launcher first restarts the Teensy into its bootlo
 | Message | Fix |
 |---|---|
 | "teensy_loader_cli is not installed" | Pi: RASPBERRY_PI.md part 7.1 |
-| "the code (src/) changed after that" | Build/upload on the laptop, commit `prebuilt/`, push, then *Get newest version* |
+| "the code (src/) changed after that" | Build/upload on the laptop, commit `prebuilt/`, push, then *Get newest version from git* |
 | "Teensy not found" | USB cable (it must carry data), or the Teensy isn't plugged in |
 | Upload hangs at "waiting" | Press the white button on the Teensy once. Pi: check the udev rules (part 7.2) |
 | "does not answer as expected" | Unplug the Teensy, plug it in again, start the GUI. If the GUI warns "wrong firmware", upload again |

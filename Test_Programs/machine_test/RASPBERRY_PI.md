@@ -302,7 +302,7 @@ git pull
      the launcher, move the Teensy to the laptop, upload, and plug it back into
      the Pi.
 
-   The launcher's **Get newest version** button does this pull and tells you
+   The launcher's **Get newest version from git** button does this pull and tells you
    whether new firmware came with it.
 4. Start the GUI again (part 5).
 
@@ -322,7 +322,7 @@ under an existing name.
 
 The launcher is one window with buttons:
 - **Start a program:** Machine control, PCB bring-up, or Stepper bench test.
-- **Get newest version:** the same as part 6.
+- **Get newest version from git:** the same as part 6.
 - **Upload firmware to the Teensy:** straight from the Pi, so the Teensy no
   longer has to go to the laptop.
 
@@ -410,12 +410,12 @@ EOF
 chmod +x ~/Desktop/LabBot.desktop
 ```
 
-**From now on, after a change on the laptop:** open the launcher, press **Get
-newest version**, and if it says *"New firmware …"*, press **Upload**.
+**From now on, after a change on the laptop:** open the launcher, press **Get newest
+version from git**, and if it says *"New firmware …"*, press **Upload**.
 
 | Problem | Fix |
 |---|---|
-| ✖ "the code (src/) changed after that" | The laptop pushed `main.cpp` without a new build. On the laptop: upload (or `pio run`), commit `prebuilt/`, push. Then *Get newest version* again |
+| ✖ "the code (src/) changed after that" | The laptop pushed `main.cpp` without a new build. On the laptop: upload (or `pio run`), commit `prebuilt/`, push. Then *Get newest version from git* again |
 | Upload hangs at "waiting" even after pressing the button | Part 7.2 isn't active: run it again, then unplug and replug the Teensy |
 | "Teensy not found" | Is the Teensy plugged into the Pi, with a cable that carries data? Check `ls /dev/ttyACM*` |
 | The launcher doesn't appear at boot | Run 7.4 by hand and read the error. Check the line with `tail ~/.config/labwc/autostart` |
