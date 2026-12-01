@@ -28,6 +28,10 @@ written here, because this file is on GitHub.
 | 4 | Download our program | once |
 | 5 | Start the GUI (+ optional desktop icon) | every time |
 | 6 | Get the newest version | after every change on the laptop |
+| 7 | Launcher: starts at boot, choose a GUI, upload firmware from the Pi | once |
+
+**Once part 7 is done,** the launcher does parts 5 and 6 with buttons. The
+Terminal commands in those parts still work as a fallback.
 
 ---
 
@@ -239,9 +243,9 @@ ls ~/labbot
 
 ## Part 5: start the GUI
 
-1. **Firmware:** the Teensy must run the `machine_test` firmware. Upload it from
-   the laptop as usual. It's already on the Teensy if you've used
-   `machine_test` on the laptop.
+1. **Firmware:** the Teensy must run the `machine_test` firmware. With the
+   launcher (part 7), use **Upload** with `machine_test`. Without it, upload
+   from the laptop as usual.
 2. Plug the Teensy into the Pi's USB.
 3. Start the GUI:
 
@@ -293,9 +297,13 @@ git pull
 3. Read the output:
    - *"Already up to date."*: nothing new.
    - A list of files: new version downloaded. **If
-     `Test_Programs/machine_test/firmware/src/main.cpp` is in the list, the
-     firmware changed.** Move the Teensy to the laptop, upload, and plug it
-     back into the Pi.
+     `Test_Programs/machine_test/firmware/prebuilt/firmware.hex` is in the
+     list, the firmware changed.** Upload it with the launcher (part 7). Without
+     the launcher, move the Teensy to the laptop, upload, and plug it back into
+     the Pi.
+
+   The launcher's **Get newest version** button does this pull and tells you
+   whether new firmware came with it.
 4. Start the GUI again (part 5).
 
 **If `git pull` refuses** ("Your local changes … would be overwritten"), a
@@ -307,6 +315,110 @@ under an existing name.
 3. Run `git checkout -- <file>`, then `git pull` again.
 
 **Save new or changed sequences on the Pi under a new name.**
+
+---
+
+## Part 7: the launcher (once)
+
+The launcher is one window with buttons:
+- **Start a program:** Machine control, PCB bring-up, or Stepper bench test.
+- **Get newest version:** the same as part 6.
+- **Upload firmware to the Teensy:** straight from the Pi, so the Teensy no
+  longer has to go to the laptop.
+
+It opens by itself when the Pi boots and **waits for you to choose**. Details:
+[../launcher/README.md](../launcher/README.md).
+
+**How the firmware gets here:** the laptop writes a ready-made
+`firmware/prebuilt/firmware.hex` every time it builds. That file is
+committed and pulled like the rest. The Pi only flashes it.
+
+**7.1 Install the Teensy uploader.** Paste:
+
+```bash
+sudo apt update
+sudo apt install -y teensy-loader-cli
+teensy_loader_cli --list-mcus | grep -i teensy41
+```
+
+- ✅ The last command prints a line with `TEENSY41`.
+- ❌ *"Unable to locate package"*, or no `TEENSY41`: build it yourself
+  instead. It takes about a minute:
+
+```bash
+sudo apt install -y libusb-dev build-essential
+cd ~ && git clone https://github.com/PaulStoffregen/teensy_loader_cli.git
+cd ~/teensy_loader_cli && make
+sudo cp teensy_loader_cli /usr/local/bin/
+teensy_loader_cli --list-mcus | grep -i teensy41
+```
+
+**7.2 Allow uploads without sudo (udev rules).** Paste:
+
+```bash
+wget -O /tmp/00-teensy.rules https://www.pjrc.com/teensy/00-teensy.rules
+sudo cp /tmp/00-teensy.rules /etc/udev/rules.d/
+sudo udevadm control --reload-rules
+sudo udevadm trigger
+```
+
+Then **unplug the Teensy's USB and plug it in again**.
+
+**7.3 Get the launcher.** Pull the newest version (part 6):
+`cd ~/labbot && git pull`.
+
+**7.4 Test it by hand first.**
+
+```bash
+python3 ~/labbot/Test_Programs/launcher/launcher.py
+```
+
+1. The window *LabBot launcher* opens. Under *Upload firmware* it should say
+   ✔ `machine_test: built …, matches the code`.
+2. With the Teensy plugged in, choose `machine_test` and press **Upload**, then
+   **OK**. You can leave the 24 V off for this.
+3. The log should end with ✔ `machine_test is running on the Teensy`.
+   - If it says *"Still waiting: press the white button"*, press the small
+     white button on the Teensy once.
+4. Press **Machine control**. The GUI starts and the launcher minimises. Close
+   the GUI and the launcher comes back.
+
+**7.5 Start the launcher at boot.** Paste:
+
+```bash
+echo 'python3 "$HOME/labbot/Test_Programs/launcher/launcher.py" &' >> ~/.config/labwc/autostart
+tail -3 ~/.config/labwc/autostart
+sudo reboot
+```
+
+- `tail` should show the new line at the end. The old program's line stays
+  commented out (`# disabled …`).
+- After the reboot, the launcher window should appear by itself.
+- **Undo:** `nano ~/.config/labwc/autostart`, delete the launcher line, save
+  with `Ctrl+O`, `Enter`, then quit with `Ctrl+X`.
+
+**7.6 (Optional) point the desktop icon at the launcher:**
+
+```bash
+cat > ~/Desktop/LabBot.desktop <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=LabBot launcher
+Exec=bash -c "python3 ~/labbot/Test_Programs/launcher/launcher.py"
+Terminal=false
+EOF
+chmod +x ~/Desktop/LabBot.desktop
+```
+
+**From now on, after a change on the laptop:** open the launcher, press **Get
+newest version**, and if it says *"New firmware …"*, press **Upload**.
+
+| Problem | Fix |
+|---|---|
+| ✖ "the code (src/) changed after that" | The laptop pushed `main.cpp` without a new build. On the laptop: upload (or `pio run`), commit `prebuilt/`, push. Then *Get newest version* again |
+| Upload hangs at "waiting" even after pressing the button | Part 7.2 isn't active: run it again, then unplug and replug the Teensy |
+| "Teensy not found" | Is the Teensy plugged into the Pi, with a cable that carries data? Check `ls /dev/ttyACM*` |
+| The launcher doesn't appear at boot | Run 7.4 by hand and read the error. Check the line with `tail ~/.config/labwc/autostart` |
 
 ## What stays on the Pi (and is not overwritten by a pull)
 

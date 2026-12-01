@@ -19,6 +19,18 @@ Legend in the "Old" column: `=` same pin as the previous group's firmware;
 
 ### Main steppers: TMC2209 stepsticks (U2–U7), STEP/DIR mode
 
+> ⚠ **Only TMC2209s in U2–U7. An A4988 fits the socket but does not work
+> there** (found 2026-11-30, when A4988s were put in U2/U3):
+> - socket pin 6 (TMC2209 CLK) is **tied to GND** on our board. On an A4988
+>   that pin is **SLEEP**, so the driver stays asleep: no holding torque, no
+>   movement, although the Teensy counts the steps;
+> - pin 5 (A4988 RESET) floats;
+> - pin 4 (A4988 MS3) floats, which gives 1/8 step instead of 1/16.
+>
+> Temporary workaround: bend the A4988's pin 6 out of the socket and bridge
+> pin 5 (RESET) to pin 6 (SLEEP) on the module. The axis then runs at **1/8
+> step**, so steps/mm is halved.
+
 | Function | STEP pin | DIR pin | Driver | Motor connector | Old |
 |---|---|---|---|---|---|
 | X1 | 23 | 21 | U2 | J14 | = |
@@ -249,6 +261,13 @@ assuming the same pulleys and leadscrews.
 | 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |
 | 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | OPEN |
 | 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. Gantry (X/Y/Z), pump and shakers haven't been run yet |
+| 10 | **Damage on 2026-11-29** | A probe slipped and shorted **+24 V to GND** near U2. It destroyed the **Teensy** (it no longer showed up on USB, even on its own) and the TMC2209s **U2 and U3**. **U3 shorted EN (pin 13, shared by all drivers) to GND**: the EN line read 1 Ω to GND, and the Teensy's orange LED stayed off. **Replaced** with a new Teensy (COM6 on the laptop) and new U2/U3 (VREF set, in range). **Checked after the repair (2026-11-30):**
+- the EN line is OK (orange LED on);
+- the MCP23017 answers at 0x20;
+- the E-stop cuts +24V SAFE in hardware (a motor turned freely when pressed), so K1 isn't welded;
+- the safety signal follows the E-stop.
+
+During the checks pin 32 once stuck at "1" even with the E-stop pressed, and read correctly after the pin was pushed into the socket. That's a weak contact at pin 32 (see also the flicker noted on 2026-11-25): **press the Teensy firmly into its socket**. When the E-stop opens, the relay contact bounces for a few ms (0/1 several times). Lessons: **VIN on the Teensy is not connected** (the Teensy is powered only from USB), and the **whole board's +3V3 rail comes from the Teensy's 3.3V pin**. So a driver that leaks 24 V into its logic side kills the Teensy. Before fitting a Teensy, check with the power off: pin 13 ↔ GND not a few Ω; 3.3V ↔ +24V SAFE and 13 ↔ +24V SAFE very high |
 | 9 | **I2C bus lock-up** | **Likely cause found (2026-11-28):** the tube-opener servo's signal wire was on J27 pin 3 (SCL). Moved to J3; confirm that the lock-up doesn't come back. **OPEN** (seen 2026-11-26). When the tray carrier reached its switch J24, the MCP23017 stopped answering: all switches read `?`, and the I2C scan hung even with the motors still. A Teensy reset brought it back. The cause isn't known: the switch/cable at J24 or motor noise. Isolate it: press J24 by hand with the drivers off, then run the carrier with J24 unplugged. The `machine_test` firmware now copes with it: it retries every 0.5 s, I2C runs at 100 kHz, and the GUI shows "ENDSTOPS OFFLINE" |
 
 When an item is resolved, update the table above **and** the copies in

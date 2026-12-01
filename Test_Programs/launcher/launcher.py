@@ -1,0 +1,422 @@
+"""LabBot launcher: choose a GUI, get the newest version, upload Teensy firmware.
+
+Started automatically on the Raspberry Pi (see machine_test/RASPBERRY_PI.md,
+part 7). Also runs on the laptop.
+
+- Start a program: one GUI at a time (they share the serial port).
+- Get newest version: git pull --ff-only.
+- Upload firmware: flashes firmware/prebuilt/firmware.hex with teensy_loader_cli
+  (built and committed on the laptop by copy_hex.py). Without teensy_loader_cli
+  (the Windows laptop) it builds and uploads with PlatformIO instead.
+"""
+import hashlib
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
+from pathlib import Path
+from tkinter import messagebox, ttk
+from tkinter.scrolledtext import ScrolledText
+
+try:
+    import serial
+    import serial.tools.list_ports
+except ImportError:            # shown in the window instead of crashing at boot
+    serial = None
+
+REPO = Path(__file__).resolve().parents[2]
+TP = REPO / "Test_Programs"
+
+GUIS = [
+    ("Machine control", TP / "machine_test" / "gui" / "machine_gui.py",
+     "The main program: gantry, tray, shakers, tube opener, sequences (Teensy)"),
+    ("PCB bring-up", TP / "pcb_test" / "gui" / "pcb_gui.py",
+     "One driver at a time, pin test, I2C scan (Teensy, pcb_test firmware)"),
+    ("Stepper bench test", TP / "stepper_test" / "gui" / "stepper_gui.py",
+     "Two A4988 steppers on an Arduino Uno/Mega on the bench"),
+]
+
+# firmware name -> (query to send, expected start of the reply). Query-only.
+FIRMWARES = {
+    "machine_test": ("X ?", "X POS"),
+    "pcb_test": ("?", "POS"),
+}
+TEENSY_VID = 0x16C0
+LOADER_WAIT_HINT_S = 8      # then ask for the button
+LOADER_TIMEOUT_S = 60
+PORT_RETURN_S = 15
+
+
+def src_hash(src_dir: Path) -> str:
+    """Same hash as firmware/copy_hex.py (line endings normalised)."""
+    h = hashlib.sha256()
+    for root, dirs, files in os.walk(src_dir):
+        dirs.sort()
+        for name in sorted(files):
+            path = os.path.join(root, name)
+            rel = os.path.relpath(path, src_dir).replace(os.sep, "/")
+            with open(path, "rb") as f:
+                data = f.read().replace(b"\r\n", b"\n")
+            h.update(rel.encode() + b"\0" + data + b"\0")
+    return h.hexdigest()
+
+
+def fw_dir(name: str) -> Path:
+    return TP / name / "firmware"
+
+
+def prebuilt_state(name: str):
+    """(ok, text) for the committed hex of one firmware."""
+    d = fw_dir(name)
+    hexfile, info_file = d / "prebuilt" / "firmware.hex", d / "prebuilt" / "BUILD_INFO.json"
+    if not hexfile.exists() or not info_file.exists():
+        return False, "no prebuilt firmware: build/upload it on the laptop and push"
+    try:
+        info = json.loads(info_file.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False, "BUILD_INFO.json is unreadable"
+    built = info.get("built", "?").replace("T", " ")
+    if info.get("src_sha256") != src_hash(d / "src"):
+        return False, (f"built {built}, but the code (src/) changed after that. "
+                       "Build/upload it on the laptop and push again")
+    return True, f"built {built}, matches the code"
+
+
+def find_teensy():
+    if serial is None:
+        return None
+    for p in serial.tools.list_ports.comports():
+        if p.vid == TEENSY_VID:
+            return p.device
+    return None
+
+
+def find_pio():
+    for cand in (shutil.which("pio"), shutil.which("platformio"),
+                 Path.home() / ".platformio" / "penv" / "Scripts" / "pio.exe",
+                 Path.home() / ".platformio" / "penv" / "bin" / "pio"):
+        if cand and Path(cand).exists():
+            return str(cand)
+    return None
+
+
+class Launcher:
+    def __init__(self, root: tk.Tk):
+        self.root = root
+        self.proc = None            # running GUI
+        self.busy = False           # git pull / upload running
+        self.msgs = queue.Queue()   # (kind, payload) from worker threads
+        root.title("LabBot launcher")
+        root.geometry("760x680")
+        root.minsize(600, 520)
+
+        style = ttk.Style()
+        style.configure("Big.TButton", font=("TkDefaultFont", 13, "bold"), padding=10)
+        style.configure("Head.TLabel", font=("TkDefaultFont", 12, "bold"))
+
+        main = ttk.Frame(root, padding=12)
+        main.pack(fill="both", expand=True)
+
+        # --- start a program
+        ttk.Label(main, text="Start a program", style="Head.TLabel").pack(anchor="w")
+        self.gui_buttons = []
+        for title, script, desc in GUIS:
+            row = ttk.Frame(main)
+            row.pack(fill="x", pady=3)
+            b = ttk.Button(row, text=title, style="Big.TButton", width=20,
+                           command=lambda s=script, t=title: self.start_gui(s, t))
+            b.pack(side="left")
+            ttk.Label(row, text=desc, wraplength=470).pack(side="left", padx=10)
+            self.gui_buttons.append(b)
+        self.run_var = tk.StringVar(value="")
+        ttk.Label(main, textvariable=self.run_var, foreground="#b06000").pack(anchor="w", pady=(2, 8))
+
+        ttk.Separator(main).pack(fill="x", pady=6)
+
+        # --- update
+        ttk.Label(main, text="Get the newest version (after changes on the laptop)",
+                  style="Head.TLabel").pack(anchor="w")
+        self.pull_btn = ttk.Button(main, text="Get newest version", style="Big.TButton",
+                                   command=self.git_pull)
+        self.pull_btn.pack(anchor="w", pady=4)
+
+        ttk.Separator(main).pack(fill="x", pady=6)
+
+        # --- upload
+        ttk.Label(main, text="Upload firmware to the Teensy", style="Head.TLabel").pack(anchor="w")
+        up = ttk.Frame(main)
+        up.pack(fill="x", pady=4)
+        self.fw_var = tk.StringVar(value="machine_test")
+        box = ttk.Combobox(up, textvariable=self.fw_var, values=list(FIRMWARES),
+                           state="readonly", width=14, font=("TkDefaultFont", 12))
+        box.pack(side="left")
+        box.bind("<<ComboboxSelected>>", lambda e: self.show_fw_state())
+        self.upload_btn = ttk.Button(up, text="Upload", style="Big.TButton", command=self.upload)
+        self.upload_btn.pack(side="left", padx=8)
+        self.fw_state_var = tk.StringVar()
+        self.fw_state_lbl = ttk.Label(main, textvariable=self.fw_state_var, wraplength=700)
+        self.fw_state_lbl.pack(anchor="w")
+
+        # --- log
+        self.log_box = ScrolledText(main, height=10, state="disabled", font=("TkFixedFont", 9))
+        self.log_box.pack(fill="both", expand=True, pady=(10, 0))
+
+        self.show_fw_state()
+        if serial is None:
+            self.log("pyserial is missing: sudo apt install python3-serial (Pi) or "
+                     "python -m pip install pyserial (laptop)")
+        self.log(f"Repository: {REPO}")
+        root.after(100, self.poll)
+
+    # ------------------------------------------------------------ helpers
+    def log(self, text):
+        self.log_box.configure(state="normal")
+        self.log_box.insert("end", text.rstrip() + "\n")
+        self.log_box.see("end")
+        self.log_box.configure(state="disabled")
+
+    def show_fw_state(self):
+        name = self.fw_var.get()
+        if shutil.which("teensy_loader_cli"):
+            ok, text = prebuilt_state(name)
+            self.fw_state_var.set(("✔ " if ok else "✖ ") + f"{name}: {text}")
+            self.fw_state_lbl.configure(foreground="#207020" if ok else "#c00000")
+        elif find_pio():
+            self.fw_state_var.set(f"{name}: teensy_loader_cli not found, so PlatformIO builds "
+                                  "and uploads from the code (laptop)")
+            self.fw_state_lbl.configure(foreground="black")
+        else:
+            self.fw_state_var.set("teensy_loader_cli is not installed: see RASPBERRY_PI.md part 7")
+            self.fw_state_lbl.configure(foreground="#c00000")
+
+    def set_buttons(self):
+        state = "disabled" if (self.proc or self.busy) else "normal"
+        for b in self.gui_buttons + [self.pull_btn, self.upload_btn]:
+            b.configure(state=state)
+
+    def worker(self, func, *args):
+        self.busy = True
+        self.set_buttons()
+
+        def run():
+            try:
+                func(*args)
+            except Exception as e:          # report, never kill the launcher
+                self.msgs.put(("log", f"ERROR: {e}"))
+            self.msgs.put(("done", None))
+        threading.Thread(target=run, daemon=True).start()
+
+    def out(self, text):                    # from worker threads
+        self.msgs.put(("log", text))
+
+    def poll(self):
+        while True:
+            try:
+                kind, payload = self.msgs.get_nowait()
+            except queue.Empty:
+                break
+            if kind == "log":
+                self.log(payload)
+            elif kind == "done":
+                self.busy = False
+                self.set_buttons()
+                self.show_fw_state()
+            elif kind == "info":
+                messagebox.showinfo("LabBot launcher", payload)
+        if self.proc and self.proc.poll() is not None:
+            self.log(f"{self.run_var.get().replace(' is running', '')} closed "
+                     f"(exit code {self.proc.returncode})")
+            self.proc = None
+            self.run_var.set("")
+            self.set_buttons()
+            self.root.deiconify()
+            self.root.lift()
+        self.root.after(300, self.poll)
+
+    # ------------------------------------------------------------ start a GUI
+    def start_gui(self, script: Path, title: str):
+        if self.proc or self.busy:
+            return
+        if not script.exists():
+            messagebox.showerror("Not found", f"{script} does not exist.")
+            return
+        self.log(f"Starting {title} ...")
+        self.proc = subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent))
+        self.run_var.set(f"{title} is running")
+        self.set_buttons()
+        self.root.after(800, self.root.iconify)
+
+    # ------------------------------------------------------------ git pull
+    def git_pull(self):
+        if not shutil.which("git"):
+            messagebox.showerror("git missing", "git is not installed (sudo apt install git).")
+            return
+        self.worker(self._git_pull)
+
+    def _git(self, *args):
+        r = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True)
+        return r.returncode, (r.stdout + r.stderr).strip()
+
+    def _git_pull(self):
+        self.out("$ git pull --ff-only")
+        _, old = self._git("rev-parse", "HEAD")
+        code, text = self._git("pull", "--ff-only")
+        self.out(text or "(no output)")
+        if code != 0:
+            self.out("git pull refused. If it mentions local changes: a tracked file was "
+                     "changed on this machine. See RASPBERRY_PI.md part 6 "
+                     "(git status, copy the file under a new name, git checkout -- <file>).")
+            return
+        _, new = self._git("rev-parse", "HEAD")
+        if new == old:
+            self.out("Already the newest version.")
+            return
+        _, changed = self._git("diff", "--name-only", old, new)
+        files = changed.splitlines()
+        news = []
+        for name in FIRMWARES:
+            base = f"Test_Programs/{name}/firmware/"
+            hex_changed = f"{base}prebuilt/firmware.hex" in files
+            src_changed = any(f.startswith(base + "src/") for f in files)
+            if hex_changed:
+                news.append(f"New firmware for {name}: upload it to the Teensy.")
+            elif src_changed:
+                news.append(f"The {name} code changed but no new firmware.hex came with it: "
+                            "build/upload it on the laptop and push again.")
+        gui_changed = any("/gui/" in f for f in files)
+        self.out(f"Updated: {len(files)} file(s) changed.")
+        for n in news:
+            self.out(n)
+        msg = "Updated to the newest version."
+        if news:
+            msg += "\n\n" + "\n".join(news)
+        if gui_changed:
+            msg += "\n\nThe GUI changed: it takes effect the next time you start it."
+        self.msgs.put(("info", msg))
+
+    # ------------------------------------------------------------ upload
+    def upload(self):
+        name = self.fw_var.get()
+        loader = shutil.which("teensy_loader_cli")
+        pio = find_pio()
+        if serial is None:
+            messagebox.showerror("pyserial missing", "Install pyserial first.")
+            return
+        if loader:
+            ok, text = prebuilt_state(name)
+            if not ok:
+                messagebox.showerror("Firmware is out of date", f"{name}: {text}.")
+                return
+        elif not pio:
+            messagebox.showerror("Uploader missing",
+                                 "teensy_loader_cli is not installed. See RASPBERRY_PI.md part 7.")
+            return
+        port = find_teensy()
+        if not port:
+            messagebox.showerror("Teensy not found",
+                                 "No Teensy on USB. Check the cable (it must carry data).")
+            return
+        if not messagebox.askokcancel(
+                "Upload firmware",
+                f"Upload {name} to the Teensy on {port}?\n\n"
+                "The Teensy restarts and every motor stops. The drivers stay off "
+                "until a GUI enables them again."):
+            return
+        self.worker(self._upload, name, port, loader, pio)
+
+    def _upload(self, name, port, loader, pio):
+        if loader:
+            ok = self._upload_loader(name, port, loader)
+        else:
+            ok = self._upload_pio(name, pio)
+        if not ok:
+            self.out(f"✖ Upload of {name} FAILED.")
+            return
+        self._verify(name)
+
+    def _upload_loader(self, name, port, loader):
+        hexfile = fw_dir(name) / "prebuilt" / "firmware.hex"
+        self.out(f"Restarting the Teensy on {port} into its bootloader ...")
+        try:
+            s = serial.Serial(port, 134)    # PJRC soft reboot: 134 baud = go to the bootloader
+            s.close()
+        except (serial.SerialException, OSError) as e:
+            self.out(f"(soft reboot failed: {e}; press the white button on the Teensy)")
+        cmd = [loader, "--mcu=TEENSY41", "-w", "-v", str(hexfile)]
+        self.out("$ " + " ".join(cmd))
+        p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        lines = queue.Queue()
+        threading.Thread(target=lambda: [lines.put(l) for l in p.stdout], daemon=True).start()
+        t0, hinted = time.time(), False
+        while p.poll() is None:
+            try:
+                self.out(lines.get(timeout=0.5))
+            except queue.Empty:
+                pass
+            if not hinted and time.time() - t0 > LOADER_WAIT_HINT_S:
+                self.out("Still waiting: press the white button on the Teensy once.")
+                hinted = True
+            if time.time() - t0 > LOADER_TIMEOUT_S:
+                p.kill()
+                self.out("Gave up after 60 s: the Teensy never entered its bootloader.")
+                return False
+        while not lines.empty():
+            self.out(lines.get())
+        return p.returncode == 0
+
+    def _upload_pio(self, name, pio):
+        cmd = [pio, "run", "-d", str(fw_dir(name)), "-t", "upload"]
+        self.out("$ " + " ".join(cmd) + "   (builds first, takes a while)")
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        for line in (r.stdout + r.stderr).splitlines()[-6:]:
+            self.out(line)
+        return r.returncode == 0
+
+    def _verify(self, name):
+        query, expect = FIRMWARES[name]
+        self.out("Waiting for the Teensy to come back ...")
+        t0, port = time.time(), None
+        time.sleep(1.5)
+        while time.time() - t0 < PORT_RETURN_S:
+            port = find_teensy()
+            if port:
+                break
+            time.sleep(0.5)
+        if not port:
+            self.out("✖ The Teensy did not come back on USB. Unplug it and plug it in again.")
+            return
+        time.sleep(1.0)
+        reply = ""
+        try:
+            s = serial.Serial(port, 115200, timeout=0.3)
+            time.sleep(0.3)
+            s.reset_input_buffer()
+            s.write((query + "\n").encode())
+            time.sleep(0.5)
+            reply = s.read(2000).decode(errors="replace").strip()
+            s.close()
+        except (serial.SerialException, OSError) as e:
+            self.out(f"✖ Could not open {port}: {e}")
+            return
+        self.out(f"{query!r} -> {reply!r}")
+        if any(l.startswith(expect) for l in reply.splitlines()):
+            self.out(f"✔ {name} is running on the Teensy ({port}).")
+            self.msgs.put(("info", f"{name} was uploaded and answers on {port}."))
+        else:
+            self.out(f"✖ Uploaded, but {name} does not answer as expected. "
+                     "Unplug the Teensy, plug it in again and start the GUI.")
+
+
+def main():
+    root = tk.Tk()
+    Launcher(root)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

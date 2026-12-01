@@ -34,7 +34,7 @@ of it into another folder when asked. Writing *into* it is never allowed.
 
 So editing a position or a speed changes every sequence that uses it.
 
-**`settings.json` and `positions.json` are NOT in Git** (`.gitignore`). Every machine (laptop, Raspberry Pi) keeps its own. The repository has `settings.example.json` and `positions.example.json`, which the GUI reads only when that machine has no file of its own yet. They are the user's machine data: don't overwrite them, and back them up in tests. The Pi only pulls; its setup guide is `Test_Programs/machine_test/RASPBERRY_PI.md`. Files: `positions.py` (store + Positions/Speeds panels), `servo_panel.py`, `sequence.py` (runner, editor, CSV, MOVE → GOTO). `SimLink` test mode. GUI settings auto-save to `gui/settings.json` (½ s after a change). The user's own sequences are in `gui/sequences/` (e.g. `tray_collect_v1.csv`, `tray_collect_v2.csv`): don't change their behaviour without asking. The Teensy is on **COM5** |
+**`settings.json` and `positions.json` are NOT in Git** (`.gitignore`). Every machine (laptop, Raspberry Pi) keeps its own. The repository has `settings.example.json` and `positions.example.json`, which the GUI reads only when that machine has no file of its own yet. They are the user's machine data: don't overwrite them, and back them up in tests. The Pi only pulls; its setup guide is `Test_Programs/machine_test/RASPBERRY_PI.md`. Also `launcher/`: `launcher.py` is one window that starts a GUI, runs `git pull`, and uploads Teensy firmware. On the Pi it autostarts from `~/.config/labwc/autostart` (part 7 of the Pi guide). It flashes `firmware/prebuilt/firmware.hex` with `teensy_loader_cli`. On the laptop, without that tool, it uses `pio` upload. Files: `positions.py` (store + Positions/Speeds panels), `servo_panel.py`, `sequence.py` (runner, editor, CSV, MOVE → GOTO). `SimLink` test mode. GUI settings auto-save to `gui/settings.json` (½ s after a change). The user's own sequences are in `gui/sequences/` (e.g. `tray_collect_v1.csv`, `tray_collect_v2.csv`): don't change their behaviour without asking. The Teensy is on **COM8** (since the swap on 2026-11-30; the GUI finds it automatically) |
 | `PCB_data/` | Our KiCad project: the source of truth for pins and wiring. Top sheet `PCB_Kicad.kicad_sch` plus the sheets `a4988_motors`, `stepper_motors`, `dc_brush_motors` and `sikkerhed`; board file `PCB_Kicad.kicad_pcb`; custom footprints in `KICAD_LIBS.pretty/`. **Start with `PCB_data/PIN_MAP.md`**: the pin map plus the open questions. Update it whenever something is verified or changes |
 
 **Our PCB has changed a lot compared with the previous group's:** many pins
@@ -71,17 +71,24 @@ table and the copy in README.md in sync.
     firmware isn't uploaded.
 - The bench Arduino is an **Uno R3 on COM4**. Python 3.13 with pyserial is
   installed; use `python -m pip`.
-- **Teensy 4.1 (`pcb_test`, `machine_test`) is on COM5.**
+- **Teensy 4.1 (`pcb_test`, `machine_test`) is on COM8** (it was COM5, then COM6).
   - Upload: `"$env:USERPROFILE\.platformio\penv\Scripts\pio.exe" run -d <absolute path to firmware> -t upload`.
     It uses the Teensy Loader (`teensy-gui`), so don't pass `--upload-port`.
   - "No Teensy boards were found" or no COM port almost always means no USB
     data connection: an unplugged or charge-only cable. A **red LED** on the
     Teensy means the bootloader is waiting for an upload.
-  - `pio` reports SUCCESS even when nothing was flashed. Confirm that COM5 is
+  - `pio` reports SUCCESS even when nothing was flashed. Confirm that the COM port is
     back, then send query-only commands: `SAFE?`, `I`, `<axis> ?`,
     `<axis> W`, `STATUS`.
   - `pcb_test` and `machine_test` use **different firmware**. Upload the one
     that matches the GUI being used.
+  - Every build of `pcb_test` or `machine_test` rewrites
+    `firmware/prebuilt/firmware.hex` and `BUILD_INFO.json`. This is done by
+    `copy_hex.py`, set in `extra_scripts`. **Commit `prebuilt/` together with
+    every `src/` change.** The Pi launcher flashes that file, and it refuses to
+    when the hash of `src/` doesn't match.
+  - The Teensy's COM port changes when the Teensy is swapped (COM5, COM6, COM8
+    so far). Check it with `python -m serial.tools.list_ports`.
 - **Sequence and firmware pitfalls in `machine_test`:**
   - `M` is relative and adds up; use `G` for absolute positions.
   - After homing, the firmware sends `HOMED` and then `DONE`. A runner must
