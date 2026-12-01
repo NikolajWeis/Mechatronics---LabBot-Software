@@ -44,7 +44,11 @@ from tkinter import filedialog, messagebox, ttk
 from axes import AXES, COLLECT_SPEED_AXES, GANTRY_AXES, MAX_SPEED, RODS, SERVOS
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
-AUTO_KINDS = ["move speed", "wait→collect"]
+DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
+# The speed choices next to "auto" in the editor -> what the row stores as its speed.
+# "" (position speed) is the original auto: the position's own speed, else the default.
+AUTO_KINDS = {"default speed": DEFAULT, "position speed": "", "wait→collect": COLLECT}
+AUTO_LABELS = {DEFAULT: "dflt", "": "auto", COLLECT: "w→c"}     # how the table shows them
 
 ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD"]
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
@@ -142,6 +146,10 @@ def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()
             raise ValueError(f"axis '{axis}' is not on this page ({', '.join(allowed_axes)})")
         if speed_s == "" or speed_s.lower() == "auto":
             speed = ""                      # auto: position speed / default speed, at run time
+        elif speed_s.lower() in (DEFAULT, "dflt"):
+            if action not in SPEED_ACTIONS:
+                raise ValueError("speed 'default' is only for MOVE / GOTO / HOME rows")
+            speed = DEFAULT                 # the axis' default speed, at run time
         elif speed_s.lower() in (COLLECT, "wait->collect", "wait→collect"):
             if action not in ("MOVE", "GOTO") or axis not in COLLECT_SPEED_AXES:
                 raise ValueError("speed 'collect' (wait → collect) is only for MOVE / GOTO rows of "
@@ -175,15 +183,16 @@ def resolve_speed(app, row):
     the named position's speed -> the sequence default (home / move speed) -> the axis
     panel's Speed / Home speed. Returns (speed or None, where it came from)."""
     ax, store = row["axis"], getattr(app, "positions", None)
-    if row.get("speed") == COLLECT:              # "wait -> collect": its own default, else auto
+    speed = row.get("speed")
+    if speed == COLLECT:                    # "wait -> collect": its own default, else default
         s = store.get_default(ax, "collect_speed") if store else None
         if s:
             return s, "collect"
-        row = dict(row, speed="")
-    if row.get("speed") not in ("", None):
-        return int(row["speed"]), "row"
-    if store and row["action"] == "GOTO" and row.get("position"):
-        s = store.get_speed(ax, row["position"])
+        speed = DEFAULT
+    if speed not in ("", None, DEFAULT):
+        return int(speed), "row"
+    if speed == "" and store and row["action"] == "GOTO" and row.get("position"):
+        s = store.get_speed(ax, row["position"])   # only the original auto uses this
         if s:
             return s, "position"
     kind = "home_speed" if row["action"] == "HOME" else "move_speed"
@@ -489,9 +498,9 @@ class SequencePanel(ttk.LabelFrame):
                                         command=self._fill_default_speed)
         self.auto_chk.grid(row=3, column=2, sticky="w")
         # which default an auto row uses: the move speed, or "wait -> collect" (tray axes)
-        self.auto_kind_var = tk.StringVar(value=AUTO_KINDS[0])
-        self.auto_kind_box = ttk.Combobox(ed, textvariable=self.auto_kind_var, values=AUTO_KINDS,
-                                          state="readonly", width=12)
+        self.auto_kind_var = tk.StringVar(value="default speed")     # the rule for new rows
+        self.auto_kind_box = ttk.Combobox(ed, textvariable=self.auto_kind_var,
+                                          values=list(AUTO_KINDS), state="readonly", width=13)
         self.auto_kind_box.grid(row=3, column=3, sticky="w", **pad)
         for box in (self.action_box, self.axis_box, self.pos_box, self.auto_kind_box):
             box.bind("<<ComboboxSelected>>", lambda e: self._fill_default_speed())
@@ -624,11 +633,15 @@ class SequencePanel(ttk.LabelFrame):
                                                for a, v in zip(show, vals)))
             self.steps_entry.configure(state="disabled")
         # Speed: "auto" shows what the row would use now (greyed); unticked = type your own
-        can_collect = (action in ("MOVE", "GOTO") and self.auto_speed_var.get()
-                       and all(a in COLLECT_SPEED_AXES for a in (multi or [axis])))
-        if not can_collect:
-            self.auto_kind_var.set(AUTO_KINDS[0])
-        self.auto_kind_box.configure(state="readonly" if can_collect else "disabled")
+        # which default an auto MOVE / GOTO row uses: default / position / wait->collect
+        kinds = list(AUTO_KINDS)
+        if not all(a in COLLECT_SPEED_AXES for a in (multi or [axis])):
+            kinds.remove("wait→collect")
+        choose = action in ("MOVE", "GOTO") and self.auto_speed_var.get()
+        self.auto_kind_box.configure(values=kinds)
+        if self.auto_kind_var.get() not in kinds or (action == "HOME"):
+            self.auto_kind_var.set("default speed")
+        self.auto_kind_box.configure(state="readonly" if choose else "disabled")
         if action in SPEED_ACTIONS:
             self.auto_chk.configure(state="normal")
             if self.auto_speed_var.get():
@@ -644,8 +657,8 @@ class SequencePanel(ttk.LabelFrame):
             self.auto_chk.configure(state="disabled")
 
     def _auto_speed_value(self):
-        """What an auto row stores as speed: '' (move speed) or 'collect' (wait -> collect)."""
-        return COLLECT if self.auto_kind_var.get() == AUTO_KINDS[1] else ""
+        """What an auto row stores as speed: 'default', '' (position speed) or 'collect'."""
+        return AUTO_KINDS.get(self.auto_kind_var.get(), DEFAULT)
 
     def _position_names(self, axis):
         store = getattr(self.app, "positions", None)
@@ -749,10 +762,11 @@ class SequencePanel(ttk.LabelFrame):
             self.pos_name_var.set(pos or MANUAL)
         self.steps_var.set(str(r["steps"]))
         if r["action"] in SPEED_ACTIONS:
-            self.auto_speed_var.set(r["speed"] in ("", COLLECT))
-            self.auto_kind_var.set(AUTO_KINDS[1] if r["speed"] == COLLECT else AUTO_KINDS[0])
+            self.auto_speed_var.set(r["speed"] in AUTO_LABELS)
+            if r["speed"] in AUTO_LABELS:
+                self.auto_kind_var.set(next(k for k, v in AUTO_KINDS.items() if v == r["speed"]))
         self._fill_default_speed()
-        if r["speed"] not in ("", COLLECT):
+        if r["speed"] not in AUTO_LABELS:
             self.speed_var.set(str(r["speed"]))
 
     def _refresh(self, select=None, active_step=None):
@@ -782,9 +796,9 @@ class SequencePanel(ttk.LabelFrame):
             else:
                 steps = f"{r['steps']:+d}"
             speed = r["speed"]
-            if r["action"] in SPEED_ACTIONS and speed in ("", COLLECT):
+            if r["action"] in SPEED_ACTIONS and speed in AUTO_LABELS:
                 sp, _ = resolve_speed(self.app, r)
-                label = "w→c" if speed == COLLECT else "auto"
+                label = AUTO_LABELS[speed]
                 speed = f"{label} {sp if sp is not None else '?'}"
             tag = "active" if r["step"] == active_step else ("odd" if shade else "even")
             iid = self.tree.insert("", "end", values=(r["step"], r["action"], r["axis"] or "–",

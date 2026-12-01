@@ -343,15 +343,20 @@ Untick **auto** to type a speed for that one row. Like the positions, auto
 speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 `positions.json` also stores the defaults.
 
-**Wait → collect speed (tray page).** The carrier and collector have a third
-default speed, **Wait → collect speed**, in the speeds table.
-- For an auto `MOVE`/`GOTO` row of those axes, choose **wait→collect** in the
-  box next to **auto**. That row then runs at the wait→collect speed instead of
-  the normal auto speed.
-- The table shows such rows as `w→c 4000`. In the CSV the speed is written as
-  `collect`.
-- If the wait→collect speed is empty, the row falls back to the normal auto
-  speed.
+**Which default an auto row uses** (the box next to **auto**, since 2026-12-01):
+
+| Choice | CSV speed | Table | Runs at |
+|---|---|---|---|
+| **default speed** (pre-selected for new rows) | `default` | `dflt 1600` | the axis's default move speed (HOME: default home speed). **A position's own speed is ignored.** Change the default and every such row follows |
+| **position speed** | empty | `auto 800` | the original auto: the position's own speed, otherwise the default. Older files use this and keep behaving as before |
+| **wait→collect** (carrier / collector) | `collect` | `w→c 4000` | the axis's **Wait → collect speed** (third column in the speeds table). If that's empty: the default speed |
+
+The tray files `subsequences_for_tray_1-4/tray_N_collect_v2.csv` use this.
+- Every row follows the defaults, apart from **tray 1 step 2**, which keeps its
+  custom 775 / 5600 so the two axes arrive together.
+- The homing rows use the default home speeds.
+- The collector's moves from **Wait for carrier → Collect** use **wait→collect**.
+- The `v1` files are unchanged.
 
 **Building a sequence**
 - Set **Step**, fill in the row, then press:
@@ -389,7 +394,7 @@ default speed, **Wait → collect speed**, in the speeds table.
 |---|---|---|
 | `main_sequences/` | Main Control | Main Control files |
 | `gantry_toolhead/` | Gantry & toolhead | – |
-| `tray_carrier_collector/` | Tray carrier & collector | `first_tests/` (`tray_collect_v1`–`v8`, `tray_example`) · `full_sequence/` (`full_sequence_tray_collect_v1`, `v2`) · `subsequences_for_tray_1-4/` (see below) |
+| `tray_carrier_collector/` | Tray carrier & collector | `first_tests/` (`tray_collect_v1`–`v8`, `tray_example`) · `full_sequence/` (`full_sequence_tray_collect_v1`, `v2`) · `subsequences_for_tray_1-4/` (`tray_N_collect_v1`, and `v2` = the same with default speeds, see *Which default an auto row uses*) |
 | `shakers_pump_tubeopener/` | Shakers, Pump & TubeOpener | `first_tests/excenterShaker_v1` |
 
 `subsequences_for_tray_1-4/` is `full_sequence_tray_collect_v2` split into
