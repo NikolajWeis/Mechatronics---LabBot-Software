@@ -19,7 +19,7 @@ import time
 
 import serial
 
-from axes import AXES, MAX_SPEED
+from axes import AXES, MAX_SPEED, SERVOS
 
 BAUD = 115200
 
@@ -93,8 +93,10 @@ class SimLink:
         self.axes = {name: _SimAxis(name) for name in AXES}
         self.enabled = False
         self.closed = False
-        self.tube_angle = None          # None = off (no pulses), like the firmware
-        self.tube_done_at = None
+        # angle servos (TUBE, GRIP): None = off (no pulses), like the firmware
+        self.servo_angle = {n: None for n in SERVOS}
+        self.servo_done_at = {n: None for n in SERVOS}
+        self.rod_dir, self.rod_done_at = 0, None     # timed continuous servo (ROD)
         self._say("READY")
         self._say("SAFETY 1")
         threading.Thread(target=self._tick_loop, daemon=True).start()
@@ -150,8 +152,11 @@ class SimLink:
         tok = line.split()
         if not tok:
             return
-        if tok[0] == "TUBE":
-            self._tube(tok[1] if len(tok) > 1 else "?")
+        if tok[0] in SERVOS:
+            self._servo(tok[0], tok[1] if len(tok) > 1 else "?")
+            return
+        if tok[0] == "ROD":
+            self._rod(tok[1:])
             return
         a = self.axes.get(tok[0])
         if a is None:
@@ -282,34 +287,72 @@ class SimLink:
         else:
             self._reply(a, "ERR unknown command")
 
-    # ---------------------------------------------------------------- tube servo
-    def _tube_pos(self):
-        self._say(f"TUBE POS {'OFF' if self.tube_angle is None else self.tube_angle}")
+    # ---------------------------------------------------------------- servos
+    def _servo_pos(self, name):
+        a = self.servo_angle[name]
+        self._say(f"{name} POS {'OFF' if a is None else a}")
 
-    def _tube(self, arg):
+    def _servo(self, name, arg):
         if arg == "?":
-            self._tube_pos()
+            self._servo_pos(name)
             return
         if arg in ("OFF", "S"):
-            busy = self.tube_done_at is not None
+            busy = self.servo_done_at[name] is not None
             if arg == "OFF" or busy:
-                self.tube_angle, self.tube_done_at = None, None
-            self._say("TUBE OK")
+                self.servo_angle[name], self.servo_done_at[name] = None, None
+            self._say(f"{name} OK")
             if arg == "OFF" or busy:
-                self._tube_pos()
+                self._servo_pos(name)
             return
         try:
             deg = int(float(arg))
         except ValueError:
-            self._say("TUBE ERR unknown command")
+            self._say(f"{name} ERR unknown command")
             return
-        if not 0 <= deg <= 120:
-            self._say("TUBE ERR angle must be 0-120")
+        lo, hi = SERVOS[name]["min"], SERVOS[name]["max"]
+        if not lo <= deg <= hi:
+            self._say(f"{name} ERR angle must be {lo}-{hi}")
             return
-        travel = 120 if self.tube_angle is None else abs(deg - self.tube_angle)
-        self.tube_angle = deg
-        self.tube_done_at = time.time() + (300 + 8 * travel) / 1000
-        self._say("TUBE OK")
+        cur = self.servo_angle[name]
+        travel = (hi - lo) if cur is None else abs(deg - cur)
+        self.servo_angle[name] = deg
+        self.servo_done_at[name] = time.time() + (300 + 8 * travel) / 1000
+        self._say(f"{name} OK")
+
+    def _rod_pos(self):
+        self._say("ROD POS " + {1: "EXT", -1: "RET"}.get(self.rod_dir, "STOP"))
+
+    def _rod(self, args):
+        cmd = args[0] if args else "?"
+        if cmd == "?":
+            self._rod_pos()
+            return
+        if cmd == "S":
+            was = self.rod_dir != 0
+            self.rod_dir, self.rod_done_at = 0, None
+            self._say("ROD OK")
+            if was:
+                self._rod_pos()
+            return
+        if cmd not in ("EXT", "RET"):
+            self._say("ROD ERR use EXT, RET, S or ?")
+            return
+        try:
+            ms = int(args[1])
+            pct = int(args[2]) if len(args) > 2 else 100
+        except (IndexError, ValueError):
+            self._say("ROD ERR time must be 1-20000 ms")
+            return
+        if not 1 <= ms <= 20000:
+            self._say("ROD ERR time must be 1-20000 ms")
+            return
+        if not 1 <= pct <= 100:
+            self._say("ROD ERR speed must be 1-100 %")
+            return
+        self.rod_dir = 1 if cmd == "EXT" else -1
+        self.rod_done_at = time.time() + ms / 1000
+        self._say("ROD OK")
+        self._rod_pos()
 
     def _global(self, tok):
         cmd = tok[0]
@@ -325,9 +368,13 @@ class SimLink:
         elif cmd == "STOP":
             for a in self.axes.values():
                 self._stop(a)
-            if self.tube_done_at is not None:
-                self.tube_angle, self.tube_done_at = None, None
-                self._tube_pos()
+            for n in SERVOS:
+                if self.servo_done_at[n] is not None:
+                    self.servo_angle[n], self.servo_done_at[n] = None, None
+                    self._servo_pos(n)
+            if self.rod_dir:
+                self.rod_dir, self.rod_done_at = 0, None
+                self._rod_pos()
             self._say("SYS OK")
         elif cmd == "SAFE?":
             self._say("SAFETY 1")
@@ -338,7 +385,9 @@ class SimLink:
             for a in self.axes.values():
                 self._pos(a)
                 self._switch(a)
-            self._tube_pos()
+            for n in SERVOS:
+                self._servo_pos(n)
+            self._rod_pos()
             self._say("SYS OK")
         else:
             self._say("SYS ERR unknown command")
@@ -353,10 +402,15 @@ class SimLink:
             with self.lock:
                 for a in self.axes.values():
                     self._tick(a, dt, now)
-                if self.tube_done_at is not None and now >= self.tube_done_at:
-                    self.tube_done_at = None
-                    self._tube_pos()
-                    self._say("TUBE DONE")
+                for n in SERVOS:
+                    if self.servo_done_at[n] is not None and now >= self.servo_done_at[n]:
+                        self.servo_done_at[n] = None
+                        self._servo_pos(n)
+                        self._say(f"{n} DONE")
+                if self.rod_done_at is not None and now >= self.rod_done_at:
+                    self.rod_dir, self.rod_done_at = 0, None
+                    self._rod_pos()
+                    self._say("ROD DONE")
 
     def _tick(self, a, dt, now):
         if a.mode == "IDLE":

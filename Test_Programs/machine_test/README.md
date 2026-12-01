@@ -12,6 +12,10 @@ page per subsystem:
 
 **Esc = STOP ALL** on every page.
 
+Each axis page is split into **three equal columns**: the axis controls
+(stacked), the sequence, and the positions with the speeds. That needs a window
+about 1850 px wide; on a bigger screen each column fills a third.
+
 Each axis page has:
 - run / step / stop for each axis;
 - **homing** on that axis's own endstop, like `stepper_test`;
@@ -153,8 +157,18 @@ away in the homing direction.
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
-**Home all** (Gantry & toolhead page) homes in a safe order: **Z1 → Z2 → X → Y**.
-To home every axis on every page, use `HOME_ALL` on the Main Control page.
+**Home all** is at the top of **every page**. It homes that page's axes one at a
+time, each at its panel's Home speed:
+
+| Page | Order |
+|---|---|
+| Main Control | **every axis**: Z1 → Z2 → X → Y → pump → carrier → collector → tube shaker → excenter shaker (the same as the `HOME_ALL` action) |
+| Gantry & toolhead | Z1 → Z2 → X → Y (Z up first) |
+| Tray carrier & collector | carrier → collector |
+| Shakers, Pump & TubeOpener | tube shaker → excenter shaker → pump |
+
+Only one Home all runs at a time, and none while Main Control runs. STOP ALL /
+Esc stops it. The orders are in `PAGE_HOME_ORDER` in `gui/axes.py`.
 
 ### Tube-opener panel (Shakers, Pump & TubeOpener page)
 
@@ -171,6 +185,30 @@ for example a tight cap, it can take longer.
 
 STOP ALL / Esc releases the servo only if it's still moving. A servo that is
 holding a position keeps holding it.
+
+### Gripper (Gantry & toolhead page)
+
+**Jaw** (mini servo 1, **J9**, Teensy pin 28, 5 V from the board):
+- It works like the tube opener: one button per named position, **Gripper Open**
+  (60°) and **Gripper Closed** (66°). Those are the previous group's values.
+- Edit the angles in the **Servo positions** list under the gantry positions.
+- There's also a free angle box (0–90°) and **Release (off)**.
+- In sequences, use `SERVO GRIP` with an angle or a named position.
+
+**Rod** (mini servo 2, **J11**, pin 29): a **continuous-rotation** servo on a
+rack.
+- Our board has **no rod switch**, so **⇥ Extend** and **⇤ Retract** run for the
+  time in the panel (ms, max 20000), at **Speed %**, and then stop. **■ Stop**
+  stops at once.
+- Tick **Swap direction** if Extend moves the rod in.
+- In sequences, use `ROD` with **Extend** or **Retract**. The time and speed come
+  from the panel **when the row runs**, like `HOMEPOS`.
+- **First test:** short times (e.g. 300 ms) and a low speed, to find out which
+  way is out and how long a full stroke takes. Running against the end of the
+  rack can strip the gears.
+
+The controls column **scrolls** (wheel or scrollbar) when it's taller than the
+window.
 
 **Remembered between sessions** (`gui/settings.json`, loaded at start):
 - per axis: speed, home speed, steps, **Invert direction**, **Home toward**,
@@ -208,7 +246,8 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `HOME` | an axis on the page | – | homing speed |
 | `HOMEPOS` | tray collector | – (shows "panel") | – |
 | `WAIT` | – | pause in **ms** | – |
-| `SERVO` | `TUBE` (Shakers, Pump & TubeOpener page only) | **angle** 0–120°, or a named position such as `TubeOpener Open` | – |
+| `SERVO` | `TUBE` (Shakers page), `GRIP` (Gantry page) | **angle** (0–120° / 0–90°), or a named position such as `TubeOpener Open` / `Gripper Closed` | – |
+| `ROD` | `ROD` (Gantry page) | **Extend** or **Retract** (`EXT` / `RET` in the CSV); time and speed from the rod panel | – |
 
 A `HOMEPOS` row is **Home + position**. Its homing speed, steps and speed are
 **read from the collector's panel when the row runs**, so changing the panel
@@ -304,6 +343,16 @@ Untick **auto** to type a speed for that one row. Like the positions, auto
 speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 `positions.json` also stores the defaults.
 
+**Wait → collect speed (tray page).** The carrier and collector have a third
+default speed, **Wait → collect speed**, in the speeds table.
+- For an auto `MOVE`/`GOTO` row of those axes, choose **wait→collect** in the
+  box next to **auto**. That row then runs at the wait→collect speed instead of
+  the normal auto speed.
+- The table shows such rows as `w→c 4000`. In the CSV the speed is written as
+  `collect`.
+- If the wait→collect speed is empty, the row falls back to the normal auto
+  speed.
+
 **Building a sequence**
 - Set **Step**, fill in the row, then press:
   - **Add to step** to add the row to that step. If the step already exists,
@@ -389,7 +438,7 @@ step rules:
   file works on the laptop and the Pi, as long as both have the sub-sequence
   files. An old row with only a file name finds the file in its folder by
   itself. Save new versions under new names (`_v2`, `_v3`, …).
-- While Main Control runs, the pages' **▶ Run** and **Home all** are refused.
+- While Main Control runs, the pages' **▶ Run** and the **Home all** buttons are refused.
   **■ Stop**, Esc, STOP ALL or any `ERR` stops everything: all running
   sub-sequences, then `STOP`.
 
@@ -428,6 +477,8 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 | `<axis> INV 0\|1` · `HD -1\|1` · `LIM 0\|1` | invert · homing direction · stop at switch |
 | `<axis> Z` · `?` · `W` | zero · report position · report switch |
 | `TUBE <deg>` · `TUBE OFF` · `TUBE S` · `TUBE ?` | tube-opener servo: angle 0–120 · release · stop (release if still moving) · report. Replies `TUBE OK`, `TUBE POS <deg>\|OFF`, `TUBE DONE`, `TUBE ERR …` |
+| `GRIP <deg>` · `GRIP OFF` · `GRIP S` · `GRIP ?` | gripper jaw (J9, pin 28): the same as `TUBE`, angle 0–90 |
+| `ROD EXT <ms> [pct]` · `ROD RET <ms> [pct]` · `ROD S` · `ROD ?` | gripper rod (J11, pin 29, continuous servo): run out / in for ms (1–20000) at pct % (1–100, default 100) · stop · report. Replies `ROD OK`, `ROD POS STOP\|EXT\|RET`, `ROD DONE`, `ROD ERR …`. STOP and an open safety chain stop it |
 | `E 0\|1` | drivers off / on (all) |
 | `STOP` | stop all axes |
 | `SAFE?` · `I` · `STATUS` | safety · I2C scan · everything |
@@ -450,6 +501,9 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 - ⬜ **Tube opener** (2026-11-28): firmware uploaded (`TUBE ?` answers `TUBE POS
   OFF`), GUI and sequences tested in test mode. Not yet tested on the servo: it
   waits for the J3 + divider + J27 buck wiring.
+- ⬜ **Gripper jaw + rod** (2026-12-01): firmware builds, GUI and sequences tested
+  in test mode. **The firmware must be uploaded** before it works on the machine.
+  Not yet tested on the servos.
 
 Also new at startup: pins 26/27 (lid motor) and 8–12 (centrifuge buttons) are
 driven **LOW** (off / not pressed). Before, they were left floating.

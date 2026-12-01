@@ -5,7 +5,8 @@ PositionStore    saved in gui/positions.json (created from DEFAULT_POSITIONS and
                  DEFAULT_SEQ_SPEEDS in axes.py the first time):
                    positions  axis -> [name, position, speed]   ("Tray 1 position 1", ...)
                               (a servo, e.g. TUBE: the position is an angle in degrees)
-                   defaults   axis -> {"home_speed", "move_speed"}
+                   defaults   axis -> {"home_speed", "move_speed"} (+ "collect_speed" =
+                              "Wait -> collect" for COLLECT_SPEED_AXES)
                    groups     gantry grids ("Pipette tip" 1-96): number 1, number 2 and the
                               first of row 2 are taught (p1/p2/row2), the rest is calculated;
                               "fix" = numbers corrected by hand
@@ -23,15 +24,15 @@ import os
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from axes import (AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS, DEFAULT_SEQ_SPEEDS,
-                  GANTRY_AXES, MAX_SPEED, SERVOS)
+from axes import (AXES, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
+                  DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, SERVOS)
 
 POSITIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.json")
 # positions.json is this machine's own file (not in Git). The first time it doesn't exist,
 # positions.example.json (in Git) is the starting point; saving then creates positions.json.
 POSITIONS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.example.json")
 LIMIT = 10_000_000
-SPEED_KINDS = ("home_speed", "move_speed")
+SPEED_KINDS = ("home_speed", "move_speed", "collect_speed")   # collect: COLLECT_SPEED_AXES only
 TEACH_KEYS = ("p1", "p2", "row2")    # group: number 1, number 2, first of row 2
 
 
@@ -283,20 +284,24 @@ def send_goto(app, axis, pos, speed=None):
 class PositionsPanel(ttk.LabelFrame):
     """Editable list of the named positions (+ speed) of the given axes."""
 
-    def __init__(self, parent, app, axes):
-        super().__init__(parent, text="Positions  (used by GOTO rows; steps from home)")
+    def __init__(self, parent, app, axes, height=10):
+        only_servos = all(a in SERVOS for a in axes)
+        super().__init__(parent, text="Servo positions  (angles; used by SERVO rows and the "
+                                      "panel buttons)" if only_servos else
+                         "Positions  (used by GOTO rows; steps from home)")
         self.app = app
         self.store = app.positions
         self.axes = [a for a in axes if a in self.store.data]
         pad = {"padx": 3, "pady": 2}
 
         self.tree = ttk.Treeview(self, columns=("axis", "name", "pos", "speed"), show="headings",
-                                 height=10, selectmode="browse")
+                                 height=height, selectmode="browse")
         for c, title, w, anchor in [("axis", "Axis", 90, "w"), ("name", "Name", 140, "w"),
                                     ("pos", "Position", 70, "e"), ("speed", "Speed", 70, "e")]:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=w, anchor=anchor)
         self.tree.grid(row=0, column=0, columnspan=6, sticky="nsew", **pad)
+        self.columnconfigure(0, weight=1)                          # the table fills the width
         sb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         sb.grid(row=0, column=6, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
@@ -472,6 +477,7 @@ class GantryPositionsPanel(ttk.LabelFrame):
         pad = {"padx": 3, "pady": 2}
         nb = ttk.Notebook(self)
         nb.grid(row=0, column=0, columnspan=2, sticky="nsew", **pad)
+        self.columnconfigure(0, weight=1)
         self._build_points(nb)
         self._build_groups(nb)
 
@@ -495,6 +501,7 @@ class GantryPositionsPanel(ttk.LabelFrame):
     def _build_points(self, nb):
         f = ttk.Frame(nb)
         nb.add(f, text=" Points ")
+        f.columnconfigure(0, weight=1)
         cols = ("name",) + tuple(GANTRY_AXES)
         self.p_tree = ttk.Treeview(f, columns=cols, show="headings", height=9, selectmode="browse")
         self.p_tree.heading("name", text="Name")
@@ -633,6 +640,7 @@ class GantryPositionsPanel(ttk.LabelFrame):
     def _build_groups(self, nb):
         f = ttk.Frame(nb)
         nb.add(f, text=" Numbered groups ")
+        f.columnconfigure(0, weight=1)
         top = ttk.Frame(f)
         top.grid(row=0, column=0, sticky="w", pady=2)
         self.g_var = tk.StringVar(value=next(iter(self.store.groups), ""))
@@ -835,21 +843,32 @@ class SpeedsPanel(ttk.LabelFrame):
         self.app = app
         self.store = app.positions
         pad = {"padx": 3, "pady": 2}
-        ttk.Label(self, text="Home speed", foreground="#666").grid(row=0, column=1, **pad)
-        ttk.Label(self, text="Move speed", foreground="#666").grid(row=0, column=2, **pad)
-        ttk.Label(self, text="(HOME rows)        (MOVE / GOTO rows)", foreground="#888").grid(
-            row=0, column=3, sticky="w", **pad)
+        # the third column ("Wait -> collect") only on pages with such an axis
+        kinds = [k for k in SPEED_KINDS
+                 if k != "collect_speed" or any(a in COLLECT_SPEED_AXES for a in axes)]
+        heads = {"home_speed": ("Home speed", "HOME rows"),
+                 "move_speed": ("Move speed", "MOVE / GOTO, auto"),
+                 "collect_speed": ("Wait → collect speed", "rows set to 'wait→collect'")}
+        for col, kind in enumerate(kinds, start=1):
+            ttk.Label(self, text=heads[kind][0], foreground="#444").grid(row=0, column=col, **pad)
+            ttk.Label(self, text=f"({heads[kind][1]})", foreground="#888").grid(
+                row=1, column=col, **pad)
         self.vars = {}
-        for i, ax in enumerate(axes, start=1):
+        for i, ax in enumerate(axes, start=2):
             ttk.Label(self, text=AXES[ax]["title"]).grid(row=i, column=0, sticky="w", **pad)
-            for col, kind in enumerate(SPEED_KINDS, start=1):
+            for col, kind in enumerate(kinds, start=1):
+                if kind == "collect_speed" and ax not in COLLECT_SPEED_AXES:
+                    continue
                 v = self.store.get_default(ax, kind)
                 var = tk.StringVar(value="" if v is None else str(v))
                 var.trace_add("write", lambda *_, a=ax, k=kind, vr=var: self._changed(a, k, vr))
                 ttk.Entry(self, textvariable=var, width=7).grid(row=i, column=col, **pad)
                 self.vars[(ax, kind)] = var
-        ttk.Label(self, text="Empty = the axis panel's Speed / Home speed.", foreground="#555").grid(
-            row=len(axes) + 1, column=0, columnspan=4, sticky="w", **pad)
+        note = "Empty = the axis panel's Speed / Home speed."
+        if "collect_speed" in kinds:
+            note += "  Empty wait→collect = the normal auto speed."
+        ttk.Label(self, text=note, foreground="#555", wraplength=420).grid(
+            row=len(axes) + 2, column=0, columnspan=len(kinds) + 1, sticky="w", **pad)
 
     def _changed(self, axis, kind, var):
         txt = var.get().strip()

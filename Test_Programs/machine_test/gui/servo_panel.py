@@ -69,7 +69,8 @@ class ServoPanel(ttk.LabelFrame):
         store = self.app.positions
         for i, name in enumerate(store.names(self.name)):
             deg = store.get(self.name, name)
-            short = name.replace("TubeOpener ", "")
+            prefix = self.d.get("prefix", "")
+            short = name[len(prefix):] if prefix and name.startswith(prefix) else name
             b = ttk.Button(self.preset_frame, text=f"{short}  ({'–' if deg is None else f'{deg}°'})",
                            command=lambda n=name: self.go_position(n))
             b.grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=1)

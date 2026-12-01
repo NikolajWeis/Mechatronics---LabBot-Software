@@ -129,8 +129,8 @@ there's no free servo connector.
 
 | Function | Pin | Connector | Old |
 |---|---|---|---|
-| Mini servo 1 | 28 | J9 | = (was Servo A, gripper jaw) |
-| Mini servo 2 | 29 | J11 | = (was Servo B, continuous rod servo) |
+| Mini servo 1 | 28 | J9 | = **gripper jaw** (user, 2026-12-01). `GRIP <deg>` in `machine_test`, 0–90°, 750–2250 µs like before (open 60°, closed 66°) |
+| Mini servo 2 | 29 | J11 | = **gripper rod**, continuous rotation, rack and pinion (user, 2026-12-01). `ROD EXT/RET <ms> [pct]` in `machine_test`. **Timed**: the old rod switch (their pin 16) has no input on our board |
 | ~~Tube-opener servo~~ | ~~24~~ | — | **REMOVED.** Pin 24 is now I2C SCL. See open questions |
 
 ### I2C bus (Wire2) (NEW)
@@ -286,7 +286,7 @@ assuming the same pulleys and leadscrews.
 | 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
 | 5 | Lid motor: does CW (pin 26) open or close? | OPEN |
 | 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |
-| 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | OPEN |
+| 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | **Answered (user, 2026-12-01):** J9 = gripper jaw, J11 = gripper rod (continuous). Both are in `machine_test` (Gantry & toolhead page). **Not yet tested on the hardware.** The rod runs for a set time, because our board has no rod switch input. Next PCB revision: add one |
 | 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. **2026-12-01:** after the repairs (item 11) **every motor runs** in `machine_test`: X1+X2, Y, Z1, Z2, the pump, carrier, collector and excenter shaker. The tube shaker is intermittent (item 1). X is loud on the A4988s. The pump's endstop (J15) read "pressed" at rest, so check its wiring. Not done yet: homing the gantry, the tube-opener servo |
 | 10 | **Damage on 2026-11-29** | A probe slipped and shorted **+24 V to GND** near U2. It destroyed the **Teensy** (it no longer showed up on USB, even on its own) and the TMC2209s **U2 and U3**. **U3 shorted EN (pin 13, shared by all drivers) to GND**: the EN line read 1 Ω to GND, and the Teensy's orange LED stayed off. **Replaced** with a new Teensy (COM6 on the laptop) and new U2/U3 (VREF set, in range). **Checked after the repair (2026-11-30):**
 - the EN line is OK (orange LED on);

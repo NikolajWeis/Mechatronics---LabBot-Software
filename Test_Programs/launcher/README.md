@@ -15,6 +15,20 @@
    - It refuses if a code file was changed on this machine, and it never forces.
    - On the Pi this needs write access for the deploy key:
      [RASPBERRY_PI.md](../machine_test/RASPBERRY_PI.md), part 8.
+**GitHub status.** Under the two GitHub buttons the launcher shows, checked
+at start, every minute, and after every action or closed GUI:
+- under **Get newest version from git**:
+  - ✔ *Up to date with GitHub*;
+  - ⚠ *N new change(s) on GitHub are not downloaded yet*;
+  - ? *Can't reach GitHub* (no network);
+- under **Send sequences to GitHub**:
+  - ✔ *All sequences and positions are on GitHub*;
+  - ⚠ *N sequence file(s) not sent, positions changed, N commit(s) waiting to be
+    sent*.
+
+If GitHub has changes that aren't downloaded yet, starting a program asks
+whether to continue with the older version (No = update first).
+
 4. **Uploads firmware to the Teensy**: choose `machine_test` or `pcb_test`, then **Upload**. It checks the result with a query-only command (`X ?` or `?`).
 
 On the Raspberry Pi it starts by itself at boot and waits for a choice. Nothing starts automatically. Setup: [../machine_test/RASPBERRY_PI.md](../machine_test/RASPBERRY_PI.md), part 7.

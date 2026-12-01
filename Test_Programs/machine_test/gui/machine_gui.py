@@ -34,8 +34,9 @@ from tkinter import messagebox, ttk
 import serial
 import serial.tools.list_ports
 
-from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, HOME_ALL_ORDER, OLD_PAGE_KEYS,
-                  OLD_SERVO_PRESETS, PAGES, SERVOS)
+from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
+                  PAGE_HOME_ORDER, PAGES, RODS, SERVOS)
+from rod_panel import RodPanel
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
 from main_sequence import MainSequencePanel
@@ -57,6 +58,45 @@ def draw_dot(canvas: tk.Canvas, color: str):
     canvas.create_oval(2, 2, 14, 14, fill=color, outline="")
 
 
+class ScrollColumn(ttk.Frame):
+    """A column that scrolls vertically (scrollbar + mouse wheel) when its content is taller
+    than the window. Put widgets in .inner. Call fit_width() after filling it."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, highlightthickness=0, height=200)
+        self.sb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
+        self.inner = ttk.Frame(self.canvas)
+        self.win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
+        self.canvas.configure(yscrollcommand=self.sb.set)
+        self.canvas.grid(row=0, column=0, sticky="nsew")
+        self.sb.grid(row=0, column=1, sticky="ns")
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self.inner.bind("<Configure>", lambda e: self.canvas.configure(
+            scrollregion=self.canvas.bbox("all")))
+        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.win, width=e.width))
+        self.canvas.bind("<Enter>", lambda e: self._wheel(True))
+        self.canvas.bind("<Leave>", lambda e: self._wheel(False))
+
+    def fit_width(self):
+        self.inner.update_idletasks()
+        self.canvas.configure(width=self.inner.winfo_reqwidth())
+
+    def _wheel(self, on):
+        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
+            if on:
+                self.canvas.bind_all(seq, self._on_wheel)
+            else:
+                self.canvas.unbind_all(seq)
+
+    def _on_wheel(self, e):
+        if self.inner.winfo_reqheight() <= self.canvas.winfo_height():
+            return                                  # everything fits: nothing to scroll
+        step = -1 if (getattr(e, "num", 0) == 4 or e.delta > 0) else 1
+        self.canvas.yview_scroll(step, "units")
+
+
 class MachineGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
@@ -70,10 +110,14 @@ class MachineGUI:
         self.runners: list[SequenceRunner] = []
         self.master = None                       # MasterRunner while Main Control runs
         self.main_panel = None
+        self.home_all_buttons: dict[str, ttk.Button] = {}    # page key -> "Home all" button
+        self.home_all_vars: dict[str, tk.StringVar] = {}     # page key -> its status text
+        self.home_runner = None                  # the running "Home all"
         self.jogging: dict[str, str] = {}        # keysym -> axis being jogged
         self.jog_boxes = []                      # comboboxes where the jog keys still work
         self.panels: dict[str, AxisPanel] = {}
         self.servo_panels: dict[str, ServoPanel] = {}
+        self.rod_panels: dict[str, RodPanel] = {}
         self.seq_panels: dict[str, SequencePanel] = {}
         self.save_after_id = None
         self.loading = True                      # don't save while the window is being built
@@ -169,50 +213,65 @@ class MachineGUI:
             self.nb.add(page, text=f"  {title}  ")
             self.page_keys.append(key)
             if not axes:                                  # Main Control: sequence of sequences
+                top = ttk.Frame(page)
+                top.grid(row=0, column=0, sticky="w", padx=4, pady=(4, 0))
+                self._home_all_button(top, key)
                 self.main_panel = MainSequencePanel(page, self)
-                self.main_panel.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+                self.main_panel.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
                 page.columnconfigure(0, weight=1)
-                page.rowconfigure(0, weight=1)
+                page.rowconfigure(1, weight=1)
                 continue
-            left = ttk.Frame(page)
-            left.grid(row=0, column=0, sticky="nw", padx=4, pady=4)
-            row0 = 0
+            # three equal columns: controls | sequence | positions (1/3 of the width each)
+            page.columnconfigure((0, 1, 2), weight=1, uniform="third")
+            page.rowconfigure(0, weight=1)
+            scroll = ScrollColumn(page)                 # scrolls if taller than the window
+            scroll.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+            left = scroll.inner
+            left.columnconfigure(0, weight=1)
+            top = ttk.Frame(left)
+            top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
             if key == "gantry":
-                top = ttk.Frame(left)
-                top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
                 ttk.Label(top, text="U / D keys move:").pack(side="left")
                 self.zsel_var = tk.StringVar(value=self.settings.get("z_key", "Z1"))
                 for z in ("Z1", "Z2"):
                     ttk.Radiobutton(top, text=z, value=z, variable=self.zsel_var,
                                     command=self.save_settings).pack(side="left", padx=4)
-                self.b_home_all = ttk.Button(top, text=f"⌂ Home all  ({', '.join(HOME_ALL_ORDER)})",
-                                             command=self.home_all)
-                self.b_home_all.pack(side="left", padx=20)
-                self.home_all_var = tk.StringVar(value="")
-                ttk.Label(top, textvariable=self.home_all_var, foreground="#555").pack(side="left")
-                row0 = 1
-            cols = 2 if len(axes) > 2 else 1
+            self._home_all_button(top, key)
+            row0 = 1
+            cols = 1                    # panels stacked: the controls column is 1/3 wide
             for i, ax in enumerate(axes):
                 p = AxisPanel(left, self, ax)
                 p.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
                 self.panels[ax] = p
+            # angle servos (TUBE, GRIP) and timed rods (ROD) of this page, after the axes
             servos = [n for n, s in SERVOS.items() if s["page"] == key]
-            for j, name in enumerate(servos):              # next free slots after the axes
+            rods = [n for n, r in RODS.items() if r["page"] == key]
+            for j, name in enumerate(servos + rods):
                 i = len(axes) + j
-                sv = ServoPanel(left, self, name)
+                if name in RODS:
+                    sv = RodPanel(left, self, name)
+                    self.rod_panels[name] = sv
+                else:
+                    sv = ServoPanel(left, self, name)
+                    self.servo_panels[name] = sv
                 sv.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
-                self.servo_panels[name] = sv
+            scroll.fit_width()
             if any(ax in self.positions.data for ax in axes + servos):   # right of the sequence:
                 right = ttk.Frame(page)
                 right.grid(row=0, column=2, sticky="nsew", padx=4, pady=4)
+                right.columnconfigure(0, weight=1)
+                r = 0
                 if any(ax in GANTRY_AXES for ax in axes):    # points + numbered groups
-                    GantryPositionsPanel(right, self).grid(row=0, column=0, sticky="nsew")
+                    GantryPositionsPanel(right, self).grid(row=r, column=0, sticky="nsew")
+                    if servos:                               # e.g. the gripper jaw angles
+                        r += 1
+                        PositionsPanel(right, self, servos, height=3).grid(
+                            row=r, column=0, sticky="nsew", pady=(6, 0))
                 else:
-                    PositionsPanel(right, self, axes + servos).grid(row=0, column=0, sticky="nsew")
-                SpeedsPanel(right, self, axes).grid(row=1, column=0, sticky="nsew", pady=(6, 0))
-            sp = SequencePanel(page, self, title, axes, servos=servos)
+                    PositionsPanel(right, self, axes + servos).grid(row=r, column=0, sticky="nsew")
+                SpeedsPanel(right, self, axes).grid(row=r + 1, column=0, sticky="nsew", pady=(6, 0))
+            sp = SequencePanel(page, self, title, axes, servos=servos + rods)
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
-            page.columnconfigure(1, weight=1)
             self.seq_panels[key] = sp
         self.nb.bind("<<NotebookTabChanged>>", lambda e: (self.stop_jogs(), self.schedule_save()))
 
@@ -245,9 +304,10 @@ class MachineGUI:
                                           "(check J21 / J22 / J23)", bg="#d9534f")
 
     def _set_connected_ui(self, on):
-        for p in list(self.panels.values()) + list(self.servo_panels.values()):
+        for p in (list(self.panels.values()) + list(self.servo_panels.values())
+                  + list(self.rod_panels.values())):
             p.set_enabled(on)
-        for w in (self.c_enable, self.b_stop_all, self.b_i2c, self.b_home_all):
+        for w in [self.c_enable, self.b_stop_all, self.b_i2c] + list(self.home_all_buttons.values()):
             w.configure(state="normal" if on else "disabled")
         self.port_box.configure(state="disabled" if on else "readonly")
         self.test_btn.configure(state="disabled" if on else "normal")
@@ -342,6 +402,7 @@ class MachineGUI:
         self.save_after_id = None
         self.settings["axes"] = {n: p.settings() for n, p in self.panels.items()}
         self.settings["servos"] = {n: p.settings() for n, p in self.servo_panels.items()}
+        self.settings["rods"] = {n: p.settings() for n, p in self.rod_panels.items()}
         self.settings["z_key"] = self.zsel_var.get()
         self.settings["page"] = self.current_page()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
@@ -503,8 +564,8 @@ class MachineGUI:
                 r.on_reply(head, words[1:])
             if len(words) > 1 and words[1] == "POS":
                 return                            # too many to log
-        elif head in self.servo_panels:
-            self.servo_panels[head].handle(words[1:])
+        elif head in self.servo_panels or head in self.rod_panels:
+            (self.servo_panels.get(head) or self.rod_panels[head]).handle(words[1:])
             for r in list(self.runners):
                 r.on_reply(head, words[1:])
         elif head == "SAFETY":
@@ -559,7 +620,8 @@ class MachineGUI:
             r.abort("Stopped: STOP ALL")
         self.jogging.clear()
         self.send("STOP")
-        self.home_all_var.set("")
+        for v in self.home_all_vars.values():
+            v.set("")
 
     def add_runner(self, r):
         self.runners.append(r)
@@ -568,21 +630,42 @@ class MachineGUI:
         if r in self.runners:
             self.runners.remove(r)
 
-    def home_all(self):
+    def _home_all_button(self, parent, key):
+        """The "Home all" button + status of one page (axes from PAGE_HOME_ORDER)."""
+        order = PAGE_HOME_ORDER.get(key, [])
+        if not order:
+            return
+        text = "⌂ Home all axes" if key == "main" else "⌂ Home all"
+        b = ttk.Button(parent, text=f"{text}  ({', '.join(order)})",
+                       command=lambda k=key: self.home_all(k))
+        b.pack(side="left", padx=(20 if key == "gantry" else 0, 10))
+        var = tk.StringVar(value="")
+        ttk.Label(parent, textvariable=var, foreground="#555").pack(side="left")
+        self.home_all_buttons[key] = b
+        self.home_all_vars[key] = var
+
+    def home_all(self, key="gantry"):
+        """Home the page's axes one at a time, each at its panel's Home speed."""
         if self.master:
             messagebox.showwarning("Home all", "Main Control is running. Stop it first.")
             return
-        rows = [dict(action="HOME", axis=ax, steps="", speed=self.home_speed(ax))
-                for ax in HOME_ALL_ORDER]
-        if any(r["speed"] is None for r in rows):
-            messagebox.showwarning("Home all", "Check the homing speeds on the Gantry & toolhead page.")
+        if self.home_runner and self.home_runner.running:
+            messagebox.showwarning("Home all", "A Home all is already running.")
             return
-        runner = SequenceRunner(self, rows,              # no step numbers: one axis at a time
-                                on_step=lambda gi, step, grp, rep: self.home_all_var.set(
-                                    f"Homing {', '.join(r['axis'] for r in grp)}…"),
-                                on_finish=lambda msg, ok: self.home_all_var.set(
-                                    "All homed ✔" if ok else msg))
-        runner.start()
+        order = PAGE_HOME_ORDER[key]
+        rows = [dict(action="HOME", axis=ax, steps="", speed=self.home_speed(ax)) for ax in order]
+        bad = [r["axis"] for r in rows if r["speed"] is None]
+        if bad:
+            messagebox.showwarning("Home all", f"Check the Home speed of {', '.join(bad)} "
+                                               "(its panel).")
+            return
+        var = self.home_all_vars[key]
+        self.home_runner = SequenceRunner(       # no step numbers: one axis at a time
+            self, rows,
+            on_step=lambda gi, step, grp, rep: var.set(
+                f"Homing {', '.join(r['axis'] for r in grp)}…  ({gi + 1}/{len(rows)})"),
+            on_finish=lambda msg, ok: var.set("All homed ✔" if ok else msg))
+        self.home_runner.start()
 
     def home_speed(self, ax):
         """The Home speed in that axis' panel, or None if it isn't a valid number."""

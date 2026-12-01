@@ -62,6 +62,7 @@ def pos_copy_name():
     return f"positions.{machine_name()}.json"
 
 
+GIT_CHECK_MS = 60_000        # how often the launcher checks GitHub / unsent sequences
 TEENSY_VID = 0x16C0
 LOADER_WAIT_HINT_S = 8      # then ask for the button
 LOADER_TIMEOUT_S = 60
@@ -128,7 +129,7 @@ class Launcher:
         self.busy = False           # git pull / upload running
         self.msgs = queue.Queue()   # (kind, payload) from worker threads
         root.title("LabBot launcher")
-        root.geometry("760x680")
+        root.geometry("780x760")
         root.minsize(600, 520)
 
         style = ttk.Style()
@@ -158,13 +159,27 @@ class Launcher:
         ttk.Label(main, text="GitHub: get the newest version, or send this machine's sequences",
                   style="Head.TLabel").pack(anchor="w")
         gitrow = ttk.Frame(main)
-        gitrow.pack(anchor="w", pady=4)
+        gitrow.pack(anchor="w", pady=4, fill="x")
+        gitrow.columnconfigure((0, 1), weight=1, uniform="git")
         self.pull_btn = ttk.Button(gitrow, text="Get newest version from git", style="Big.TButton",
                                    command=self.git_pull)
-        self.pull_btn.pack(side="left")
+        self.pull_btn.grid(row=0, column=0, sticky="w")
         self.push_btn = ttk.Button(gitrow, text="Send sequences to GitHub", style="Big.TButton",
                                    command=self.send_sequences)
-        self.push_btn.pack(side="left", padx=8)
+        self.push_btn.grid(row=0, column=1, sticky="w", padx=8)
+        # live status under each button (checked at start, every minute, and after each action)
+        self.pull_state_var = tk.StringVar(value="Checking GitHub …")
+        self.pull_state_lbl = ttk.Label(gitrow, textvariable=self.pull_state_var, wraplength=340,
+                                        font=("TkDefaultFont", 10, "bold"), foreground="#777")
+        self.pull_state_lbl.grid(row=1, column=0, sticky="nw", pady=(4, 0))
+        self.push_state_var = tk.StringVar(value="")
+        self.push_state_lbl = ttk.Label(gitrow, textvariable=self.push_state_var, wraplength=340,
+                                        font=("TkDefaultFont", 10, "bold"), foreground="#777")
+        self.push_state_lbl.grid(row=1, column=1, sticky="nw", padx=8, pady=(4, 0))
+        self.git_state = {"behind": None, "ahead": 0, "unsent": [], "pos_changed": False,
+                          "online": None, "checked": None}
+        self.checking = False
+        self.recheck = False
 
         ttk.Separator(main).pack(fill="x", pady=6)
 
@@ -193,6 +208,8 @@ class Launcher:
                      "python -m pip install pyserial (laptop)")
         self.log(f"Repository: {REPO}")
         root.after(100, self.poll)
+        root.after(500, self.check_git_state)
+        root.after(GIT_CHECK_MS, self._periodic_check)
 
     # ------------------------------------------------------------ helpers
     def log(self, text):
@@ -247,6 +264,13 @@ class Launcher:
                 self.busy = False
                 self.set_buttons()
                 self.show_fw_state()
+                self.check_git_state()               # pull / send / upload may change it
+            elif kind == "gitstate":
+                self.checking = False
+                self.git_state = payload
+                self._show_git_state()
+                if self.recheck:
+                    self.check_git_state()
             elif kind == "info":
                 messagebox.showinfo("LabBot launcher", payload)
         if self.proc and self.proc.poll() is not None:
@@ -257,6 +281,7 @@ class Launcher:
             self.set_buttons()
             self.root.deiconify()
             self.root.lift()
+            self.check_git_state()                   # a sequence may have been saved
         self.root.after(300, self.poll)
 
     # ------------------------------------------------------------ start a GUI
@@ -266,6 +291,16 @@ class Launcher:
         if not script.exists():
             messagebox.showerror("Not found", f"{script} does not exist.")
             return
+        behind = self.git_state.get("behind")
+        if behind:
+            if not messagebox.askyesno(
+                    "Not up to date",
+                    f"GitHub has {behind} change(s) that this machine hasn't downloaded yet.\n\n"
+                    "Press 'No' and then 'Get newest version from git' to update first.\n\n"
+                    f"Start {title} anyway, with the older version?", icon="warning"):
+                self.log(f"Not started: {behind} change(s) on GitHub not downloaded yet")
+                return
+            self.log(f"Started although {behind} change(s) on GitHub are not downloaded")
         self.log(f"Starting {title} ...")
         self.proc = subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent))
         self.run_var.set(f"{title} is running")
@@ -279,9 +314,84 @@ class Launcher:
             return
         self.worker(self._git_pull)
 
-    def _git(self, *args):
-        r = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True)
+    def _git(self, *args, timeout=None):
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0")     # never wait for a password prompt
+        try:
+            r = subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True,
+                               timeout=timeout, env=env)
+        except subprocess.TimeoutExpired:
+            return 1, "timed out"
         return r.returncode, (r.stdout + r.stderr).strip()
+
+    # ------------------------------------------------------------ git status indicators
+    def _periodic_check(self):
+        if not self.proc:                      # no network traffic while a GUI runs
+            self.check_git_state()
+        self.root.after(GIT_CHECK_MS, self._periodic_check)
+
+    def check_git_state(self):
+        """In the background: fetch from GitHub, then count what's behind / not sent yet."""
+        if self.checking:
+            self.recheck = True                # asked during a check: run again right after it
+            return
+        if self.busy or not shutil.which("git"):
+            return
+        self.checking = True
+        self.recheck = False
+        threading.Thread(target=lambda: self.msgs.put(("gitstate", self._git_state())),
+                         daemon=True).start()
+
+    def _git_state(self):
+        st = {"behind": None, "ahead": 0, "unsent": [], "pos_changed": False,
+              "online": False, "checked": time.strftime("%H:%M")}
+        code, _ = self._git("fetch", "--quiet", timeout=30)
+        st["online"] = code == 0
+        code, out = self._git("rev-list", "--count", "HEAD..@{u}")
+        if code == 0 and out.strip().isdigit():
+            st["behind"] = int(out)
+        code, out = self._git("rev-list", "--count", "@{u}..HEAD")
+        if code == 0 and out.strip().isdigit():
+            st["ahead"] = int(out)
+        code, out = self._git("status", "--porcelain", "--untracked-files=all", "--", SEQ_PATH)
+        if code == 0:
+            st["unsent"] = [l[3:].strip().strip('"') for l in out.splitlines() if l.strip()]
+        copy = POSITIONS_FILE.with_name(pos_copy_name())
+        if POSITIONS_FILE.exists():
+            try:
+                st["pos_changed"] = (not copy.exists()
+                                     or POSITIONS_FILE.read_bytes() != copy.read_bytes())
+            except OSError:
+                pass
+        return st
+
+    def _show_git_state(self):
+        st = self.git_state
+        green, orange, grey = "#207020", "#c05000", "#777777"
+        when = f"(checked {st['checked']})" if st.get("checked") else ""
+        if st.get("behind"):
+            self.pull_state_var.set(f"⚠ {st['behind']} new change(s) on GitHub are not "
+                                    f"downloaded yet: press the button above. {when}")
+            self.pull_state_lbl.configure(foreground=orange)
+        elif not st.get("online"):
+            self.pull_state_var.set(f"? Can't reach GitHub (no network?), so it isn't known "
+                                    f"whether this is the newest version. {when}")
+            self.pull_state_lbl.configure(foreground=grey)
+        else:
+            self.pull_state_var.set(f"✔ Up to date with GitHub {when}")
+            self.pull_state_lbl.configure(foreground=green)
+        parts = []
+        if st.get("unsent"):
+            parts.append(f"{len(st['unsent'])} sequence file(s) not sent")
+        if st.get("pos_changed"):
+            parts.append("positions changed")
+        if st.get("ahead"):
+            parts.append(f"{st['ahead']} commit(s) waiting to be sent")
+        if parts:
+            self.push_state_var.set("⚠ " + ", ".join(parts) + ": press the button above.")
+            self.push_state_lbl.configure(foreground=orange)
+        else:
+            self.push_state_var.set("✔ All sequences and positions are on GitHub")
+            self.push_state_lbl.configure(foreground=green)
 
     def _git_pull(self):
         self.out("$ git pull --ff-only")

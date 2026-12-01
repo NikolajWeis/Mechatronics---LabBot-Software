@@ -36,7 +36,7 @@
 //   STOP                stop all axes
 //   SAFE?               report safety state
 //   I                   I2C scan on Wire2
-//   STATUS              SAFETY + every axis' POS and SWITCH (+ TUBE POS)
+//   STATUS              SAFETY + every axis' POS and SWITCH (+ TUBE / GRIP / ROD POS)
 //
 // Tube-opener servo (on the extra-DC-motor output J3, see PIN_MAP.md):
 //   Teensy pin 30 -> L293D (U1) 3A -> J3 pin 1 (~0/10.5 V) -> 10k/4.7k divider in the
@@ -48,6 +48,19 @@
 //   TUBE ?              report the angle
 //   Replies: TUBE OK | TUBE ERR <why> | TUBE POS <deg>|OFF | TUBE DONE (after the
 //   estimated travel time; a servo gives no feedback)
+//
+// Gripper jaw servo (mini servo 1, J9, Teensy pin 28, 5 V from PS1 on the board):
+//   GRIP <deg> | GRIP OFF | GRIP S | GRIP ?    exactly like TUBE, 0..90 deg. Same pulse
+//   range as the previous group (750-2250 us), so their angles (open 60 / hold 66) apply.
+//
+// Gripper rod (mini servo 2, J11, Teensy pin 29): a CONTINUOUS-rotation servo driving a
+// rack. Our board has no rod switch, so it runs for a set time:
+//   ROD EXT <ms> [pct]  run the extend way for ms (1..20000) at pct % speed (1..100)
+//   ROD RET <ms> [pct]  the same, the retract way
+//   ROD S               stop now (pulses off)       ROD ?   report
+//   Replies: ROD OK | ROD ERR <why> | ROD POS STOP|EXT|RET | ROD DONE (when the time is up)
+//   (extend = 90 + 90*pct/100 "degrees", retract = 90 - ..., like the previous group;
+//   the GUI can swap the two if the rod runs the wrong way)
 //
 // Replies:
 //   READY
@@ -67,16 +80,15 @@
 // ---------------------------------------------------------------------------
 const uint8_t PIN_EN     = 13;   // EN for ALL drivers, active LOW, pull-up R20. LED on = disabled
 const uint8_t PIN_SAFETY = 32;   // LOW = safe (relay K1 on, +24V SAFE on). Pull-down R19
-// Tube opener servo on the extra-DC-motor H-bridge channel (J3). Same pulse range as
-// the previous group's PWMServo (544-2400 us), so their angles (5 / 15 / 120) still apply.
-const uint8_t PIN_TUBE_SERVO = 30;   // L293D 3A -> J3 pin 1
+// Angle servos (table further down): tube opener on the extra-DC-motor H-bridge channel
+// (J3, pin 30) and the gripper jaw on mini servo 1 (J9, pin 28).
 const uint8_t PIN_J3_OTHER   = 31;   // L293D 4A -> J3 pin 2: always LOW, leave unconnected
-const int     TUBE_MIN_DEG   = 0;
-const int     TUBE_MAX_DEG   = 120;
-const int     TUBE_PULSE_MIN = 544;
-const int     TUBE_PULSE_MAX = 2400;
-const uint32_t TUBE_SETTLE_BASE_MS   = 300;   // estimated travel time = base + per degree
-const uint32_t TUBE_SETTLE_PER_DEG_MS = 8;
+const uint32_t SERVO_SETTLE_BASE_MS   = 300;   // estimated travel time = base + per degree
+const uint32_t SERVO_SETTLE_PER_DEG_MS = 8;
+// Gripper rod: continuous-rotation servo on mini servo 2 (J11)
+const uint8_t  PIN_ROD_SERVO = 29;
+const int      ROD_STOP_DEG  = 90;
+const uint32_t ROD_MAX_MS    = 20000;
 // Outputs this program doesn't use, held at their "off / not pressed" level so that a
 // floating Teensy pin can't run the lid motor or press a centrifuge button:
 const uint8_t IDLE_LOW_PINS[] = {26, 27,              // lid motor (L293D 1A/2A, J2)
@@ -170,10 +182,29 @@ uint8_t  safetyCount    = 0;
 bool     mcpOk          = false;
 uint32_t lastPollUs     = 0;
 
-Servo    tubeServo;
-int      tubeAngle      = -1;      // -1 = off (no pulses)
-bool     tubeBusy       = false;   // moving: DONE follows at tubeDoneAt
-uint32_t tubeDoneAt     = 0;
+// Angle servos. A servo gives no feedback: DONE follows after an estimated travel time.
+struct AngleServo {
+    const char* name;
+    uint8_t  pin;
+    int      minDeg, maxDeg;
+    int      pulseMin, pulseMax;       // us for 0 and 180 deg
+    Servo    s;
+    int      angle  = -1;              // -1 = off (no pulses)
+    bool     busy   = false;           // moving: DONE follows at doneAt
+    uint32_t doneAt = 0;
+    AngleServo(const char* n, uint8_t p, int lo, int hi, int pmin, int pmax)
+        : name(n), pin(p), minDeg(lo), maxDeg(hi), pulseMin(pmin), pulseMax(pmax) {}
+};
+AngleServo servos[] = {
+    // TUBE: the previous group's PWMServo range (544-2400 us): their 5 / 15 / 120 deg apply
+    AngleServo("TUBE", 30, 0, 120, 544, 2400),
+    // GRIP: their jaw used 750-2250 us and 0-90 deg (open 60, hold 66)
+    AngleServo("GRIP", 28, 0,  90, 750, 2250),
+};
+
+Servo    rodServo;
+int8_t   rodDir    = 0;               // 0 = stopped, 1 = extending, -1 = retracting
+uint32_t rodDoneAt = 0;
 
 char    lineBuf[64];
 uint8_t lineLen = 0;
@@ -324,58 +355,123 @@ void pollEndstops() {
 }
 
 // ---------------------------------------------------------------------------
-// Tube-opener servo
+// Angle servos (TUBE, GRIP): same commands and replies, prefixed with the name
 // ---------------------------------------------------------------------------
-void reportTube() {
-    Serial.print("TUBE POS ");
-    if (tubeAngle < 0) Serial.println("OFF");
-    else               Serial.println(tubeAngle);
+void servoSay(const AngleServo& sv, const char* text) {
+    Serial.print(sv.name);
+    Serial.print(' ');
+    Serial.println(text);
 }
 
-void tubeOff() {
-    if (tubeServo.attached()) tubeServo.detach();
-    pinMode(PIN_TUBE_SERVO, OUTPUT);
-    digitalWrite(PIN_TUBE_SERVO, LOW);
-    tubeAngle = -1;
-    tubeBusy = false;
+void reportServo(const AngleServo& sv) {
+    Serial.print(sv.name);
+    Serial.print(" POS ");
+    if (sv.angle < 0) Serial.println("OFF");
+    else              Serial.println(sv.angle);
 }
 
-void handleTube(const char* arg) {
-    if (!arg || strcmp(arg, "?") == 0) { reportTube(); return; }
+void servoOff(AngleServo& sv) {
+    if (sv.s.attached()) sv.s.detach();
+    pinMode(sv.pin, OUTPUT);
+    digitalWrite(sv.pin, LOW);
+    sv.angle = -1;
+    sv.busy = false;
+}
+
+AngleServo* findServo(const char* name) {
+    for (auto& sv : servos) if (strcmp(sv.name, name) == 0) return &sv;
+    return nullptr;
+}
+
+void handleServo(AngleServo& sv, const char* arg) {
+    if (!arg || strcmp(arg, "?") == 0) { reportServo(sv); return; }
     if (strcmp(arg, "OFF") == 0) {
-        tubeOff();
-        Serial.println("TUBE OK");
-        reportTube();
+        servoOff(sv);
+        servoSay(sv, "OK");
+        reportServo(sv);
         return;
     }
     if (strcmp(arg, "S") == 0) {           // stop: a servo can only stop by going limp
-        bool wasBusy = tubeBusy;
-        if (wasBusy) tubeOff();
-        Serial.println("TUBE OK");
-        if (wasBusy) reportTube();
+        bool wasBusy = sv.busy;
+        if (wasBusy) servoOff(sv);
+        servoSay(sv, "OK");
+        if (wasBusy) reportServo(sv);
         return;
     }
     char* end;
     long deg = strtol(arg, &end, 10);
-    if (end == arg || (*end && *end != '.')) { Serial.println("TUBE ERR unknown command"); return; }
-    if (deg < TUBE_MIN_DEG || deg > TUBE_MAX_DEG) { Serial.println("TUBE ERR angle must be 0-120"); return; }
-    if (!safetyOk) { Serial.println("TUBE ERR safety open"); return; }
-    int from = (tubeAngle < 0) ? -1 : tubeAngle;
-    if (!tubeServo.attached()) tubeServo.attach(PIN_TUBE_SERVO, TUBE_PULSE_MIN, TUBE_PULSE_MAX);
-    tubeServo.write((int)deg);
+    if (end == arg || (*end && *end != '.')) { servoSay(sv, "ERR unknown command"); return; }
+    if (deg < sv.minDeg || deg > sv.maxDeg) {
+        Serial.print(sv.name); Serial.print(" ERR angle must be ");
+        Serial.print(sv.minDeg); Serial.print('-'); Serial.println(sv.maxDeg);
+        return;
+    }
+    if (!safetyOk) { servoSay(sv, "ERR safety open"); return; }
+    int from = sv.angle;
+    if (!sv.s.attached()) sv.s.attach(sv.pin, sv.pulseMin, sv.pulseMax);
+    sv.s.write((int)deg);
     // Unknown start (servo was off): assume the longest possible travel.
-    uint32_t travel = (from < 0) ? (TUBE_MAX_DEG - TUBE_MIN_DEG) : (uint32_t)abs((int)deg - from);
-    tubeAngle = (int)deg;
-    tubeBusy = true;
-    tubeDoneAt = millis() + TUBE_SETTLE_BASE_MS + travel * TUBE_SETTLE_PER_DEG_MS;
-    Serial.println("TUBE OK");
+    uint32_t travel = (from < 0) ? (uint32_t)(sv.maxDeg - sv.minDeg) : (uint32_t)abs((int)deg - from);
+    sv.angle = (int)deg;
+    sv.busy = true;
+    sv.doneAt = millis() + SERVO_SETTLE_BASE_MS + travel * SERVO_SETTLE_PER_DEG_MS;
+    servoSay(sv, "OK");
 }
 
-void serviceTube() {
-    if (tubeBusy && (int32_t)(millis() - tubeDoneAt) >= 0) {
-        tubeBusy = false;
-        reportTube();
-        Serial.println("TUBE DONE");
+void serviceServos() {
+    for (auto& sv : servos) {
+        if (sv.busy && (int32_t)(millis() - sv.doneAt) >= 0) {
+            sv.busy = false;
+            reportServo(sv);
+            servoSay(sv, "DONE");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Gripper rod: continuous-rotation servo, timed runs (no rod switch on our board)
+// ---------------------------------------------------------------------------
+void reportRod() {
+    Serial.print("ROD POS ");
+    Serial.println(rodDir > 0 ? "EXT" : rodDir < 0 ? "RET" : "STOP");
+}
+
+void rodStop() {
+    if (rodServo.attached()) rodServo.detach();   // no pulses = a continuous servo stops
+    pinMode(PIN_ROD_SERVO, OUTPUT);
+    digitalWrite(PIN_ROD_SERVO, LOW);
+    rodDir = 0;
+}
+
+void handleRod(const char* arg, const char* msArg, const char* pctArg) {
+    if (!arg || strcmp(arg, "?") == 0) { reportRod(); return; }
+    if (strcmp(arg, "S") == 0) {
+        bool was = rodDir != 0;
+        rodStop();
+        Serial.println("ROD OK");
+        if (was) reportRod();
+        return;
+    }
+    int8_t dir = strcmp(arg, "EXT") == 0 ? 1 : strcmp(arg, "RET") == 0 ? -1 : 0;
+    if (!dir) { Serial.println("ROD ERR use EXT, RET, S or ?"); return; }
+    long ms = msArg ? atol(msArg) : 0;
+    long pct = pctArg ? atol(pctArg) : 100;
+    if (ms < 1 || ms > (long)ROD_MAX_MS) { Serial.println("ROD ERR time must be 1-20000 ms"); return; }
+    if (pct < 1 || pct > 100) { Serial.println("ROD ERR speed must be 1-100 %"); return; }
+    if (!safetyOk) { Serial.println("ROD ERR safety open"); return; }
+    if (!rodServo.attached()) rodServo.attach(PIN_ROD_SERVO);
+    rodServo.write(ROD_STOP_DEG + dir * (int)(90 * pct / 100));
+    rodDir = dir;
+    rodDoneAt = millis() + (uint32_t)ms;
+    Serial.println("ROD OK");
+    reportRod();
+}
+
+void serviceRod() {
+    if (rodDir != 0 && (int32_t)(millis() - rodDoneAt) >= 0) {
+        rodStop();
+        reportRod();
+        Serial.println("ROD DONE");
     }
 }
 
@@ -393,11 +489,19 @@ void updateSafety() {
         for (auto& a : axes) {
             if (a.mode != IDLE) { stopAxis(a); reply(a, "ERR safety open: motor power cut"); }
         }
-        // The servo's 5 V (buck on J27, from +12 V) is NOT cut by the E-stop: release it.
-        if (tubeServo.attached()) {
-            tubeOff();
-            Serial.println("TUBE ERR safety open: servo released");
-            reportTube();
+        // The servos' 5 V (J27 buck from +12 V, PS1 for J9/J11) is NOT cut by the E-stop:
+        // release them and stop the rod.
+        for (auto& sv : servos) {
+            if (sv.s.attached()) {
+                servoOff(sv);
+                servoSay(sv, "ERR safety open: servo released");
+                reportServo(sv);
+            }
+        }
+        if (rodDir != 0) {
+            rodStop();
+            Serial.println("ROD ERR safety open: rod stopped");
+            reportRod();
         }
     }
 }
@@ -599,8 +703,11 @@ void handleCommand(char* line) {
     if (!t0) return;
     char* t1 = strtok(nullptr, " ");
     char* t2 = strtok(nullptr, " ");
+    char* t3 = strtok(nullptr, " ");
 
-    if (strcmp(t0, "TUBE") == 0) { handleTube(t1); return; }
+    AngleServo* sv = findServo(t0);
+    if (sv) { handleServo(*sv, t1); return; }
+    if (strcmp(t0, "ROD") == 0) { handleRod(t1, t2, t3); return; }
 
     Axis* a = findAxis(t0);
     if (a) {
@@ -619,7 +726,10 @@ void handleCommand(char* line) {
         Serial.println("SYS OK");
     } else if (strcmp(t0, "STOP") == 0) {
         stopAll();
-        if (tubeBusy) { tubeOff(); reportTube(); }   // a moving servo stops by going limp
+        for (auto& s : servos) {                     // a moving servo stops by going limp
+            if (s.busy) { servoOff(s); reportServo(s); }
+        }
+        if (rodDir != 0) { rodStop(); reportRod(); }
         Serial.println("SYS OK");
     } else if (strcmp(t0, "SAFE?") == 0) {
         reportSafety();
@@ -631,7 +741,8 @@ void handleCommand(char* line) {
         reportSafety();
         if (!mcpOk) Serial.println("SYS ERR endstops unavailable (MCP23017 not answering)");
         for (auto& ax : axes) { reportPos(ax); reportSwitch(ax); }
-        reportTube();
+        for (auto& s : servos) reportServo(s);
+        reportRod();
         Serial.println("SYS OK");
     } else {
         Serial.println("SYS ERR unknown command");
@@ -664,7 +775,8 @@ void setup() {
     for (uint8_t p : IDLE_LOW_PINS) { pinMode(p, OUTPUT); digitalWrite(p, LOW); }
     pinMode(PIN_J3_OTHER, OUTPUT);
     digitalWrite(PIN_J3_OTHER, LOW);
-    tubeOff();                             // no servo pulses until the first TUBE command
+    for (auto& s : servos) servoOff(s);    // no servo pulses until the first command
+    rodStop();
 
     for (auto& m : motors) m.st.setMaxSpeed(MAX_SPEED);   // upper limit for setSpeed()
     for (auto& a : axes) applyDirInvert(a);
@@ -692,6 +804,7 @@ void loop() {
     readSerial();
     updateSafety();
     pollEndstops();
-    serviceTube();
+    serviceServos();
+    serviceRod();
     for (auto& a : axes) service(a);
 }

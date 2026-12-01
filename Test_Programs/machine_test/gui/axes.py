@@ -80,6 +80,14 @@ HOME_ALL_ORDER = ["Z1", "Z2", "X", "Y"]
 HOME_EVERYTHING_ORDER = ["Z1", "Z2", "X", "Y", "PUMP", "CARRIER", "COLLECTOR",
                          "TUBESHAKER", "EXSHAKER"]
 
+# "Home all" button on each page: these axes, one at a time, in this order
+PAGE_HOME_ORDER = {
+    "main": HOME_EVERYTHING_ORDER,
+    "gantry": HOME_ALL_ORDER,
+    "tray": ["CARRIER", "COLLECTOR"],
+    "shakers": ["TUBESHAKER", "EXSHAKER", "PUMP"],
+}
+
 # Named positions (absolute steps from home) that GOTO rows can pick instead of a number.
 # These are only the DEFAULTS for gui/positions.json; edit them in the GUI (Positions on
 # the page), not here. None = not set yet (a GOTO to it is refused).
@@ -108,6 +116,8 @@ DEFAULT_POSITIONS = {
     # servo positions are ANGLES; they are also the buttons on the tube-opener panel
     "TUBE": [("TubeOpener Open", 120, None), ("TubeOpener Closed", 5, None),
              ("TubeOpener Load / unload", 15, None)],
+    # gripper jaw angles from the previous group (tube_handler.py: open 60, closed 66)
+    "GRIP": [("Gripper Open", 60, None), ("Gripper Closed", 66, None)],
 }
 # The first time TUBE positions are created, the angles come from the old preset
 # boxes in settings.json (servos.TUBE.open / close / load) if they exist.
@@ -127,20 +137,38 @@ DEFAULT_GROUPS = {
 # Default speeds for sequence rows whose speed is "auto" (empty). None = the axis panel's
 # Speed / Home speed. Edited in the GUI (Sequence default speeds); these seed positions.json.
 DEFAULT_SEQ_SPEEDS = {
-    "CARRIER": {"home_speed": 2400, "move_speed": 1600},
-    "COLLECTOR": {"home_speed": 3200, "move_speed": 5600},
+    "CARRIER": {"home_speed": 2400, "move_speed": 1600, "collect_speed": None},
+    "COLLECTOR": {"home_speed": 3200, "move_speed": 5600, "collect_speed": None},
     **{ax: {"home_speed": None, "move_speed": None}
        for ax in ("X", "Y", "Z1", "Z2", "PUMP", "TUBESHAKER", "EXSHAKER")},
 }
+
+# Axes with a third default speed, "Wait -> collect" (SpeedsPanel column; a MOVE/GOTO row
+# whose speed is "collect" uses it, picked next to "auto" in the sequence editor)
+COLLECT_SPEED_AXES = ["CARRIER", "COLLECTOR"]
 
 # Servos (no steps, no endstop): name -> settings. Must match the firmware ("TUBE ...").
 #   page     the page whose panel and sequence can use it
 #   Its preset buttons are its named positions (DEFAULT_POSITIONS["TUBE"]), edited in the
 #   Positions list. Defaults = the previous group's tube_opener_station.py.
+#   prefix   left out of the button text ("TubeOpener Open" -> "Open")
 SERVOS = {
     "TUBE": dict(title="Tube opener  (servo)",
                  info="signal: J3 pin 1 (Teensy 30) via 10k/4.7k divider · 5 V: buck on J27",
-                 page="shakers", min=0, max=120),
+                 page="shakers", min=0, max=120, prefix="TubeOpener "),
+    # previous group: 0-90 deg, open 60, hold/closed 66 (tube_handler.py)
+    "GRIP": dict(title="Gripper jaw  (servo)",
+                 info="mini servo 1: J9 · Teensy 28 · 5 V from PS1 on the board",
+                 page="gantry", min=0, max=90, prefix="Gripper "),
+}
+
+# Continuous-rotation servos that run for a set TIME (no position, no switch on our board).
+# Firmware: ROD EXT|RET <ms> [pct], ROD S, ROD ?. The panel's times/speed are used by the
+# sequence action ROD when the row runs (like HOMEPOS uses its panel).
+RODS = {
+    "ROD": dict(title="Gripper rod  (continuous servo)",
+                info="mini servo 2: J11 · Teensy 29 · no rod switch: timed",
+                page="gantry", ext_ms=3000, ret_ms=3000, speed=100),
 }
 
 DEFAULT_AXIS_SETTINGS = dict(speed="400", home_speed="100", steps="200",

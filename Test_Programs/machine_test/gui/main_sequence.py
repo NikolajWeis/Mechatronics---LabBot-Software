@@ -27,7 +27,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, HOME_EVERYTHING_ORDER, SERVOS
+from axes import AXES, HOME_EVERYTHING_ORDER, RODS, SERVOS
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
@@ -110,7 +110,8 @@ def load_sub(app, name):
     if not os.path.isfile(path):
         raise ValueError(f"{name}: file not found in gui/sequences/")
     try:
-        rows, _ = load_rows(path, list(AXES), list(SERVOS), getattr(app, "positions", None))
+        rows, _ = load_rows(path, list(AXES), list(SERVOS) + list(RODS),
+                            getattr(app, "positions", None))
     except (OSError, ValueError) as exc:
         raise ValueError(f"{name}: {exc}") from None
     if not rows:
