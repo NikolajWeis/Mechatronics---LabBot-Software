@@ -46,6 +46,22 @@ FIRMWARES = {
     "machine_test": ("X ?", "X POS"),
     "pcb_test": ("?", "POS"),
 }
+# "Send sequences to GitHub" may only send these (paths relative to the repository)
+SEQ_PATH = "Test_Programs/machine_test/gui/sequences/"
+POSITIONS_FILE = TP / "machine_test" / "gui" / "positions.json"   # local, not in Git
+
+
+def machine_name():
+    import socket
+    name = "".join(c for c in socket.gethostname() if c.isalnum() or c in "-_")
+    return name or "machine"
+
+
+def pos_copy_name():
+    """The tracked copy of this machine's positions, e.g. positions.raspberrypi.json."""
+    return f"positions.{machine_name()}.json"
+
+
 TEENSY_VID = 0x16C0
 LOADER_WAIT_HINT_S = 8      # then ask for the button
 LOADER_TIMEOUT_S = 60
@@ -138,12 +154,17 @@ class Launcher:
 
         ttk.Separator(main).pack(fill="x", pady=6)
 
-        # --- update
-        ttk.Label(main, text="Get the newest version (after changes on the laptop)",
+        # --- update / send
+        ttk.Label(main, text="GitHub: get the newest version, or send this machine's sequences",
                   style="Head.TLabel").pack(anchor="w")
-        self.pull_btn = ttk.Button(main, text="Get newest version from git", style="Big.TButton",
+        gitrow = ttk.Frame(main)
+        gitrow.pack(anchor="w", pady=4)
+        self.pull_btn = ttk.Button(gitrow, text="Get newest version from git", style="Big.TButton",
                                    command=self.git_pull)
-        self.pull_btn.pack(anchor="w", pady=4)
+        self.pull_btn.pack(side="left")
+        self.push_btn = ttk.Button(gitrow, text="Send sequences to GitHub", style="Big.TButton",
+                                   command=self.send_sequences)
+        self.push_btn.pack(side="left", padx=8)
 
         ttk.Separator(main).pack(fill="x", pady=6)
 
@@ -196,7 +217,7 @@ class Launcher:
 
     def set_buttons(self):
         state = "disabled" if (self.proc or self.busy) else "normal"
-        for b in self.gui_buttons + [self.pull_btn, self.upload_btn]:
+        for b in self.gui_buttons + [self.pull_btn, self.push_btn, self.upload_btn]:
             b.configure(state=state)
 
     def worker(self, func, *args):
@@ -298,6 +319,105 @@ class Launcher:
         if gui_changed:
             msg += "\n\nThe GUI changed: it takes effect the next time you start it."
         self.msgs.put(("info", msg))
+
+    # ------------------------------------------------------------ send sequences
+    def send_sequences(self):
+        """Commit + push ONLY the sequence files (and a copy of this machine's positions).
+        Refuses when code was changed on this machine; never forces anything."""
+        if not shutil.which("git"):
+            messagebox.showerror("git missing", "git is not installed (sudo apt install git).")
+            return
+        if self.proc:
+            messagebox.showwarning("Close the GUI", "Close the GUI first, so every sequence "
+                                                    "and position is saved.")
+            return
+        code, text = self._git("status", "--porcelain", "--untracked-files=all")
+        if code != 0:
+            messagebox.showerror("git", text)
+            return
+        send, other = [], []
+        pos_copy = f"Test_Programs/machine_test/gui/{pos_copy_name()}"
+        for line in text.splitlines():
+            path = line[3:].strip().strip('"')
+            if " -> " in path:
+                path = path.split(" -> ")[-1]
+            if path.startswith(SEQ_PATH):
+                send.append(path)
+            elif path == pos_copy:
+                pass                        # our own positions copy: sent below
+            elif line[:2] != "??":          # a changed TRACKED file outside the sequences
+                other.append(path)
+        if other:
+            messagebox.showerror(
+                "Code was changed on this machine",
+                "These files are changed here, but code must only be changed on the laptop:\n\n"
+                + "\n".join(f"• {p}" for p in other[:15])
+                + "\n\nNothing was sent. Undo the change (RASPBERRY_PI.md part 6: git checkout -- "
+                  "<file>) or ask the person who changed it.")
+            return
+        positions_note = ""
+        if POSITIONS_FILE.exists():
+            positions_note = f"\n\nA copy of this machine's positions goes along as {pos_copy_name()}."
+        if not send and not POSITIONS_FILE.exists():
+            messagebox.showinfo("Nothing to send", "There are no new or changed sequences.")
+            return
+        listing = "\n".join(f"• {p.replace(SEQ_PATH, '')}" for p in send[:20]) or "(no sequence files)"
+        if len(send) > 20:
+            listing += f"\n… and {len(send) - 20} more"
+        if not messagebox.askokcancel("Send sequences to GitHub",
+                                      f"Send these to GitHub?\n\n{listing}{positions_note}"):
+            return
+        self.worker(self._send_sequences)
+
+    def _send_sequences(self):
+        self.out("$ git pull --ff-only")
+        code, text = self._git("pull", "--ff-only")
+        self.out(text or "(no output)")
+        if code != 0:
+            self.out("✖ Pull refused, so nothing was sent. See RASPBERRY_PI.md part 6.")
+            return
+        paths = [SEQ_PATH]
+        if POSITIONS_FILE.exists():
+            copy = POSITIONS_FILE.with_name(pos_copy_name())
+            shutil.copyfile(POSITIONS_FILE, copy)
+            paths.append(str(copy.relative_to(REPO)).replace(os.sep, "/"))
+        self._git("add", "--", *paths)
+        code, staged = self._git("diff", "--cached", "--name-only", "--", *paths)
+        if not staged.strip():
+            self.out("Nothing new to send: GitHub already has these files.")
+            self.msgs.put(("info", "Nothing new to send: GitHub already has these files."))
+            return
+        msg = f"Sequences from {machine_name()}, {time.strftime('%Y-%m-%d %H:%M')}"
+        code, text = self._git("-c", f"user.name=LabBot {machine_name()}",
+                               "-c", "user.email=labbot@localhost",
+                               "commit", "-m", msg, "--", *paths)   # only these paths
+        self.out(text)
+        if code != 0:
+            self.out("✖ Commit failed, nothing was sent.")
+            return
+        for attempt in (1, 2):
+            self.out("$ git push")
+            code, text = self._git("push")
+            self.out(text or "(no output)")
+            if code == 0:
+                self.out(f"✔ Sent: {msg}")
+                self.msgs.put(("info", "The sequences are on GitHub.\n\nOn the laptop: pull "
+                                       "(VS Code: Sync) to get them."))
+                return
+            if "read only" in text.lower() or "denied" in text.lower():
+                self.out("✖ GitHub refused: this machine's key has no write access. "
+                         "See RASPBERRY_PI.md part 8. The commit is kept here and goes along "
+                         "with the next send.")
+                return
+            if attempt == 1:                # someone pushed meanwhile: put ours on top, once
+                self.out("$ git pull --rebase")
+                code, text = self._git("pull", "--rebase")
+                self.out(text or "(no output)")
+                if code != 0:
+                    self._git("rebase", "--abort")
+                    break
+        self.out("✖ Could not send (a conflict with GitHub). Nothing was forced. The commit is "
+                 "kept here; ask for help on the laptop.")
 
     # ------------------------------------------------------------ upload
     def upload(self):

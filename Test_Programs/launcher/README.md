@@ -9,7 +9,13 @@
 
    Only one runs at a time, because they share the serial port. While a program runs, the launcher minimises itself. It comes back when the program is closed.
 2. **Gets the newest version** with `git pull --ff-only`. Afterwards it says whether new firmware arrived for the Teensy.
-3. **Uploads firmware to the Teensy**: choose `machine_test` or `pcb_test`, then **Upload**. It checks the result with a query-only command (`X ?` or `?`).
+3. **Sends this machine's sequences to GitHub** (`gui/sequences/`, plus a copy of
+   `positions.json` as `positions.<machine>.json`).
+   - It pulls first, then commits **only** those paths and pushes.
+   - It refuses if a code file was changed on this machine, and it never forces.
+   - On the Pi this needs write access for the deploy key:
+     [RASPBERRY_PI.md](../machine_test/RASPBERRY_PI.md), part 8.
+4. **Uploads firmware to the Teensy**: choose `machine_test` or `pcb_test`, then **Upload**. It checks the result with a query-only command (`X ?` or `?`).
 
 On the Raspberry Pi it starts by itself at boot and waits for a choice. Nothing starts automatically. Setup: [../machine_test/RASPBERRY_PI.md](../machine_test/RASPBERRY_PI.md), part 7.
 

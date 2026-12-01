@@ -4,7 +4,9 @@ The Pi is the one the previous group already set up. The code is changed **only
 on the laptop**. The Pi only **pulls** new versions, and it keeps its **own**
 settings and positions.
 
-**Rule: never edit the code on the Pi, and never push from it.**
+**Rule: never edit the code on the Pi.** The Pi sends only **sequences** to
+GitHub, with the launcher's **Send sequences to GitHub** button (part 8). It
+never pushes code.
 
 **Password:** the Pi's login password is known to the group. The **keyring**
 password ("default keyring" window) is the **same** one. It is deliberately not
@@ -29,6 +31,7 @@ written here, because this file is on GitHub.
 | 5 | Start the GUI (+ optional desktop icon) | every time |
 | 6 | Get the newest version | after every change on the laptop |
 | 7 | Launcher: starts at boot, choose a GUI, upload firmware from the Pi | once |
+| 8 | Let the Pi send its sequences to GitHub (write access for the key) | once |
 
 **Once part 7 is done,** the launcher does parts 5 and 6 with buttons. The
 Terminal commands in those parts still work as a fallback.
@@ -420,6 +423,68 @@ version from git**, and if it says *"New firmware …"*, press **Upload**.
 | "Teensy not found" | Is the Teensy plugged into the Pi, with a cable that carries data? Check `ls /dev/ttyACM*` |
 | The launcher doesn't appear at boot | Run 7.4 by hand and read the error. Check the line with `tail ~/.config/labwc/autostart` |
 
+---
+
+## Part 8: send the Pi's sequences to GitHub (once)
+
+The launcher's **Send sequences to GitHub** button sends the sequences you saved
+on the Pi (`gui/sequences/`, including `main/`) to GitHub. The laptop then gets
+them with a pull.
+- **Only the sequence files are sent.** If any **code** file was changed on the
+  Pi, the button refuses and lists the file.
+- It also sends a **copy** of the Pi's positions as
+  `gui/positions.<pi-name>.json`, for example `positions.raspberrypi.json`. The
+  live `positions.json` stays local on every machine. To use the Pi's values on
+  the laptop, copy that file over `positions.json` there.
+- It pulls first, and it never forces anything. If GitHub has a conflicting
+  change, it stops and says so.
+
+**8.1 Give the Pi's key write access.** GitHub can't edit an existing deploy
+key, so you **remove it and add the same key again** with write access ticked.
+
+1. On the Pi, in a Terminal:
+
+   ```bash
+   cat ~/.ssh/labbot_deploy.pub
+   ```
+
+   Select the whole line, from `ssh-ed25519` to `labbot-pi`, and press
+   `Ctrl+Shift+C`.
+2. Open the browser **on the Pi** (or on the laptop, if you paste the line into a
+   message to yourself). Go to
+   **github.com/NikolajWeis/Mechatronics---LabBot-Software** and log in with the
+   account that owns the repository.
+3. Go to **Settings → Deploy keys**. Find **Raspberry Pi** and press **Delete**,
+   then confirm.
+4. Press **Add deploy key**:
+   - **Title:** `Raspberry Pi`
+   - **Key:** paste the line (`Ctrl+V`)
+   - **Allow write access:** ✅ **tick it** (this time)
+5. Press **Add key**, and confirm with your password or 2FA if asked.
+6. **Log out of GitHub in the Pi's browser.**
+
+Nothing changes on the Pi itself: same key, same `github-labbot` nickname.
+
+**8.2 Test.** Get the newest version first (*Get newest version from git*), then
+restart the launcher. Save a sequence on the Pi under a new name, close the GUI,
+and press **Send sequences to GitHub**. The launcher shows the files and asks for
+confirmation. The log ends with ✔ `Sent: Sequences from …`.
+
+- ❌ *"this machine's key has no write access"*: step 8.1 isn't done, or write
+  access wasn't ticked. The commit is kept on the Pi and goes along with the
+  next send.
+- ❌ *"Code was changed on this machine"*: a code file was edited on the Pi.
+  Undo it with part 6 (`git checkout -- <file>`), then send again.
+
+**Undo:** remove the key and add it again with write access unticked. The button
+then only shows the "no write access" message.
+
+**Habits that avoid conflicts:**
+- **Give sequences saved on the Pi their own names**, e.g. ending in `_pi`.
+  Never save over a file that came from the laptop.
+- **On the laptop, pull before you start working** (VS Code: *Sync*), so the
+  Pi's sequences are there before you push anything.
+
 ## What stays on the Pi (and is not overwritten by a pull)
 
 - `gui/settings.json`: speeds, directions, home directions, the last port, the
@@ -427,4 +492,6 @@ version from git**, and if it says *"New firmware …"*, press **Upload**.
 - `gui/positions.json`: named positions and default speeds.
 - Sequence CSVs saved under new names.
 
-To copy them to the laptop, use a USB stick. They aren't in Git.
+To get them to the laptop, use **Send sequences to GitHub** (part 8). It sends
+the sequence CSVs and a copy of `positions.json`. `settings.json` stays local;
+copy it with a USB stick if you need it.
