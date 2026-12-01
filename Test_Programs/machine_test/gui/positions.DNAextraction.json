@@ -294,16 +294,30 @@
         "pos": 15,
         "speed": null
       }
+    ],
+    "GRIP": [
+      {
+        "name": "Gripper Open",
+        "pos": 60,
+        "speed": null
+      },
+      {
+        "name": "Gripper Closed",
+        "pos": 66,
+        "speed": null
+      }
     ]
   },
   "defaults": {
     "CARRIER": {
       "home_speed": 2400,
-      "move_speed": 1600
+      "move_speed": 1600,
+      "collect_speed": null
     },
     "COLLECTOR": {
       "home_speed": 3200,
-      "move_speed": 5600
+      "move_speed": 5600,
+      "collect_speed": null
     },
     "X": {
       "home_speed": null,
@@ -480,6 +494,10 @@
       "TubeOpener Open",
       "TubeOpener Closed",
       "TubeOpener Load / unload"
+    ],
+    "GRIP": [
+      "Gripper Open",
+      "Gripper Closed"
     ]
   }
 }
