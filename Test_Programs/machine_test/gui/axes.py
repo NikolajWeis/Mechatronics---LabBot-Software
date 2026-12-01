@@ -62,6 +62,14 @@ PAGES = [
 # they have numbered GROUPS (grids). Shown as one table on the Gantry & toolhead page.
 GANTRY_AXES = ["X", "Y", "Z1", "Z2"]
 
+# Sub-folder of gui/sequences/ that each page's Save CSV / Load CSV opens by default
+SEQ_FOLDERS = {
+    "main": "main_sequences",
+    "gantry": "gantry_toolhead",
+    "tray": "tray_carrier_collector",
+    "shakers": "shakers_pump_tubeopener",
+}
+
 # Old page keys whose remembered sequence moves to a new page the first time
 # (settings.json from before 2026-12-01 had separate tube / excenter pages).
 OLD_PAGE_KEYS = {"shakers": ["exc", "tube"]}

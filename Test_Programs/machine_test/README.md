@@ -376,25 +376,35 @@ default speed, **Wait → collect speed**, in the speeds table.
 - **■ Stop**, Esc, STOP ALL or any `ERR` (endstop, safety, drivers disabled)
   ends the run. On an `ERR`, the other axes in that step are stopped too.
 
-**Save CSV… / Load CSV…** use `gui/sequences/` by default. Files are checked
-on load (step number, action, axis on this page, number ranges, one axis per
-step).
+**Save CSV… / Load CSV…** open **the folder of the page you're on**.
+- After you load or save in one of its sub-folders, the next dialog opens there
+  (until the GUI is restarted).
+- Files are checked on load: step number, action, axis on this page, number
+  ranges, one axis per step.
 
-**Folders in `gui/sequences/`** (since 2026-12-01):
+**Folders in `gui/sequences/`** (one per page since 2026-12-01; `SEQ_FOLDERS` in
+`gui/axes.py`):
 
-| Folder | Contents |
-|---|---|
-| `first_tests/` | the first tray and shaker tests (`tray_collect_v1`–`v8`, `excenterShaker_v1`, `tray_example`) |
-| `full_sequence/` | the complete tray runs (`full_sequence_tray_collect_v1`, `v2`) |
-| `subsequences_for_tray_1-4/` | `full_sequence_tray_collect_v2` split into `tray_1_collect_v1` … `tray_4_collect_v1`. Each ends after its `HOMEPOS`; the rows after the last `HOMEPOS` are in tray 4; only tray 1 homes. Run 1 → 4 in a row (e.g. on Main Control), and they do exactly what the full sequence does. **To run tray 2, 3 or 4 alone, home first** |
-| `main/` | Main Control files |
+| Folder | Page | Contents |
+|---|---|---|
+| `main_sequences/` | Main Control | Main Control files |
+| `gantry_toolhead/` | Gantry & toolhead | – |
+| `tray_carrier_collector/` | Tray carrier & collector | `first_tests/` (`tray_collect_v1`–`v8`, `tray_example`) · `full_sequence/` (`full_sequence_tray_collect_v1`, `v2`) · `subsequences_for_tray_1-4/` (see below) |
+| `shakers_pump_tubeopener/` | Shakers, Pump & TubeOpener | `first_tests/excenterShaker_v1` |
+
+`subsequences_for_tray_1-4/` is `full_sequence_tray_collect_v2` split into
+`tray_1_collect_v1` … `tray_4_collect_v1`.
+- Each ends after its `HOMEPOS`. The rows after the last `HOMEPOS` are in tray 4,
+  and only tray 1 homes.
+- Run 1 → 4 in a row (e.g. on Main Control), and they do exactly what the full
+  sequence does. **To run tray 2, 3 or 4 alone, home first.**
 
 Save new sequences in the folder they belong to, under a new name.
 
 Older files without a `step` column still load: each row gets its own step, so
 they run one after another as before.
 
-The tray example (`sequences/first_tests/tray_example.csv`):
+The tray example (`sequences/tray_carrier_collector/first_tests/tray_example.csv`):
 
 ```csv
 step,action,axis,steps,speed
@@ -434,7 +444,7 @@ step rules:
   speeds are looked up when each row runs. So editing a position, a speed or a
   page's saved CSV changes the Main Control run too.
 - **The path inside `gui/sequences/` is stored** (e.g.
-  `subsequences_for_tray_1-4/tray_1_collect_v1.csv`), so the same Main Control
+  `tray_carrier_collector/subsequences_for_tray_1-4/tray_1_collect_v1.csv`), so the same Main Control
   file works on the laptop and the Pi, as long as both have the sub-sequence
   files. An old row with only a file name finds the file in its folder by
   itself. Save new versions under new names (`_v2`, `_v3`, …).
@@ -445,16 +455,16 @@ step rules:
 **While it runs,** the status shows the step, and for each sub-sequence which of
 its steps it's on.
 
-**Save CSV… / Load CSV…** use `gui/sequences/main/`. The header is
+**Save CSV… / Load CSV…** use `gui/sequences/main_sequences/`. The header is
 `step,action,file,value,message`, for example:
 
 ```csv
 step,action,file,value,message
 1,HOME_ALL,,,
 2,PAUSE,,,Load the tubes and close the lid
-3,RUN,subsequences_for_tray_1-4/tray_1_collect_v1.csv,1,
-3,RUN,first_tests/excenterShaker_v1.csv,2,
-4,RUN,subsequences_for_tray_1-4/tray_2_collect_v1.csv,1,
+3,RUN,tray_carrier_collector/subsequences_for_tray_1-4/tray_1_collect_v1.csv,1,
+3,RUN,shakers_pump_tubeopener/first_tests/excenterShaker_v1.csv,2,
+4,RUN,tray_carrier_collector/subsequences_for_tray_1-4/tray_2_collect_v1.csv,1,
 5,WAIT,,1000,
 ```
 

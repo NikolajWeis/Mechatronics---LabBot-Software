@@ -35,7 +35,7 @@ import serial
 import serial.tools.list_ports
 
 from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
-                  PAGE_HOME_ORDER, PAGES, RODS, SERVOS)
+                  PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
 from rod_panel import RodPanel
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
@@ -270,10 +270,29 @@ class MachineGUI:
                 else:
                     PositionsPanel(right, self, axes + servos).grid(row=r, column=0, sticky="nsew")
                 SpeedsPanel(right, self, axes).grid(row=r + 1, column=0, sticky="nsew", pady=(6, 0))
-            sp = SequencePanel(page, self, title, axes, servos=servos + rods)
+            sp = SequencePanel(page, self, title, axes, servos=servos + rods,
+                               folder=SEQ_FOLDERS.get(key, ""))
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
             self.seq_panels[key] = sp
-        self.nb.bind("<<NotebookTabChanged>>", lambda e: (self.stop_jogs(), self.schedule_save()))
+        self.nb.bind("<<NotebookTabChanged>>", lambda e: self._on_tab_changed())
+        # Clicking a tab gives the TAB BAR the keyboard focus, and its own Left/Right
+        # bindings (switch tab) used to swallow the jog keys. The jog keys go to us first,
+        # and after a tab change the focus goes back to the window.
+        for key in JOG_KEYS:
+            self.nb.bind(f"<KeyPress-{key}>", self.on_key_press)
+
+    def _on_tab_changed(self):
+        self.stop_jogs()
+        self.schedule_save()
+        self.root.after_idle(self._focus_window)
+
+    def _focus_window(self):
+        """Keyboard focus to the window itself (away from the tab bar or a field on the page
+        that was left), so the new page's jog keys work at once."""
+        try:
+            self.root.focus_set()
+        except tk.TclError:
+            pass
 
     def _build_log(self, pad):
         f = ttk.LabelFrame(self.root, text="Log")

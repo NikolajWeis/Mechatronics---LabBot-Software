@@ -415,12 +415,16 @@ class SequenceRunner:
 
 
 class SequencePanel(ttk.LabelFrame):
-    def __init__(self, parent, app, page_title, axes, servos=()):
+    def __init__(self, parent, app, page_title, axes, servos=(), folder=""):
         super().__init__(parent, text="Sequence  (same step number = at the same time)")
         self.app = app
         self.page_title = page_title
         self.axes = axes
         self.servos = list(servos)
+        # Save / Load open this page's folder in gui/sequences/ (or the last folder used in
+        # it this session, e.g. a sub-folder such as subsequences_for_tray_1-4/)
+        self.seq_folder = os.path.join(SEQ_DIR, folder) if folder else SEQ_DIR
+        self.last_dir = self.seq_folder
         self.actions = page_actions(axes, self.servos)
         self.runner = None
         pad = {"padx": 3, "pady": 2}
@@ -909,28 +913,38 @@ class SequencePanel(ttk.LabelFrame):
         self.status_var.set(msg)
 
     # ------------------------------------------------------------- CSV
+    def _start_dir(self):
+        os.makedirs(self.seq_folder, exist_ok=True)
+        return self.last_dir if os.path.isdir(self.last_dir) else self.seq_folder
+
+    def _remember_dir(self, path):
+        """Next time, open the folder used now, if it's inside this page's folder."""
+        d = os.path.dirname(os.path.abspath(path))
+        root = os.path.abspath(self.seq_folder)
+        self.last_dir = d if (d + os.sep).startswith(root + os.sep) else self.seq_folder
+
     def save_csv(self):
         if not self.rows:
             messagebox.showinfo("Save", "The sequence is empty.")
             return
-        os.makedirs(SEQ_DIR, exist_ok=True)
         path = filedialog.asksaveasfilename(
-            title=f"Save sequence ({self.page_title})", initialdir=SEQ_DIR,
+            title=f"Save sequence ({self.page_title})", initialdir=self._start_dir(),
             defaultextension=".csv", filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
         if not path:
             return
+        self._remember_dir(path)
         save_rows(path, self.rows)
         self.status_var.set(f"Saved {len(self.rows)} rows to {os.path.basename(path)}")
         self.app.log(f"Sequence saved: {path}")
 
     def load_csv(self, path=None):
         if path is None:
-            os.makedirs(SEQ_DIR, exist_ok=True)
             path = filedialog.askopenfilename(
-                title=f"Load sequence ({self.page_title})", initialdir=SEQ_DIR,
+                title=f"Load sequence ({self.page_title})", initialdir=self._start_dir(),
                 filetypes=[("CSV", "*.csv"), ("All files", "*.*")])
         if not path:
             return
+        self._remember_dir(path)
         try:
             rows, old = load_rows(path, self.axes, self.servos,
                                   getattr(self.app, "positions", None))

@@ -7,7 +7,8 @@ Every row belongs to a STEP, like on the other pages:
 
 Row actions:
     RUN       <file.csv>  <repeat>    run a sequence saved in gui/sequences/ or a sub-folder
-                                      (e.g. "subsequences_for_tray_1-4/tray_1_collect_v1.csv").
+                                      (e.g. "tray_carrier_collector/subsequences_for_tray_1-4/
+                                      tray_1_collect_v1.csv").
                                       The path RELATIVE to gui/sequences/ is stored, so the same
                                       Main Control file works on the laptop and the Pi
     WAIT      -           <ms>        pause
@@ -19,7 +20,7 @@ Parallel RUN rows (same step) must not use the same axis or servo: checked befor
 The subsequence files are read when the run STARTS, and their named positions / auto
 speeds are looked up when each of their rows runs (exactly as on their own page).
 
-Saved as CSV in gui/sequences/main/ with the header:  step,action,file,value,message
+Saved as CSV in gui/sequences/main_sequences/ with the header:  step,action,file,value,message
 """
 
 import csv
@@ -27,23 +28,25 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, HOME_EVERYTHING_ORDER, RODS, SERVOS
+from axes import AXES, HOME_EVERYTHING_ORDER, RODS, SEQ_FOLDERS, SERVOS
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
 MAIN_FIELDS = ["step", "action", "file", "value", "message"]
-MAIN_DIR = os.path.join(SEQ_DIR, "main")
+MAIN_DIR = os.path.join(SEQ_DIR, SEQ_FOLDERS["main"])    # Main Control files
+MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN files ("main" = old)
 MAX_REPEAT = 1000
 
 
 def list_sequence_files():
-    """CSV files in gui/sequences/ and its sub-folders (not main/, which holds Main Control
-    files), as paths relative to gui/sequences/ with '/', e.g. 'full_sequence/x.csv'."""
+    """CSV files in gui/sequences/ and its sub-folders (not main_sequences/, which holds
+    Main Control files), as paths relative to gui/sequences/ with '/', e.g.
+    'tray_carrier_collector/full_sequence/x.csv'."""
     out = []
     for root, dirs, files in os.walk(SEQ_DIR):
         rel = os.path.relpath(root, SEQ_DIR).replace(os.sep, "/")
         if rel == ".":
-            dirs[:] = [d for d in dirs if d != "main"]
+            dirs[:] = [d for d in dirs if d not in MAIN_DIRS]
             rel = ""
         dirs.sort()
         for f in sorted(files):
