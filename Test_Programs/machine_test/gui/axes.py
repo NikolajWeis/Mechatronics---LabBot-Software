@@ -42,42 +42,86 @@ AXES = {
 
 # Pages: (key, tab title, axes, key bindings {keysym: (axis or "ZSEL", direction)})
 # Direction "F" = forward, "B" = backward. "ZSEL" = the Z chosen with the Z1/Z2 selector.
+# A page with NO axes is the Main Control page (a sequence of saved sequences).
+# Keys are what settings.json uses: keep them when renaming a tab.
 PAGES = [
-    # the key stays "gantry" so saved settings and sequences keep working
-    ("gantry", "Main controls", ["X", "Y", "Z1", "Z2", "PUMP"],
+    ("main", "Main Control", [], {}),
+    ("gantry", "Gantry & toolhead", ["X", "Y", "Z1", "Z2"],
      {"Left": ("X", "B"), "Right": ("X", "F"),
       "Up": ("Y", "F"), "Down": ("Y", "B"),
       "u": ("ZSEL", "B"), "d": ("ZSEL", "F")}),
     ("tray", "Tray carrier & collector", ["CARRIER", "COLLECTOR"],
      {"Left": ("CARRIER", "B"), "Right": ("CARRIER", "F"),
       "Down": ("COLLECTOR", "B"), "Up": ("COLLECTOR", "F")}),
-    ("tube", "Tube shaker", ["TUBESHAKER"],
-     {"Left": ("TUBESHAKER", "B"), "Right": ("TUBESHAKER", "F")}),
-    ("exc", "Excenter shaker", ["EXSHAKER"],
-     {"Left": ("EXSHAKER", "B"), "Right": ("EXSHAKER", "F")}),
+    ("shakers", "Shakers, Pump & TubeOpener", ["TUBESHAKER", "EXSHAKER", "PUMP"],
+     {"Left": ("TUBESHAKER", "B"), "Right": ("TUBESHAKER", "F"),
+      "Down": ("EXSHAKER", "B"), "Up": ("EXSHAKER", "F")}),
 ]
+
+# The gantry axes: their named positions are POINTS (one value per axis, same name) and
+# they have numbered GROUPS (grids). Shown as one table on the Gantry & toolhead page.
+GANTRY_AXES = ["X", "Y", "Z1", "Z2"]
+
+# Old page keys whose remembered sequence moves to a new page the first time
+# (settings.json from before 2026-12-01 had separate tube / excenter pages).
+OLD_PAGE_KEYS = {"shakers": ["exc", "tube"]}
 
 # Key hints shown on each panel
 KEY_HINTS = {
     "X": "← / →", "Y": "↑ / ↓", "Z1": "U / D (when selected)", "Z2": "U / D (when selected)",
     "PUMP": "buttons only", "CARRIER": "← / →", "COLLECTOR": "↓ / ↑",
-    "TUBESHAKER": "← / →", "EXSHAKER": "← / →",
+    "TUBESHAKER": "← / →", "EXSHAKER": "↓ / ↑",
 }
 
-# "Home all" order on the Main controls page: Z up first, then X / Y, then the pump
-HOME_ALL_ORDER = ["Z1", "Z2", "X", "Y", "PUMP"]
+# "Home all" button on the Gantry & toolhead page: Z up first, then X / Y
+HOME_ALL_ORDER = ["Z1", "Z2", "X", "Y"]
+
+# HOME_ALL action on the Main Control page: every axis, one at a time, Z up first
+HOME_EVERYTHING_ORDER = ["Z1", "Z2", "X", "Y", "PUMP", "CARRIER", "COLLECTOR",
+                         "TUBESHAKER", "EXSHAKER"]
 
 # Named positions (absolute steps from home) that GOTO rows can pick instead of a number.
-# These are only the DEFAULTS for a new gui/positions.json; edit them in the GUI
-# (Positions list on the page), not here. None = not set yet (a GOTO to it is refused).
+# These are only the DEFAULTS for gui/positions.json; edit them in the GUI (Positions on
+# the page), not here. None = not set yet (a GOTO to it is refused).
+# A default name that an existing positions.json has never seen is added to it once
+# ("seeded" in the file), so new names appear on every machine but a removed one stays gone.
 # Tray 1 values taken from tray_collect_v6_goto.csv (2026-11-28).
 # (name, position, speed); speed None = the axis' default move speed below.
+# Gantry points and shaker/pump/opener names from the user (2026-12-01); values not set yet.
+GANTRY_POINTS = [
+    "TubeShaker tube position", "ExcenterShaker tube position",
+    "Pipette dismount position 1", "Pipette dismount position 2",
+    "Buffer (CD2) solution pipette position",
+    "Camera tube mounting position", "Camera pipetting position",
+    "Camera pipette analysis position", "Centrifuge mounting position",
+]
 DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
     "CARRIER": [("Tray 1 position 1", 7150, 775), ("Tray 1 position 2", 5150, 1600),
                 ("Tray 2 position 1", None, None), ("Tray 2 position 2", None, None),
                 ("Tray 3 position 1", None, None), ("Tray 3 position 2", None, None),
                 ("Tray 4 position 1", None, None), ("Tray 4 position 2", None, None)],
+    **{ax: [(n, None, None) for n in GANTRY_POINTS] for ax in GANTRY_AXES},
+    "TUBESHAKER": [("TubeShaker Inner", None, None), ("TubeShaker Outer", None, None)],
+    "EXSHAKER": [("ExcenterShaker Inner", None, None), ("ExcenterShaker Outer", None, None)],
+    "PUMP": [("Pump Neutral", None, None), ("Pump fill 5 ml", None, None)],
+    # servo positions are ANGLES; they are also the buttons on the tube-opener panel
+    "TUBE": [("TubeOpener Open", 120, None), ("TubeOpener Closed", 5, None),
+             ("TubeOpener Load / unload", 15, None)],
+}
+# The first time TUBE positions are created, the angles come from the old preset
+# boxes in settings.json (servos.TUBE.open / close / load) if they exist.
+OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Closed",
+                              "load": "TubeOpener Load / unload"}}
+
+# Numbered position GROUPS on the gantry (a grid: "Pipette tip 17"). Only 3 points are
+# taught per group: number 1, number 2 and the first number of row 2 (per_row + 1);
+# every other number is calculated (works for a tilted rack too), and single numbers can
+# be corrected by hand. per_row = how many numbers in a row: CHECK on the machine.
+DEFAULT_GROUPS = {
+    "Tray tube position": dict(count=36, per_row=6),
+    "Pipette tip": dict(count=96, per_row=8),
+    "Final tray position": dict(count=96, per_row=8),
 }
 
 # Default speeds for sequence rows whose speed is "auto" (empty). None = the axis panel's
@@ -85,17 +129,18 @@ DEFAULT_POSITIONS = {
 DEFAULT_SEQ_SPEEDS = {
     "CARRIER": {"home_speed": 2400, "move_speed": 1600},
     "COLLECTOR": {"home_speed": 3200, "move_speed": 5600},
+    **{ax: {"home_speed": None, "move_speed": None}
+       for ax in ("X", "Y", "Z1", "Z2", "PUMP", "TUBESHAKER", "EXSHAKER")},
 }
 
 # Servos (no steps, no endstop): name -> settings. Must match the firmware ("TUBE ...").
 #   page     the page whose panel and sequence can use it
-#   presets  (key, button text, default angle). Defaults = the previous group's
-#            tube_opener_station.py: open 120, close 5, load/unload 15.
+#   Its preset buttons are its named positions (DEFAULT_POSITIONS["TUBE"]), edited in the
+#   Positions list. Defaults = the previous group's tube_opener_station.py.
 SERVOS = {
     "TUBE": dict(title="Tube opener  (servo)",
                  info="signal: J3 pin 1 (Teensy 30) via 10k/4.7k divider · 5 V: buck on J27",
-                 page="gantry", min=0, max=120,
-                 presets=[("open", "Open", 120), ("close", "Close", 5), ("load", "Load / unload", 15)]),
+                 page="shakers", min=0, max=120),
 }
 
 DEFAULT_AXIS_SETTINGS = dict(speed="400", home_speed="100", steps="200",

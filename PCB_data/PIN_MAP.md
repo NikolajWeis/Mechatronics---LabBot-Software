@@ -17,28 +17,51 @@ Legend in the "Old" column: `=` same pin as the previous group's firmware;
 
 ## 1. Teensy 4.1 (U9) pin map
 
-### Main steppers: TMC2209 stepsticks (U2–U7), STEP/DIR mode
+### Main steppers: stepstick sockets U2–U7 (designed for TMC2209), STEP/DIR mode
 
-> ⚠ **Only TMC2209s in U2–U7. An A4988 fits the socket but does not work
-> there** (found 2026-11-30, when A4988s were put in U2/U3):
-> - socket pin 6 (TMC2209 CLK) is **tied to GND** on our board. On an A4988
->   that pin is **SLEEP**, so the driver stays asleep: no holding torque, no
->   movement, although the Teensy counts the steps;
-> - pin 5 (A4988 RESET) floats;
-> - pin 4 (A4988 MS3) floats, which gives 1/8 step instead of 1/16.
+> ⚠ **What's fitted now (2026-12-01): U4 and U6 are TMC2209s. U2, U3, U5 and
+> U7 are MODIFIED A4988s.** There weren't enough TMC2209s, so A4988s were used.
 >
-> Temporary workaround: bend the A4988's pin 6 out of the socket and bridge
-> pin 5 (RESET) to pin 6 (SLEEP) on the module. The axis then runs at **1/8
-> step**, so steps/mm is halved.
+> **A plain A4988 does not work in these sockets** (found 2026-11-30). The
+> socket was laid out for a TMC2209:
+>
+> | Socket pin | TMC2209 | A4988 | On our board | Effect on a plain A4988 |
+> |---|---|---|---|---|
+> | 4 | PDN | MS3 | not connected | MS3 LOW → 1/8 step instead of 1/16 |
+> | 5 | PDN | RESET | not connected | RESET floats |
+> | 6 | CLK | SLEEP | **GND** | **the driver sleeps**: no holding, no movement, although the Teensy counts steps |
+>
+> **The modification done on every A4988 in U2/U3/U5/U7**, on the module's pins
+> above its PCB:
+> 1. **Pin 6 (SLEEP) bent out** so it doesn't touch the socket's GND.
+> 2. **RESET (pin 5) and SLEEP (pin 6) wired together and to VDD** (+3.3 V,
+>    power row, 2nd from the bottom). **Never to VMOT (24 V).** The modules had
+>    no usable SLEEP pull-up (it measured about 100 kΩ, not 10 kΩ).
+> 3. **MS3 (pin 4) wired to MS2 (pin 3)**, so MS1 = MS2 = MS3 = HIGH through
+>    the socket's solder jumper. That gives **1/16 step**, like the TMC2209s.
+>    Without this wire they run at 1/8.
+>    - **Status 2026-12-01: decided, not yet soldered or tested.**
+>    - If it's undone, these axes run at 1/8 again, and their steps/mm halves.
+>
+> **Checks for a modified module:**
+> - **Before fitting (power off):**
+>   - MS3 ↔ MS2 about 0 Ω;
+>   - VMOT ↔ VDD **OL**;
+>   - no solder on STEP.
+> - **After power-on:** SLEEP, MS1, MS2 and MS3 all read about 3.3 V.
+>
+> **Replacing a driver in U2–U7:** use a TMC2209, or an A4988 with all three
+> changes. Never use a plain A4988. Note that the A4988s are louder than the
+> TMC2209s, because they have no quiet (StealthChop) mode.
 
-| Function | STEP pin | DIR pin | Driver | Motor connector | Old |
+| Function | STEP pin | DIR pin | Driver (fitted 2026-12-01) | Motor connector | Old |
 |---|---|---|---|---|---|
-| X1 | 23 | 21 | U2 | J14 | = |
-| X2 | 22 | 20 | U3 | J16 | = |
-| Y | 19 | 41 | U4 | J18 | = |
-| Z1 (pipette) | 18 | 40 | U5 | J19 | = |
-| Z2 (gripper) | 15 | 39 | U6 | J20 | = |
-| Pump / PIP (plunger) | 14 | 38 | U7 | J13 | = |
+| X1 | 23 | 21 | U2 (modified A4988) | J14 | = |
+| X2 | 22 | 20 | U3 (modified A4988) | J16 | = |
+| Y | 19 | 41 | U4 (TMC2209) | J18 | = |
+| Z1 (pipette) | 18 | 40 | U5 (modified A4988) | J19 | = |
+| Z2 (gripper) | 15 | 39 | U6 (TMC2209) | J20 | = |
+| Pump / PIP (plunger) | 14 | 38 | U7 (modified A4988) | J13 | = |
 | **EN (all drivers, incl. A4988)** | 13 | | all | | = (now with 10k pull-up R20 → drivers OFF at boot) |
 
 Net names on the board use `PWM_xx` for the STEP signals.
@@ -236,13 +259,17 @@ default as manufactured, connecting the MS pins to 3.3 V.
 
 | Jumper | Driver | Bridged (default) | Cut |
 |---|---|---|---|
-| JP1 | U2 X1 (TMC2209, MS1+MS2 tied) | MS1=MS2=HIGH → **1/16** | LOW/LOW → 1/8 |
-| JP2 | U3 X2 | same | same |
-| JP3 | U4 Y | same | same |
-| JP5 | U5 Z1 | same | same |
-| JP6 | U6 Z2 | same | same |
-| JP4 | U7 Pump | same | same |
+| JP1 | U2 X1 (modified A4988, MS3 wired to MS2 on the module) | MS1=MS2=MS3=HIGH → **1/16** | all LOW → **full step** |
+| JP2 | U3 X2 (modified A4988) | same as JP1 | same as JP1 |
+| JP3 | U4 Y (TMC2209, MS1+MS2 tied) | MS1=MS2=HIGH → **1/16** | LOW/LOW → 1/8 |
+| JP5 | U5 Z1 (modified A4988) | same as JP1 | same as JP1 |
+| JP6 | U6 Z2 (TMC2209) | same as JP3 | same as JP3 |
+| JP4 | U7 Pump (modified A4988) | same as JP1 | same as JP1 |
 | JP7–JP10 | A1–A4 (A4988, MS1+MS2+MS3 tied) | all HIGH → **1/16** | all LOW → full step |
+
+The jumper numbers don't follow the socket order: **U5 uses JP5, and U7 uses
+JP4.** Check a jumper with USB on and 24 V off: MS1/MS2 on the module about
+3.3 V means bridged, 0 V means cut.
 
 At 1/16 the previous group's steps/mm still hold: X/Y = 100 and Z1/Z2/PIP = 400,
 assuming the same pulleys and leadscrews.
@@ -253,14 +280,14 @@ assuming the same pulleys and leadscrews.
 
 | # | Item | Status |
 |---|---|---|
-| 1 | J36→J37 cable built **reversed** as described above | **Built reversed** (user, 2026-11-23). **Partly confirmed (2026-11-26):** the tray carrier (M3, pins 4/5) and tray collector (M4, pins 6/7) run correctly in `machine_test`, so those four lines arrive right. M1/M2 (tube shaker / excenter shaker, pins 0–3) haven't been confirmed yet |
+| 1 | J36→J37 cable built **reversed** as described above | **Built reversed** (user, 2026-11-23). **Confirmed (2026-11-26):** the tray carrier (M3, pins 4/5) and tray collector (M4, pins 6/7) run correctly. **2026-11-30:** the excenter shaker (M2) always turned the same way. The DIR line in J36→J37 was at fault and has been repaired by the user. **2026-12-01:** the tube shaker (M1) starts and then stops, probably a loose wire at J32 or in its cable. Not solved yet |
 | 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? | **Decided (user, 2026-11-28):** the signal comes from **J3 pin 1** (pin 30, through the L293D) via a 10k/4.7k divider. Power comes from the buck converter on J27 (12 V/GND; SCL/SDA unconnected). Firmware: `TUBE <deg>` in `machine_test`. **Not yet tested on the servo.** Next PCB revision: add a proper servo connector on a free PWM pin (33/36/37) |
-| 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board |
+| 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board (section 5). With the A4988s in U2/U3/U5/U7, 1/16 also needs the MS3→MS2 wire on each module (section 1). That was decided 2026-12-01, but isn't soldered yet |
 | 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
 | 5 | Lid motor: does CW (pin 26) open or close? | OPEN |
 | 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |
 | 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | OPEN |
-| 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. Gantry (X/Y/Z), pump and shakers haven't been run yet |
+| 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. **2026-12-01:** after the repairs (item 11) **every motor runs** in `machine_test`: X1+X2, Y, Z1, Z2, the pump, carrier, collector and excenter shaker. The tube shaker is intermittent (item 1). X is loud on the A4988s. The pump's endstop (J15) read "pressed" at rest, so check its wiring. Not done yet: homing the gantry, the tube-opener servo |
 | 10 | **Damage on 2026-11-29** | A probe slipped and shorted **+24 V to GND** near U2. It destroyed the **Teensy** (it no longer showed up on USB, even on its own) and the TMC2209s **U2 and U3**. **U3 shorted EN (pin 13, shared by all drivers) to GND**: the EN line read 1 Ω to GND, and the Teensy's orange LED stayed off. **Replaced** with a new Teensy (COM6 on the laptop) and new U2/U3 (VREF set, in range). **Checked after the repair (2026-11-30):**
 - the EN line is OK (orange LED on);
 - the MCP23017 answers at 0x20;
@@ -268,6 +295,7 @@ assuming the same pulleys and leadscrews.
 - the safety signal follows the E-stop.
 
 During the checks pin 32 once stuck at "1" even with the E-stop pressed, and read correctly after the pin was pushed into the socket. That's a weak contact at pin 32 (see also the flicker noted on 2026-11-25): **press the Teensy firmly into its socket**. When the E-stop opens, the relay contact bounces for a few ms (0/1 several times). Lessons: **VIN on the Teensy is not connected** (the Teensy is powered only from USB), and the **whole board's +3V3 rail comes from the Teensy's 3.3V pin**. So a driver that leaks 24 V into its logic side kills the Teensy. Before fitting a Teensy, check with the power off: pin 13 ↔ GND not a few Ω; 3.3V ↔ +24V SAFE and 13 ↔ +24V SAFE very high |
+| 11 | **Incidents on 2026-11-30, and what they teach** | **The X2 A4988 was fitted backwards and one row off.** That Teensy was assumed damaged and was replaced with another Teensy (**now COM8** on the laptop). The driver was discarded. **An Arduino Uno stopped answering** after a breadboard driver test: the upload failed even with every wire removed, so its ATmega328P is probably dead. The bench now uses an **Arduino Mega 2560** (stepper_test, `-e mega`). **U5 pulled the shared EN line to 1.7 V / 0.7 V** instead of 3.3 V / 0 V, so the motors held while "disabled". U5 was replaced. **A screw shorted the STEP lines of Z2 and the pump** (pins 15/14), so both moved together; it was removed. **Rules from this:** (1) before 24 V after any driver change: same orientation as the neighbours, 8+8 pins, VMOT ↔ +24V 0 Ω, VMOT ↔ VDD OL; (2) USB first, then 24 V; off in reverse; (3) a driver that runs on a breadboard can still short EN; check that EN reads 3.3 V when disabled; (4) no metal screws or standoffs touching traces on the bottom (the STEP/DIR traces run at 0.2–0.5 mm spacing). The supply is a fixed 24 V with no current limit, so use a 24 V bulb in series for the first power-up after a repair |
 | 9 | **I2C bus lock-up** | **Likely cause found (2026-11-28):** the tube-opener servo's signal wire was on J27 pin 3 (SCL). Moved to J3; confirm that the lock-up doesn't come back. **OPEN** (seen 2026-11-26). When the tray carrier reached its switch J24, the MCP23017 stopped answering: all switches read `?`, and the I2C scan hung even with the motors still. A Teensy reset brought it back. The cause isn't known: the switch/cable at J24 or motor noise. Isolate it: press J24 by hand with the drivers off, then run the carrier with J24 unplugged. The `machine_test` firmware now copes with it: it retries every 0.5 s, I2C runs at 100 kHz, and the GUI shows "ENDSTOPS OFFLINE" |
 
 When an item is resolved, update the table above **and** the copies in

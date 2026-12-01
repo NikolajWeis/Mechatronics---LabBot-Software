@@ -18,7 +18,12 @@ Row actions:
                                        home_pos in axes.py, e.g. the tray collector)
     WAIT  -       <ms>     -           pause (in a step with moves: the step lasts at least this long)
     SERVO <servo> <deg>    -           turn a servo (e.g. TUBE) to an angle; done after the
-                                       firmware's estimated travel time (pages with a servo)
+                                       firmware's estimated travel time (pages with a servo).
+                                       Or a NAMED servo position ("TubeOpener Open")
+
+Named positions can also be a NUMBER in a gantry group: "Pipette tip 17" (positions.py
+calculates it from 3 taught numbers). On the gantry page, ticking X/Y/Z1/Z2 adds one GOTO
+row per ticked axis to the same step.
 
 One axis can appear only once per step.
 
@@ -33,7 +38,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, MAX_SPEED, SERVOS
+from axes import AXES, GANTRY_AXES, MAX_SPEED, SERVOS
 
 ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO"]
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
@@ -64,15 +69,16 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
     if name.lower() == "manual":
         name = ""
     action = str(row.get("action", "")).strip().upper()
-    if name and action == "GOTO":
+    if name and action in ("GOTO", "SERVO"):
         axis = str(row.get("axis", "") or "").strip().upper()
-        base = _check_row(dict(row, steps="0"), allowed_axes, default_step, allowed_servos)
+        dummy = str(SERVOS[axis]["min"]) if action == "SERVO" and axis in SERVOS else "0"
+        base = _check_row(dict(row, steps=dummy), allowed_axes, default_step, allowed_servos)
         if positions is not None and not positions.has(axis, name):
             raise ValueError(f"position '{name}' is not in the {axis} position list "
                              "(add it in Positions first)")
         return dict(base, steps="", position=name)
     if name:
-        raise ValueError(f"only GOTO rows can use a named position ('{name}')")
+        raise ValueError(f"only GOTO and SERVO rows can use a named position ('{name}')")
     return dict(_check_row(row, allowed_axes, default_step, allowed_servos), position="")
 
 
@@ -276,7 +282,7 @@ class SequenceRunner:
                                  "are not valid", False)
                     return
                 row["_vals"] = vals
-            elif row["action"] == "GOTO" and row.get("position"):   # named: look it up now
+            elif row["action"] in ("GOTO", "SERVO") and row.get("position"):   # named: look up now
                 store = getattr(self.app, "positions", None)
                 target = store.get(row["axis"], row["position"]) if store else None
                 if target is None:
@@ -308,7 +314,8 @@ class SequenceRunner:
                 self.app.send(f"{row['axis']} H {hs}")
             elif row["action"] == "SERVO":                # e.g. "TUBE 120" -> "TUBE DONE"
                 self.pending[row["axis"]] = "DONE"
-                self.app.send(f"{row['axis']} {row['steps']}")
+                deg = row.pop("_target", None)
+                self.app.send(f"{row['axis']} {row['steps'] if deg is None else deg}")
             else:                                         # MOVE (relative) / GOTO (absolute)
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} V {row.pop('_speed')}")
@@ -403,7 +410,8 @@ class SequencePanel(ttk.LabelFrame):
         self.steps_var = tk.StringVar(value="1000")
         self.speed_var = tk.StringVar(value="400")
         self.pos_name_var = tk.StringVar(value=MANUAL)
-        for col, text in enumerate(("Step", "Action", "Axis", "Position (GOTO)",
+        self.num_var = tk.StringVar(value="1")         # number in a group ("Pipette tip #")
+        for col, text in enumerate(("Step", "Action", "Axis", "Position (GOTO / SERVO)", "No.",
                                     "Steps / pos / ms / °", "Speed")):
             ttk.Label(ed, text=text).grid(row=0, column=col)
         self.step_spin = ttk.Spinbox(ed, from_=1, to=MAX_STEP, textvariable=self.step_var, width=5)
@@ -414,21 +422,42 @@ class SequencePanel(ttk.LabelFrame):
         self.axis_box = ttk.Combobox(ed, textvariable=self.axis_var, values=axes,
                                      state="readonly", width=12)
         self.axis_box.grid(row=1, column=2, **pad)
-        self.pos_box = ttk.Combobox(ed, textvariable=self.pos_name_var, state="readonly", width=18)
+        self.pos_box = ttk.Combobox(ed, textvariable=self.pos_name_var, state="readonly", width=30)
         self.pos_box.grid(row=1, column=3, **pad)
+        self.num_spin = ttk.Spinbox(ed, from_=1, to=96, textvariable=self.num_var, width=4,
+                                    command=self._fill_default_speed)
+        self.num_spin.grid(row=1, column=4, **pad)
+        self.num_spin.bind("<Return>", lambda e: self._fill_default_speed())
+        self.num_spin.bind("<FocusOut>", lambda e: self._fill_default_speed())
         self.steps_entry = ttk.Entry(ed, textvariable=self.steps_var, width=9)
-        self.steps_entry.grid(row=1, column=4, **pad)
+        self.steps_entry.grid(row=1, column=5, **pad)
         self.speed_entry = ttk.Entry(ed, textvariable=self.speed_var, width=6)
-        self.speed_entry.grid(row=1, column=5, **pad)
+        self.speed_entry.grid(row=1, column=6, **pad)
         # auto = speed from the position / the sequence defaults, looked up when the row runs
         self.auto_speed_var = tk.BooleanVar(value=True)
         self.auto_chk = ttk.Checkbutton(ed, text="auto", variable=self.auto_speed_var,
                                         command=self._fill_default_speed)
-        self.auto_chk.grid(row=1, column=6, sticky="w")
+        self.auto_chk.grid(row=1, column=7, sticky="w")
         for box in (self.action_box, self.axis_box, self.pos_box):
             box.bind("<<ComboboxSelected>>", lambda e: self._fill_default_speed())
+        # gantry page: one GOTO to a named point adds a row for every ticked axis (same step)
+        self.multi_axes = [a for a in GANTRY_AXES if a in axes]
+        self.multi_vars = {}
+        self.multi_checks = []
+        if len(self.multi_axes) > 1:
+            mf = ttk.Frame(ed)
+            mf.grid(row=2, column=0, columnspan=8, sticky="w")
+            ttk.Label(mf, text="GOTO a named position on axes:").pack(side="left")
+            for a in self.multi_axes:
+                v = tk.BooleanVar(value=False)
+                c = ttk.Checkbutton(mf, text=a, variable=v, command=self._fill_default_speed)
+                c.pack(side="left", padx=2)
+                self.multi_vars[a] = v
+                self.multi_checks.append(c)
+            ttk.Label(mf, text="(ticked = one row per axis in this step; none = the Axis box)",
+                      foreground="#777").pack(side="left", padx=4)
         bf = ttk.Frame(ed)
-        bf.grid(row=2, column=0, columnspan=6, sticky="w")
+        bf.grid(row=3, column=0, columnspan=8, sticky="w")
         self.b_add = ttk.Button(bf, text="Add to step", command=self.add_row)
         self.b_ins = ttk.Button(bf, text="Insert as new step", command=self.insert_step)
         self.b_upd = ttk.Button(bf, text="Update row", command=self.update_row)
@@ -473,7 +502,7 @@ class SequencePanel(ttk.LabelFrame):
             row=5, column=0, columnspan=7, sticky="w", **pad)
 
         self.edit_controls = [self.step_spin, self.action_box, self.axis_box, self.pos_box,
-                              self.steps_entry, self.auto_chk,
+                              self.num_spin, self.steps_entry, self.auto_chk] + self.multi_checks + [
                               self.speed_entry, self.b_add, self.b_ins, self.b_upd, self.b_rm,
                               self.b_up, self.b_dn, self.b_ren, self.b_clr, self.b_conv, self.b_load,
                               self.repeat_spin]
@@ -484,6 +513,7 @@ class SequencePanel(ttk.LabelFrame):
 
     def _fill_default_speed(self):
         action = self.action_var.get()
+        store = getattr(self.app, "positions", None)
         # SERVO picks from the page's servos, everything else from the motor axes
         names = (self.servos if action == "SERVO"
                  else homepos_axes(self.axes) if action == "HOMEPOS" else self.axes)
@@ -491,9 +521,11 @@ class SequencePanel(ttk.LabelFrame):
         if self.axis_var.get() not in names:
             self.axis_var.set(names[0])
             if action == "SERVO":
-                self.steps_var.set(str(SERVOS[names[0]]["presets"][0][2]))
-        panel = self.app.panels.get(self.axis_var.get())
-        self.axis_box.configure(state="disabled" if action == "WAIT" else "readonly")
+                self.steps_var.set(str(SERVOS[names[0]]["min"]))
+        axis = self.axis_var.get()
+        panel = self.app.panels.get(axis)
+        multi = self._ticked_axes()
+        self.axis_box.configure(state="disabled" if action == "WAIT" or multi else "readonly")
         self.speed_entry.configure(state="disabled" if action in ("WAIT", "SERVO", "HOMEPOS")
                                    else "normal")
         self.steps_entry.configure(state="disabled" if action in ("HOME", "HOMEPOS") else "normal")
@@ -501,24 +533,33 @@ class SequencePanel(ttk.LabelFrame):
             self.speed_var.set("")
         if action == "HOMEPOS":                  # values come from the axis panel at run time
             self.steps_var.set("")
-        # Position list: only GOTO; a name greys out the number (it comes from the list)
-        names = self._position_names(self.axis_var.get()) if action == "GOTO" else []
+        # Position list (GOTO / SERVO): plain names + numbered groups ("Pipette tip #")
+        names = self._position_names(multi[0] if multi else axis) \
+            if action in ("GOTO", "SERVO") else []
         self.pos_box.configure(values=[MANUAL] + names)
         if self.pos_name_var.get() not in [MANUAL] + names:
             self.pos_name_var.set(MANUAL)
-        self.pos_box.configure(state="readonly" if action == "GOTO" and names else "disabled")
-        if action == "GOTO" and self.pos_name_var.get() != MANUAL:
-            value = self.app.positions.get(self.axis_var.get(), self.pos_name_var.get())
-            self.steps_var.set("not set" if value is None else str(value))
+        self.pos_box.configure(state="readonly" if names else "disabled")
+        group = self._group_of_box()
+        if group and store:
+            self.num_spin.configure(state="normal", to=store.groups[group]["count"])
+        else:
+            self.num_spin.configure(state="disabled")
+        name = self._position_from_editor()
+        if name:
+            show = multi or [axis]
+            vals = [store.get(a, name) if store else None for a in show]
+            txt = ", ".join(("not set" if v is None else str(v)) for v in vals)
+            self.steps_var.set(txt if len(show) == 1
+                               else " / ".join(f"{a} {('–' if v is None else v)}"
+                                               for a, v in zip(show, vals)))
             self.steps_entry.configure(state="disabled")
         # Speed: "auto" shows what the row would use now (greyed); unticked = type your own
         if action in SPEED_ACTIONS:
             self.auto_chk.configure(state="normal")
             if self.auto_speed_var.get():
-                named = action == "GOTO" and self.pos_name_var.get() != MANUAL
-                sp, _ = resolve_speed(self.app, dict(action=action, axis=self.axis_var.get(),
-                                                     speed="", position=self.pos_name_var.get()
-                                                     if named else ""))
+                sp, _ = resolve_speed(self.app, dict(action=action, axis=multi[0] if multi else axis,
+                                                     speed="", position=name or ""))
                 self.speed_var.set("" if sp is None else str(sp))
                 self.speed_entry.configure(state="disabled")
             elif not self.speed_var.get().strip() and panel:
@@ -529,7 +570,36 @@ class SequencePanel(ttk.LabelFrame):
 
     def _position_names(self, axis):
         store = getattr(self.app, "positions", None)
-        return store.names(axis) if store else []
+        if not store:
+            return []
+        return store.names(axis) + [f"{g} #" for g in store.group_names(axis)]
+
+    def _group_of_box(self):
+        """'Pipette tip #' in the Position box -> 'Pipette tip', else None."""
+        txt = self.pos_name_var.get()
+        store = getattr(self.app, "positions", None)
+        if txt.endswith(" #") and store and txt[:-2] in store.groups:
+            return txt[:-2]
+        return None
+
+    def _position_from_editor(self):
+        """The position name a row gets ('Pipette tip 17'), or '' for Manual / no position."""
+        if self.action_var.get() not in ("GOTO", "SERVO") or self.pos_name_var.get() == MANUAL:
+            return ""
+        group = self._group_of_box()
+        if group:
+            try:
+                n = int(float(self.num_var.get()))
+            except ValueError:
+                n = 1
+            return f"{group} {n}"
+        return self.pos_name_var.get()
+
+    def _ticked_axes(self):
+        """Ticked gantry axes: only for a GOTO (it adds one row per ticked axis)."""
+        if self.action_var.get() != "GOTO":
+            return []
+        return [a for a, v in self.multi_vars.items() if v.get()]
 
     def refresh_positions(self):
         """Called when the Positions list changes: update the table and the dropdown."""
@@ -537,20 +607,29 @@ class SequencePanel(ttk.LabelFrame):
         if not (self.runner and self.runner.running):
             self._fill_default_speed()
 
-    def _editor_row(self):
+    def _editor_rows(self):
+        """The row(s) the editor describes: one per ticked axis, else one for the Axis box."""
+        name = self._position_from_editor()
+        multi = self._ticked_axes()
+        if multi and not name:
+            messagebox.showwarning("Invalid row", "Ticked axes need a named position (choose one "
+                                                  "in the Position box), or untick them.")
+            return None
+        auto = self.action_var.get() in SPEED_ACTIONS and self.auto_speed_var.get()
+        rows = []
         try:
-            named = self.action_var.get() == "GOTO" and self.pos_name_var.get() != MANUAL
-            auto = self.action_var.get() in SPEED_ACTIONS and self.auto_speed_var.get()
-            return check_row(dict(step=self.step_var.get(), action=self.action_var.get(),
-                                  axis=self.axis_var.get(),
-                                  steps="" if named else self.steps_var.get(),
-                                  speed="" if auto else self.speed_var.get(),
-                                  position=self.pos_name_var.get() if named else ""),
-                             self.axes, allowed_servos=self.servos,
-                             positions=getattr(self.app, "positions", None))
+            for axis in multi or [self.axis_var.get()]:
+                rows.append(check_row(dict(step=self.step_var.get(), action=self.action_var.get(),
+                                           axis=axis,
+                                           steps="" if name else self.steps_var.get(),
+                                           speed="" if auto else self.speed_var.get(),
+                                           position=name),
+                                      self.axes, allowed_servos=self.servos,
+                                      positions=getattr(self.app, "positions", None)))
         except ValueError as exc:
             messagebox.showwarning("Invalid row", str(exc))
             return None
+        return rows
 
     def _try_set_rows(self, rows, select_row=None) -> bool:
         """Apply new rows if they are valid (no axis twice in a step)."""
@@ -570,9 +649,19 @@ class SequencePanel(ttk.LabelFrame):
         r = self.rows[i]
         self.step_var.set(str(r["step"]))
         self.action_var.set(r["action"])
+        for v in self.multi_vars.values():
+            v.set(False)
         if r["axis"]:
             self.axis_var.set(r["axis"])
-        self.pos_name_var.set(r.get("position") or MANUAL)
+        pos = r.get("position") or ""
+        store = getattr(self.app, "positions", None)
+        sg = store.split_group(pos) if (pos and store and not store.has_simple(r["axis"], pos)) \
+            else None
+        if sg:
+            self.pos_name_var.set(f"{sg[0]} #")
+            self.num_var.set(str(sg[1]))
+        else:
+            self.pos_name_var.set(pos or MANUAL)
         self.steps_var.set(str(r["steps"]))
         if r["action"] in SPEED_ACTIONS:
             self.auto_speed_var.set(r["speed"] == "")
@@ -582,6 +671,7 @@ class SequencePanel(ttk.LabelFrame):
 
     def _refresh(self, select=None, active_step=None):
         self.tree.delete(*self.tree.get_children())
+        store = getattr(self.app, "positions", None)
         shade, last = 1, None
         for i, r in enumerate(self.rows):
             if r["step"] != last:
@@ -590,10 +680,11 @@ class SequencePanel(ttk.LabelFrame):
                 steps = f"{r['steps']} ms"
             elif r["action"] == "HOME":
                 steps = ""
-            elif r["action"] == "GOTO" and r.get("position"):
-                store = getattr(self.app, "positions", None)
+            elif r["action"] in ("GOTO", "SERVO") and r.get("position"):
                 v = store.get(r["axis"], r["position"]) if store else None
-                steps = f"→ {r['position']} ({'not set' if v is None else v})"
+                unit = "°" if r["action"] == "SERVO" else ""
+                arrow = "∠" if r["action"] == "SERVO" else "→"
+                steps = f"{arrow} {r['position']} ({'not set' if v is None else f'{v}{unit}'})"
             elif r["action"] == "GOTO":
                 steps = f"→ {r['steps']}"
             elif r["action"] == "SERVO":
@@ -619,34 +710,35 @@ class SequencePanel(ttk.LabelFrame):
         return self.tree.index(sel[0]) if sel else None
 
     def add_row(self):
-        """Add the editor row to the step in the Step field (joins it if that step exists)."""
-        row = self._editor_row()
-        if row and self._try_set_rows(self.rows + [row], select_row=row):
-            self.step_var.set(str(row["step"]))      # next Add goes to the same step
+        """Add the editor row(s) to the step in the Step field (joins it if that step exists)."""
+        new = self._editor_rows()
+        if new and self._try_set_rows(self.rows + new, select_row=new[-1]):
+            self.step_var.set(str(new[0]["step"]))   # next Add goes to the same step
 
     def insert_step(self):
-        """Make the editor row a NEW step at that number; later steps move down by one."""
-        row = self._editor_row()
-        if not row:
+        """Make the editor row(s) a NEW step at that number; later steps move down by one."""
+        new = self._editor_rows()
+        if not new:
             return
-        n = row["step"]
+        n = new[0]["step"]
         if any(r["step"] == n for r in self.rows):
             shifted = [dict(r, step=r["step"] + 1) if r["step"] >= n else r for r in self.rows]
         else:
             shifted = list(self.rows)
-        if self._try_set_rows(shifted + [row], select_row=row):
+        if self._try_set_rows(shifted + new, select_row=new[-1]):
             self.step_var.set(str(n + 1))
 
     def update_row(self):
+        """Replace the selected row by the editor row(s)."""
         i = self._selected_index()
         if i is None:
             messagebox.showinfo("Update", "Select a row in the table first.")
             return
-        row = self._editor_row()
-        if row:
+        new = self._editor_rows()
+        if new:
             rows = list(self.rows)
-            rows[i] = row
-            self._try_set_rows(rows, select_row=row)
+            rows[i:i + 1] = new
+            self._try_set_rows(rows, select_row=new[-1])
 
     def remove_row(self):
         i = self._selected_index()
@@ -710,13 +802,13 @@ class SequencePanel(ttk.LabelFrame):
         """Put back a remembered sequence (rows that no longer validate are skipped)."""
         if not isinstance(state, dict):
             return
-        rows = []
+        rows, skipped = [], 0
         for i, raw in enumerate(state.get("rows", [])):
             try:
                 rows.append(check_row(raw, self.axes, default_step=i + 1,    # old: no step
                                       allowed_servos=self.servos))
             except (ValueError, AttributeError):
-                pass
+                skipped += 1
         try:
             check_sequence(rows)
         except ValueError:
@@ -725,8 +817,11 @@ class SequencePanel(ttk.LabelFrame):
         self.repeat_var.set(str(state.get("repeat", "1")))
         self._refresh()
         self.step_var.set(str(self._next_step()))
-        if rows:
-            self.status_var.set(f"{len(rows)} rows remembered from last time")
+        msg = f"{len(rows)} rows remembered from last time" if rows else ""
+        if skipped:
+            msg += (f"{'.  ' if msg else ''}{skipped} remembered row(s) skipped: their axis or "
+                    "servo is now on another page")
+        self.status_var.set(msg)
 
     # ------------------------------------------------------------- CSV
     def save_csv(self):
@@ -770,6 +865,10 @@ class SequencePanel(ttk.LabelFrame):
             messagebox.showwarning("Not connected", "Connect to the Teensy (or start test mode) first.")
             return
         if self.runner and self.runner.running:
+            return
+        if getattr(self.app, "master", None):
+            messagebox.showwarning("Main Control is running",
+                                   "Main Control is running. Stop it first (■ Stop or Esc).")
             return
         try:
             repeat = int(self.repeat_var.get())

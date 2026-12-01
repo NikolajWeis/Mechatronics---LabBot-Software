@@ -2,18 +2,18 @@
 machine_gui.py  --  Machine test GUI for OUR PCB (Teensy 4.1, ../firmware).
 
 Pages (tabs):
-  Main controls            X (X1 + X2, opposite directions), Y, Z1, Z2, pump,
-                           tube opener (servo)
+  Gantry & toolhead            X (X1 + X2, opposite directions), Y, Z1, Z2
   Tray carrier & collector
-  Tube shaker
-  Excenter shaker
-Every page: run / step / home each axis, change direction, and a sequence
-(queue) that can be saved to / loaded from CSV.
+  Shakers, Pump & TubeOpener   tube shaker, excenter shaker, pump (plunger),
+                               tube opener (servo)
+  Main Control                 a sequence of SAVED sequences (main_sequence.py)
+Every axis page: run / step / home each axis, change direction, named positions,
+and a sequence (queue) that can be saved to / loaded from CSV.
 
 Keys (only on the page that is shown; HOLD a key to jog, release = stop):
-  Main:    ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
+  Gantry:  ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
   Tray:    ← / → = tray carrier,  ↑ / ↓ = tray collector
-  Shakers: ← / →
+  Shakers: ← / → = tube shaker,  ↑ / ↓ = excenter shaker  (pump: buttons only)
   Esc = STOP ALL
 
 Test mode: "Test mode" (or the offer after a failed connect) runs the GUI against
@@ -34,12 +34,14 @@ from tkinter import messagebox, ttk
 import serial
 import serial.tools.list_ports
 
-from axes import AXES, DEFAULT_AXIS_SETTINGS, HOME_ALL_ORDER, PAGES, SERVOS
+from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, HOME_ALL_ORDER, OLD_PAGE_KEYS,
+                  OLD_SERVO_PRESETS, PAGES, SERVOS)
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
+from main_sequence import MainSequencePanel
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
-from positions import PositionsPanel, PositionStore, SpeedsPanel
+from positions import GantryPositionsPanel, PositionsPanel, PositionStore, SpeedsPanel
 
 POLL_MS = 30
 REPLY_TIMEOUT_MS = 1500
@@ -66,6 +68,8 @@ class MachineGUI:
         self.got_reply = False
         self.wrong_fw_warned = False
         self.runners: list[SequenceRunner] = []
+        self.master = None                       # MasterRunner while Main Control runs
+        self.main_panel = None
         self.jogging: dict[str, str] = {}        # keysym -> axis being jogged
         self.jog_boxes = []                      # comboboxes where the jog keys still work
         self.panels: dict[str, AxisPanel] = {}
@@ -75,6 +79,7 @@ class MachineGUI:
         self.loading = True                      # don't save while the window is being built
         self.settings = self._load_settings()
         self.positions = PositionStore()         # named positions (gui/positions.json)
+        self._seed_servo_positions()
         self.positions.listeners.append(
             lambda: [sp.refresh_positions() for sp in self.seq_panels.values()])
         size = self.settings.get("window_size")
@@ -163,6 +168,12 @@ class MachineGUI:
             page = ttk.Frame(self.nb)
             self.nb.add(page, text=f"  {title}  ")
             self.page_keys.append(key)
+            if not axes:                                  # Main Control: sequence of sequences
+                self.main_panel = MainSequencePanel(page, self)
+                self.main_panel.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
+                page.columnconfigure(0, weight=1)
+                page.rowconfigure(0, weight=1)
+                continue
             left = ttk.Frame(page)
             left.grid(row=0, column=0, sticky="nw", padx=4, pady=4)
             row0 = 0
@@ -174,7 +185,7 @@ class MachineGUI:
                 for z in ("Z1", "Z2"):
                     ttk.Radiobutton(top, text=z, value=z, variable=self.zsel_var,
                                     command=self.save_settings).pack(side="left", padx=4)
-                self.b_home_all = ttk.Button(top, text="⌂ Home all  (Z1, Z2, X, Y, pump)",
+                self.b_home_all = ttk.Button(top, text=f"⌂ Home all  ({', '.join(HOME_ALL_ORDER)})",
                                              command=self.home_all)
                 self.b_home_all.pack(side="left", padx=20)
                 self.home_all_var = tk.StringVar(value="")
@@ -191,10 +202,13 @@ class MachineGUI:
                 sv = ServoPanel(left, self, name)
                 sv.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
                 self.servo_panels[name] = sv
-            if any(ax in self.positions.data for ax in axes):   # right of the sequence:
+            if any(ax in self.positions.data for ax in axes + servos):   # right of the sequence:
                 right = ttk.Frame(page)
                 right.grid(row=0, column=2, sticky="nsew", padx=4, pady=4)
-                PositionsPanel(right, self, axes).grid(row=0, column=0, sticky="nsew")
+                if any(ax in GANTRY_AXES for ax in axes):    # points + numbered groups
+                    GantryPositionsPanel(right, self).grid(row=0, column=0, sticky="nsew")
+                else:
+                    PositionsPanel(right, self, axes + servos).grid(row=0, column=0, sticky="nsew")
                 SpeedsPanel(right, self, axes).grid(row=1, column=0, sticky="nsew", pady=(6, 0))
             sp = SequencePanel(page, self, title, axes, servos=servos)
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
@@ -271,6 +285,27 @@ class MachineGUI:
                     pass
         return {}
 
+    def _seed_servo_positions(self):
+        """Servo positions that were just created take the angles from the old preset boxes
+        (settings.json servos.TUBE.open/close/load), so an edited angle isn't lost."""
+        changed = False
+        for servo, mapping in OLD_SERVO_PRESETS.items():
+            old = self.settings.get("servos", {}).get(servo, {})
+            lo, hi = SERVOS[servo]["min"], SERVOS[servo]["max"]
+            for key, name in mapping.items():
+                if (servo, name) not in self.positions.newly_seeded or key not in old:
+                    continue
+                try:
+                    deg = int(float(old[key]))
+                except (TypeError, ValueError):
+                    continue
+                e = self.positions._entry(servo, name)
+                if e is not None and lo <= deg <= hi and e[1] != deg:
+                    e[1] = deg
+                    changed = True
+        if changed or self.positions.newly_seeded:
+            self.positions.save()              # also remembers which default names were offered
+
     def axis_settings(self, name):
         s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"])
         s.update(self.settings.get("axes", {}).get(name, {}))
@@ -279,7 +314,16 @@ class MachineGUI:
     def _restore_page_and_sequences(self):
         seqs = self.settings.get("sequences", {})
         for key, sp in self.seq_panels.items():
-            sp.restore(seqs.get(key))
+            state = seqs.get(key)
+            if state is None:                 # first start after a page was merged/renamed
+                for old in OLD_PAGE_KEYS.get(key, []):
+                    if isinstance(seqs.get(old), dict) and seqs[old].get("rows"):
+                        state = seqs[old]
+                        self.log(f"Sequence of the old '{old}' page moved to '{key}'")
+                        break
+            sp.restore(state)
+        if self.main_panel:
+            self.main_panel.restore(self.settings.get("main_sequence"))
         page = self.settings.get("page")
         if page in self.page_keys:
             self.nb.select(self.page_keys.index(page))
@@ -301,6 +345,8 @@ class MachineGUI:
         self.settings["z_key"] = self.zsel_var.get()
         self.settings["page"] = self.current_page()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
+        if self.main_panel:
+            self.settings["main_sequence"] = self.main_panel.state()
         try:
             if self.root.state() == "normal":
                 self.settings["window_size"] = (f"{self.root.winfo_width()}x"
@@ -523,10 +569,13 @@ class MachineGUI:
             self.runners.remove(r)
 
     def home_all(self):
-        rows = [dict(action="HOME", axis=ax, steps="", speed=self._home_speed(ax))
+        if self.master:
+            messagebox.showwarning("Home all", "Main Control is running. Stop it first.")
+            return
+        rows = [dict(action="HOME", axis=ax, steps="", speed=self.home_speed(ax))
                 for ax in HOME_ALL_ORDER]
         if any(r["speed"] is None for r in rows):
-            messagebox.showwarning("Home all", "Check the homing speeds on the Main controls page.")
+            messagebox.showwarning("Home all", "Check the homing speeds on the Gantry & toolhead page.")
             return
         runner = SequenceRunner(self, rows,              # no step numbers: one axis at a time
                                 on_step=lambda gi, step, grp, rep: self.home_all_var.set(
@@ -535,7 +584,8 @@ class MachineGUI:
                                     "All homed ✔" if ok else msg))
         runner.start()
 
-    def _home_speed(self, ax):
+    def home_speed(self, ax):
+        """The Home speed in that axis' panel, or None if it isn't a valid number."""
         try:
             v = int(float(self.panels[ax].home_speed_var.get()))
             return v if v >= 1 else None

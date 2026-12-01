@@ -5,18 +5,28 @@ page per subsystem:
 
 | Page | Axes | Keys (hold to jog, release = stop) |
 |---|---|---|
-| **Main controls** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), pump, **tube opener (servo)** | ← / → = X, ↑ / ↓ = Y, **U / D** = the Z picked with the Z1/Z2 selector |
+| **Main Control** (first tab) | none: it runs a **sequence of the other pages' saved sequences** | – |
+| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper) | ← / → = X, ↑ / ↓ = Y, **U / D** = the Z picked with the Z1/Z2 selector |
 | **Tray carrier & collector** | tray carrier, tray collector | ← / → = carrier, ↑ / ↓ = collector |
-| **Tube shaker** | tube shaker | ← / → |
-| **Excenter shaker** | excenter shaker | ← / → |
+| **Shakers, Pump & TubeOpener** | tube shaker, excenter shaker, pump (plunger), **tube opener (servo)** | ← / → = tube shaker, ↑ / ↓ = excenter shaker; the pump uses buttons only |
 
 **Esc = STOP ALL** on every page.
 
-Each page has:
+Each axis page has:
 - run / step / stop for each axis;
 - **homing** on that axis's own endstop, like `stepper_test`;
 - **Invert direction** and **Home toward**, saved between sessions;
+- a **Positions** list (named GOTO targets) and default speeds;
 - a **sequence** (queue) that can be saved as CSV.
+
+The **Main Control** page chains those saved sequences into a full run. See
+[Main Control](#main-control-a-sequence-of-sequences).
+
+> Until 2026-12-01 the pages were *Main controls* (gantry + pump + tube opener),
+> *Tray*, *Tube shaker* and *Excenter shaker*. An old `settings.json` still
+> loads:
+> - the remembered excenter sequence moves to the Shakers page;
+> - gantry rows for the pump or servo are skipped, with a message.
 
 **X1 and X2 always move together, in opposite directions.**
 
@@ -143,13 +153,14 @@ away in the homing direction.
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
-**Home all** (Main controls page) homes in a safe order: **Z1 → Z2 → X → Y → pump**.
+**Home all** (Gantry & toolhead page) homes in a safe order: **Z1 → Z2 → X → Y**.
+To home every axis on every page, use `HOME_ALL` on the Main Control page.
 
-### Tube-opener panel (Main controls page)
+### Tube-opener panel (Shakers, Pump & TubeOpener page)
 
 | Control | What it does |
 |---|---|
-| **Open / Close / Load / unload** | Turn the servo to that preset angle. The angles next to the buttons can be edited (defaults 120° / 5° / 15°) and are remembered |
+| **Open / Closed / Load / unload** | One button per **named position** of the servo (`TubeOpener Open`, `TubeOpener Closed`, `TubeOpener Load / unload`). Each button shows its angle. Edit the angles in the page's **Positions** list; a `SERVO` row that names the position uses the same angle. The first time, the angles are taken from the old preset boxes |
 | **Angle + Set** (or Enter) | Turn the servo to any angle from 0 to 120° |
 | **Release (off)** | Stop the pulses, so the servo goes limp |
 | Angle display | The last commanded angle, or "off" |
@@ -165,8 +176,8 @@ holding a position keeps holding it.
 - per axis: speed, home speed, steps, **Invert direction**, **Home toward**,
   "Stop at switch";
 - the U/D selector, the last COM port, the open page and the window size;
-- each page's **sequence table** and Repeat value. CSV files are still the way
-  to keep several sequences.
+- each page's **sequence table** and Repeat value, and the **Main Control**
+  table. CSV files are still the way to keep several sequences.
 
 The file is saved automatically **½ s after every change**. You don't need to
 press Enter or close the window, so nothing is lost if the GUI crashes. On
@@ -196,24 +207,73 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `GOTO` | an axis on the page | **absolute position** (0 = home); if it's already there, it holds | steps/s |
 | `HOME` | an axis on the page | – | homing speed |
 | `HOMEPOS` | tray collector | – (shows "panel") | – |
+| `WAIT` | – | pause in **ms** | – |
+| `SERVO` | `TUBE` (Shakers, Pump & TubeOpener page only) | **angle** 0–120°, or a named position such as `TubeOpener Open` | – |
 
 A `HOMEPOS` row is **Home + position**. Its homing speed, steps and speed are
 **read from the collector's panel when the row runs**, so changing the panel
 changes every sequence that uses it. In the CSV the row is just
 `1,HOMEPOS,COLLECTOR,,`. **MOVE → GOTO** keeps a `MOVE` after a `HOMEPOS` as a
 `MOVE`, because the end position depends on the panel.
-| `WAIT` | – | pause in **ms** | – |
-| `SERVO` | `TUBE` (Main controls page only) | **angle** 0–120° | – |
 
 A `SERVO` row finishes after the estimated travel time. If the next step needs
 the cap fully open, put a `WAIT` in the same step, e.g. `SERVO TUBE 120` +
 `WAIT 1500`. The previous group waited 1.5 s after opening and 2 s after
 closing.
 
-**Named positions (tray page).** The **Positions** list to the right of the
-sequence holds named positions, saved in `gui/positions.json`:
-- the collector has **Collect** and **Wait for carrier**;
-- the carrier has **Tray 1–4 position 1/2**.
+**Named positions (every axis page).** The **Positions** list to the right of
+the sequence holds named positions, saved in `gui/positions.json`:
+- **Tray page:**
+  - the collector has **Collect** and **Wait for carrier**;
+  - the carrier has **Tray 1–4 position 1/2**.
+- **Shakers, Pump & TubeOpener page:**
+  - **TubeShaker Inner/Outer** and **ExcenterShaker Inner/Outer**;
+  - **Pump Neutral** and **Pump fill 5 ml**;
+  - **TubeOpener Open/Closed/Load / unload**. These are angles, and they are also
+    the servo panel's buttons.
+- **Gantry & toolhead page:** see *Gantry positions* below.
+
+New default names are added to an existing `positions.json` once. The file
+remembers them under `seeded`, so a name you remove stays removed. Your own
+entries and values are never changed.
+
+**Gantry positions.** The gantry panel has two tabs:
+- **Points:** one name with a value for **X, Y, Z1 and Z2**. The defaults are:
+  - TubeShaker tube position, ExcenterShaker tube position;
+  - Pipette dismount position 1/2;
+  - Buffer (CD2) solution pipette position;
+  - Camera tube mounting position, Camera pipetting position, Camera pipette
+    analysis position;
+  - Centrifuge mounting position.
+
+  Select a point, jog there **after homing**, and press **Use current** (all four
+  axes), or type the values and press **Set**. Leave a value empty if the point
+  doesn't use that axis.
+- **Numbered groups:** **Tray tube position 1–36**, **Pipette tip 1–96** and
+  **Final tray position 1–96**. Each group has **per row** (how many numbers in a
+  row; the defaults 6 / 8 / 8 are guesses, so check them). You teach only **3
+  numbers**:
+  1. number 1;
+  2. number 2;
+  3. the first number of row 2.
+
+  Every other number is **calculated**, including Z, so a tilted rack (like the
+  previous group's 45° tip rack) works too. Check a few numbers with **Go to**.
+  If one is off, jog to it and press **Correct = current**. That number then uses
+  its own values; **Remove correction** goes back to the calculation.
+- **Go to moves:** tick the axes that **Go to** may move. By default that's X and Y
+  only, so lower Z yourself.
+- Gantry points and groups use each axis's **default move speed** (Sequence
+  default speeds).
+
+**In the sequence editor (Gantry page):**
+1. Choose `GOTO`, then a point or a group in **Position**. Groups show as
+   `Pipette tip #`, with the number in **No.**
+2. **Tick the axes** (for example X and Y).
+3. **Add to step** adds one `GOTO` row **per ticked axis** in the same step, so
+   they move together. Lower Z in the next step with another row.
+
+In the CSV the position is the full name, for example `Pipette tip 17`.
 
 A `GOTO` row can pick one of these in the **Position (GOTO)** dropdown instead
 of a number. Choose **Manual** to type a number as before.
@@ -288,6 +348,55 @@ step,action,axis,steps,speed
 
 Step 1 homes both axes together. Steps 2 and 3 each move one axis. Step 4
 moves the carrier back and lasts at least 0.5 s.
+
+## Main Control: a sequence of sequences
+
+The **Main Control** page builds the full run from the sequences you saved on
+the other pages (**Save CSV…** there, into `gui/sequences/`). It uses the same
+step rules:
+- rows with the **same step number start at the same time**;
+- the next step starts when every row of the current step has finished.
+
+| Action | Sequence / message | Repeat / ms | What it does |
+|---|---|---|---|
+| `RUN` | a file from `gui/sequences/` (dropdown, **⟳** refreshes it) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
+| `WAIT` | – | ms | pause |
+| `PAUSE` | the message, e.g. *Load the tubes* | – | shows the message with **▶ Continue** and **■ Stop**, and waits for a person |
+| `HOME_ALL` | – | – | homes **every** axis one at a time (Z1, Z2, X, Y, pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
+
+**Rules and checks**
+- **Parallel `RUN` rows must use different axes.** For example, a tray sequence
+  and a shaker sequence can run together in step 1, but two sequences that both
+  move the carrier can't. **✔ Check** (and ▶ Run) refuses that, naming the axis
+  and both files. It also checks that every file exists and loads, giving the
+  line number of a bad row.
+- The files are read when the run **starts**. Their named positions and auto
+  speeds are looked up when each row runs. So editing a position, a speed or a
+  page's saved CSV changes the Main Control run too.
+- **Only the file name is stored**, so the same Main Control file works on the
+  laptop and the Pi, as long as both have the sub-sequence files. Save new
+  versions under new names (`_v2`, `_v3`, …).
+- While Main Control runs, the pages' **▶ Run** and **Home all** are refused.
+  **■ Stop**, Esc, STOP ALL or any `ERR` stops everything: all running
+  sub-sequences, then `STOP`.
+
+**While it runs,** the status shows the step, and for each sub-sequence which of
+its steps it's on.
+
+**Save CSV… / Load CSV…** use `gui/sequences/main/`. The header is
+`step,action,file,value,message`, for example:
+
+```csv
+step,action,file,value,message
+1,HOME_ALL,,,
+2,PAUSE,,,Load the tubes and close the lid
+3,RUN,tray_collect_v8_positions.csv,1,
+3,RUN,excenterShaker_v1.csv,2,
+4,WAIT,,1000,
+```
+
+Step 3 runs the tray sequence and the excenter shaker (twice) at the same time.
+The table is also remembered in `settings.json` (`main_sequence`).
 
 ## Serial protocol (also usable in the Serial Monitor)
 

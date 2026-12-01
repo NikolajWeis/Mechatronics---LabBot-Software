@@ -1,9 +1,10 @@
 """
 servo_panel.py -- control panel for a servo (the tube opener).
 
-Preset buttons (Open / Close / Load-unload, angles editable and remembered),
-a free angle + Set, Release (stop the pulses, servo goes limp), the current
-angle and a status line. Talks to the firmware with  TUBE <deg> | TUBE OFF | TUBE ?
+One button per NAMED POSITION of the servo (positions.json, e.g. "TubeOpener Open";
+the angles are edited in the page's Positions list, so a sequence and the button use
+the same angle), a free angle + Set, Release (stop the pulses, servo goes limp), the
+current angle and a status line. Talks to the firmware with  TUBE <deg> | TUBE OFF | TUBE ?
 
 A servo gives no feedback: the firmware reports DONE after an estimated travel
 time. Under load (a tight cap) it can take longer, so add a WAIT in sequences if
@@ -30,23 +31,13 @@ class ServoPanel(ttk.LabelFrame):
         ttk.Label(self, text=d["info"], foreground="#666").grid(
             row=0, column=0, columnspan=6, sticky="w", **pad)
 
-        # --- presets: [button] [angle]°  x3
-        self.preset_vars = {}
+        # --- one button per named position (rebuilt when the Positions list changes)
+        self.enabled = False
         self.buttons = []
-        self.entries = []
-        for col, (key, text, default) in enumerate(d["presets"]):
-            var = tk.StringVar(value=str(saved.get(key, default)))
-            var.trace_add("write", lambda *_: app.schedule_save())
-            self.preset_vars[key] = var
-            b = ttk.Button(self, text=text, command=lambda k=key: self.go_preset(k))
-            b.grid(row=1, column=col * 2, sticky="ew", **pad)
-            f = ttk.Frame(self)
-            f.grid(row=1, column=col * 2 + 1, sticky="w", **pad)
-            e = ttk.Entry(f, textvariable=var, width=4)
-            e.pack(side="left")
-            ttk.Label(f, text="°").pack(side="left")
-            self.buttons.append(b)
-            self.entries.append(e)
+        self.preset_frame = ttk.Frame(self)
+        self.preset_frame.grid(row=1, column=0, columnspan=6, sticky="w", **pad)
+        app.positions.listeners.append(self._build_presets)
+        self._build_presets()
 
         # --- free angle, release, current angle
         ttk.Label(self, text="Angle:").grid(row=2, column=0, sticky="e", **pad)
@@ -69,16 +60,34 @@ class ServoPanel(ttk.LabelFrame):
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555")
         self.status_lbl.grid(row=3, column=0, columnspan=6, sticky="w", **pad)
 
-        self.controls = self.buttons + self.entries + [self.angle_entry, self.b_set, self.b_off]
+        self.controls = [self.angle_entry, self.b_set, self.b_off]
+
+    def _build_presets(self):
+        for b in self.buttons:
+            b.destroy()
+        self.buttons = []
+        store = self.app.positions
+        for i, name in enumerate(store.names(self.name)):
+            deg = store.get(self.name, name)
+            short = name.replace("TubeOpener ", "")
+            b = ttk.Button(self.preset_frame, text=f"{short}  ({'–' if deg is None else f'{deg}°'})",
+                           command=lambda n=name: self.go_position(n))
+            b.grid(row=i // 3, column=i % 3, sticky="ew", padx=2, pady=1)
+            b.configure(state="normal" if self.enabled else "disabled")
+            self.buttons.append(b)
+        if not self.buttons:
+            b = ttk.Label(self.preset_frame, text="No named positions: add them in the Positions list.",
+                          foreground="#777")
+            b.grid(row=0, column=0)
+            self.buttons.append(b)
 
     # ------------------------------------------------------------- settings
     def settings(self) -> dict:
-        s = {k: v.get() for k, v in self.preset_vars.items()}
-        s["angle"] = self.angle_var.get()
-        return s
+        return {"angle": self.angle_var.get()}
 
     def set_enabled(self, on: bool):
-        for w in self.controls:
+        self.enabled = on
+        for w in self.controls + [b for b in self.buttons if isinstance(b, ttk.Button)]:
             w.configure(state="normal" if on else "disabled")
 
     # ------------------------------------------------------------- commands
@@ -87,9 +96,12 @@ class ServoPanel(ttk.LabelFrame):
         if deg is not None and self.app.send(f"{self.name} {deg}"):
             self.status(f"Moving to {deg}°…")
 
-    def go_preset(self, key):
-        text = next(t for k, t, _ in self.d["presets"] if k == key)
-        self._go(self.preset_vars[key], text)
+    def go_position(self, name):
+        deg = self.app.positions.get(self.name, name)
+        if deg is None:
+            self.status(f"'{name}' has no angle yet (Positions list)", error=True)
+        elif self.app.send(f"{self.name} {deg}"):
+            self.status(f"{name}: moving to {deg}°…")
 
     def set_angle(self):
         self._go(self.angle_var, "Servo")
