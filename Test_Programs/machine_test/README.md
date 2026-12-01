@@ -331,10 +331,21 @@ speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 on load (step number, action, axis on this page, number ranges, one axis per
 step).
 
+**Folders in `gui/sequences/`** (since 2026-12-01):
+
+| Folder | Contents |
+|---|---|
+| `first_tests/` | the first tray and shaker tests (`tray_collect_v1`–`v8`, `excenterShaker_v1`, `tray_example`) |
+| `full_sequence/` | the complete tray runs (`full_sequence_tray_collect_v1`, `v2`) |
+| `subsequences_for_tray_1-4/` | `full_sequence_tray_collect_v2` split into `tray_1_collect_v1` … `tray_4_collect_v1`. Each ends after its `HOMEPOS`; the rows after the last `HOMEPOS` are in tray 4; only tray 1 homes. Run 1 → 4 in a row (e.g. on Main Control), and they do exactly what the full sequence does. **To run tray 2, 3 or 4 alone, home first** |
+| `main/` | Main Control files |
+
+Save new sequences in the folder they belong to, under a new name.
+
 Older files without a `step` column still load: each row gets its own step, so
 they run one after another as before.
 
-The tray example (`sequences/tray_example.csv`):
+The tray example (`sequences/first_tests/tray_example.csv`):
 
 ```csv
 step,action,axis,steps,speed
@@ -359,7 +370,7 @@ step rules:
 
 | Action | Sequence / message | Repeat / ms | What it does |
 |---|---|---|---|
-| `RUN` | a file from `gui/sequences/` (dropdown, **⟳** refreshes it) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
+| `RUN` | a file from `gui/sequences/` or one of its folders (dropdown, **⟳** refreshes it) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
 | `WAIT` | – | ms | pause |
 | `PAUSE` | the message, e.g. *Load the tubes* | – | shows the message with **▶ Continue** and **■ Stop**, and waits for a person |
 | `HOME_ALL` | – | – | homes **every** axis one at a time (Z1, Z2, X, Y, pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
@@ -373,9 +384,11 @@ step rules:
 - The files are read when the run **starts**. Their named positions and auto
   speeds are looked up when each row runs. So editing a position, a speed or a
   page's saved CSV changes the Main Control run too.
-- **Only the file name is stored**, so the same Main Control file works on the
-  laptop and the Pi, as long as both have the sub-sequence files. Save new
-  versions under new names (`_v2`, `_v3`, …).
+- **The path inside `gui/sequences/` is stored** (e.g.
+  `subsequences_for_tray_1-4/tray_1_collect_v1.csv`), so the same Main Control
+  file works on the laptop and the Pi, as long as both have the sub-sequence
+  files. An old row with only a file name finds the file in its folder by
+  itself. Save new versions under new names (`_v2`, `_v3`, …).
 - While Main Control runs, the pages' **▶ Run** and **Home all** are refused.
   **■ Stop**, Esc, STOP ALL or any `ERR` stops everything: all running
   sub-sequences, then `STOP`.
@@ -390,12 +403,14 @@ its steps it's on.
 step,action,file,value,message
 1,HOME_ALL,,,
 2,PAUSE,,,Load the tubes and close the lid
-3,RUN,tray_collect_v8_positions.csv,1,
-3,RUN,excenterShaker_v1.csv,2,
-4,WAIT,,1000,
+3,RUN,subsequences_for_tray_1-4/tray_1_collect_v1.csv,1,
+3,RUN,first_tests/excenterShaker_v1.csv,2,
+4,RUN,subsequences_for_tray_1-4/tray_2_collect_v1.csv,1,
+5,WAIT,,1000,
 ```
 
-Step 3 runs the tray sequence and the excenter shaker (twice) at the same time.
+Step 3 runs tray 1 and the excenter shaker (twice) at the same time, then step 4
+does tray 2.
 The table is also remembered in `settings.json` (`main_sequence`).
 
 ## Serial protocol (also usable in the Serial Monitor)

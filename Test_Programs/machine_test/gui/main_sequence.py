@@ -6,9 +6,10 @@ Every row belongs to a STEP, like on the other pages:
     - the next step starts when EVERY row of the current step has finished.
 
 Row actions:
-    RUN       <file.csv>  <repeat>    run a sequence saved in gui/sequences/ (Save CSV on its
-                                      page). Only the file NAME is stored, so the same Main
-                                      Control file works on the laptop and the Pi
+    RUN       <file.csv>  <repeat>    run a sequence saved in gui/sequences/ or a sub-folder
+                                      (e.g. "subsequences_for_tray_1-4/tray_1_collect_v1.csv").
+                                      The path RELATIVE to gui/sequences/ is stored, so the same
+                                      Main Control file works on the laptop and the Pi
     WAIT      -           <ms>        pause
     PAUSE     <message>   -           show the message with Continue / Stop and wait for a person
     HOME_ALL  -           -           home every axis (HOME_EVERYTHING_ORDER in axes.py), one at a
@@ -36,12 +37,29 @@ MAX_REPEAT = 1000
 
 
 def list_sequence_files():
-    """CSV files in gui/sequences/ (not in sub-folders such as main/)."""
-    try:
-        return sorted(f for f in os.listdir(SEQ_DIR)
-                      if f.lower().endswith(".csv") and os.path.isfile(os.path.join(SEQ_DIR, f)))
-    except OSError:
-        return []
+    """CSV files in gui/sequences/ and its sub-folders (not main/, which holds Main Control
+    files), as paths relative to gui/sequences/ with '/', e.g. 'full_sequence/x.csv'."""
+    out = []
+    for root, dirs, files in os.walk(SEQ_DIR):
+        rel = os.path.relpath(root, SEQ_DIR).replace(os.sep, "/")
+        if rel == ".":
+            dirs[:] = [d for d in dirs if d != "main"]
+            rel = ""
+        dirs.sort()
+        for f in sorted(files):
+            if f.lower().endswith(".csv"):
+                out.append(f"{rel}/{f}" if rel else f)
+    return out
+
+
+def resolve_name(name):
+    """A RUN file as stored. A bare name from before the sub-folders (e.g.
+    'tray_collect_v8_positions.csv') is found in its new folder if it is unique there."""
+    if os.path.isfile(os.path.join(SEQ_DIR, name)):
+        return name
+    base = name.rsplit("/", 1)[-1]
+    hits = [f for f in list_sequence_files() if f.rsplit("/", 1)[-1] == base]
+    return hits[0] if len(hits) == 1 else name
 
 
 def check_main_row(row: dict, default_step: int = 1) -> dict:
@@ -49,7 +67,9 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
     action = str(row.get("action", "")).strip().upper().replace(" ", "_")
     step_s = str(row.get("step", "") or "").strip()
     value_s = str(row.get("value", "") or "").strip()
-    name = os.path.basename(str(row.get("file", "") or "").strip())
+    name = str(row.get("file", "") or "").strip().replace("\\", "/").lstrip("/")
+    if ".." in name.split("/") or ":" in name:
+        raise ValueError("the sequence file must be inside gui/sequences/")
     message = str(row.get("message", "") or "").strip()
     try:
         step = int(float(step_s)) if step_s else int(default_step)
@@ -63,6 +83,7 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
     if action == "RUN":
         if not name.lower().endswith(".csv"):
             raise ValueError("RUN needs a sequence file (.csv) from gui/sequences/")
+        name = resolve_name(name)
         try:
             rep = int(float(value_s)) if value_s else 1
         except ValueError:
@@ -344,7 +365,7 @@ class MainSequencePanel(ttk.LabelFrame):
         self.action_box = ttk.Combobox(ed, textvariable=self.action_var, values=MAIN_ACTIONS,
                                        state="readonly", width=10)
         self.action_box.grid(row=1, column=1, **pad)
-        self.file_box = ttk.Combobox(ed, textvariable=self.file_var, state="readonly", width=34)
+        self.file_box = ttk.Combobox(ed, textvariable=self.file_var, state="readonly", width=52)
         self.file_box.grid(row=1, column=2, **pad)
         self.b_refresh = ttk.Button(ed, text="⟳", width=3, command=self.refresh_files)
         self.b_refresh.grid(row=1, column=3)
