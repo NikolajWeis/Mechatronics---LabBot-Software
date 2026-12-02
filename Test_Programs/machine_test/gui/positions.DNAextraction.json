@@ -373,10 +373,10 @@
       "count": 36,
       "per_row": 6,
       "p1": {
-        "X": 141.04,
-        "Y": 355.77,
-        "Z1": 12.473,
-        "Z2": 60.892
+        "X": 134.68,
+        "Y": 340.19,
+        "Z1": 0.0,
+        "Z2": 68.812
       },
       "p2": {
         "X": null,
@@ -385,6 +385,24 @@
         "Z2": null
       },
       "row2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "q1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "q2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "qrow": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -413,6 +431,24 @@
         "Z1": null,
         "Z2": null
       },
+      "q1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "q2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "qrow": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
       "fix": {}
     },
     "Final tray position": {
@@ -431,6 +467,24 @@
         "Z2": null
       },
       "row2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "q1": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "q2": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "qrow": {
         "X": null,
         "Y": null,
         "Z1": null,
