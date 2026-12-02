@@ -38,7 +38,8 @@ import serial
 import serial.tools.list_ports
 
 from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
-                  KEY_ACTIONS, LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
+                  KEY_ACTIONS, LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS,
+                  home_order_text, home_rows)
 import units
 from lid_panel import LidPanel
 from rod_panel import RodPanel
@@ -629,7 +630,7 @@ class MachineGUI:
         if not order:
             return
         text = "⌂ Home all axes" if key == "main" else "⌂ Home all"
-        b = ttk.Button(parent, text=f"{text}  ({', '.join(order)})",
+        b = ttk.Button(parent, text=f"{text}  ({home_order_text(order)})",
                        command=lambda k=key: self.home_all(k))
         b.pack(side="left", padx=(20 if key == "gantry" else 0, 10))
         var = tk.StringVar(value="")
@@ -638,7 +639,8 @@ class MachineGUI:
         self.home_all_vars[key] = var
 
     def home_all(self, key="gantry"):
-        """Home the page's axes one at a time, each at its panel's Home speed."""
+        """Home the page's axes step by step (PAGE_HOME_ORDER: the axes of one step home
+        together), each at its panel's Home speed."""
         if self.master:
             messagebox.showwarning("Home all", "Main Control is running. Stop it first.")
             return
@@ -646,17 +648,15 @@ class MachineGUI:
             messagebox.showwarning("Home all", "A Home all is already running.")
             return
         order = PAGE_HOME_ORDER[key]
-        rows = [dict(action="HOME", axis=ax, steps="", speed=self.home_speed(ax)) for ax in order]
-        bad = [r["axis"] for r in rows if r["speed"] is None]
+        rows, bad = home_rows(order, self.home_speed)
         if bad:
-            messagebox.showwarning("Home all", f"Check the Home speed of {', '.join(bad)} "
-                                               "(its panel).")
+            messagebox.showwarning("Home all", f"Check the Home speed of {bad} (its panel).")
             return
         var = self.home_all_vars[key]
-        self.home_runner = SequenceRunner(       # no step numbers: one axis at a time
+        self.home_runner = SequenceRunner(       # same step = home together
             self, rows,
             on_step=lambda gi, step, grp, rep: var.set(
-                f"Homing {', '.join(r['axis'] for r in grp)}…  ({gi + 1}/{len(rows)})"),
+                f"Homing {' + '.join(r['axis'] for r in grp)}…  ({gi + 1}/{len(order)})"),
             on_finish=lambda msg, ok: var.set("All homed ✔" if ok else msg))
         self.home_runner.start()
 
@@ -688,9 +688,22 @@ class MachineGUI:
         elif device in self.lid_panels:
             self.lid_panels[device].run(action)
 
+    def _key_elsewhere(self, w):
+        """True if the key goes to another window (a Save/Load file dialog, Add new…, a
+        message box) or to a widget Tk made itself: then the keys are for typing there.
+        (The Linux file dialog's name field is a Tcl-only widget, so it isn't an Entry here.)"""
+        if not isinstance(w, tk.Misc):
+            return True
+        try:
+            return w.winfo_toplevel() is not self.root
+        except (KeyError, tk.TclError):
+            return True
+
     def on_key_press(self, event):
         keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
         w = event.widget
+        if self._key_elsewhere(w):
+            return None
         if isinstance(w, ttk.Treeview) and len(keysym) > 1:
             return None                               # arrows move the table selection
         if isinstance(w, (tk.Entry, ttk.Entry, ttk.Spinbox)):

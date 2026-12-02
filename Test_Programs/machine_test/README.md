@@ -185,13 +185,14 @@ away in the homing direction.
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
-**Home all** is at the top of **every page**. It homes that page's axes one at a
-time, each at its panel's Home speed:
+**Home all** is at the top of **every page**. It homes that page's axes step by
+step, each at its panel's Home speed. Axes joined with **+** home **at the same
+time**; the next step starts when all of them are homed:
 
 | Page | Order |
 |---|---|
-| Main Control | **every axis**: Z1 → Z2 → X → Y → pump → carrier → collector → tube shaker → excenter shaker (the same as the `HOME_ALL` action) |
-| Gantry & toolhead | Z1 → Z2 → X → Y (Z up first) |
+| Main Control | **every axis**: Z1+Z2 → X+Y → pump → carrier → collector → tube shaker → excenter shaker (the same as the `HOME_ALL` action) |
+| Gantry & toolhead | Z1+Z2 → X+Y (both Z up first, then X and Y together) |
 | Tray carrier & collector | carrier → collector |
 | Shakers, Pump & TubeOpener | tube shaker → excenter shaker → pump |
 
@@ -590,7 +591,7 @@ step rules:
 | `RUN` | a file from `gui/sequences/` or one of its folders (dropdown, **⟳** refreshes it) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
 | `WAIT` | – | ms | pause |
 | `PAUSE` | the message, e.g. *Load the tubes* | – | shows the message with **▶ Continue** and **■ Stop**, and waits for a person |
-| `HOME_ALL` | – | – | homes **every** axis one at a time (Z1, Z2, X, Y, pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
+| `HOME_ALL` | – | – | homes **every** axis (Z1+Z2 together, then X+Y together, then pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
 
 **Rules and checks**
 - **Parallel `RUN` rows must use different axes.** For example, a tray sequence

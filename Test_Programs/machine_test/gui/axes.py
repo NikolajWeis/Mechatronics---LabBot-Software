@@ -108,20 +108,42 @@ KEY_HINTS = {
     "TUBE": "W open / S close", "LID": "E open / D close",
 }
 
-# "Home all" button on the Gantry & toolhead page: Z up first, then X / Y
-HOME_ALL_ORDER = ["Z1", "Z2", "X", "Y"]
+# Home orders are lists of STEPS; the axes in one step home at the same time, and the next
+# step starts when all of them are homed.
+# "Home all" on the Gantry & toolhead page: Z1 + Z2 up first (together), then X + Y
+# (together) (user, 2026-12-02).
+HOME_ALL_ORDER = [["Z1", "Z2"], ["X", "Y"]]
 
-# HOME_ALL action on the Main Control page: every axis, one at a time, Z up first
-HOME_EVERYTHING_ORDER = ["Z1", "Z2", "X", "Y", "PUMP", "CARRIER", "COLLECTOR",
-                         "TUBESHAKER", "EXSHAKER"]
+# HOME_ALL action on the Main Control page: every axis; the gantry as above, then the rest
+# one at a time
+HOME_EVERYTHING_ORDER = HOME_ALL_ORDER + [["PUMP"], ["CARRIER"], ["COLLECTOR"],
+                                          ["TUBESHAKER"], ["EXSHAKER"]]
 
-# "Home all" button on each page: these axes, one at a time, in this order
+# "Home all" button on each page
 PAGE_HOME_ORDER = {
     "main": HOME_EVERYTHING_ORDER,
     "gantry": HOME_ALL_ORDER,
-    "tray": ["CARRIER", "COLLECTOR"],
-    "shakers": ["TUBESHAKER", "EXSHAKER", "PUMP"],
+    "tray": [["CARRIER"], ["COLLECTOR"]],
+    "shakers": [["TUBESHAKER"], ["EXSHAKER"], ["PUMP"]],
 }
+
+
+def home_rows(order, speed_of):
+    """HOME rows for a home order (step = its step number), or (None, axis) if speed_of(axis)
+    gives None (an invalid Home speed). Returns (rows, None) when all is well."""
+    rows = []
+    for i, step in enumerate(order, 1):
+        for ax in step:
+            sp = speed_of(ax)
+            if sp is None:
+                return None, ax
+            rows.append(dict(step=i, action="HOME", axis=ax, steps="", speed=sp))
+    return rows, None
+
+
+def home_order_text(order):
+    """[["Z1", "Z2"], ["X", "Y"]] -> "Z1+Z2, X+Y"."""
+    return ", ".join("+".join(step) for step in order)
 
 # Named positions (absolute steps from home) that GOTO rows can pick instead of a number.
 # These are only the DEFAULTS for gui/positions.json; edit them in the GUI (Positions on

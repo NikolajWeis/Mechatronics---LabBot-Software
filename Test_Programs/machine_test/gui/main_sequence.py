@@ -13,8 +13,9 @@ Row actions:
                                       Main Control file works on the laptop and the Pi
     WAIT      -           <ms>        pause
     PAUSE     <message>   -           show the message with Continue / Stop and wait for a person
-    HOME_ALL  -           -           home every axis (HOME_EVERYTHING_ORDER in axes.py), one at a
-                                      time, at each axis panel's Home speed. Alone in its step
+    HOME_ALL  -           -           home every axis (HOME_EVERYTHING_ORDER in axes.py: Z1+Z2,
+                                      then X+Y, then the rest one at a time), at each axis
+                                      panel's Home speed. Alone in its step
 
 Parallel RUN rows (same step) must not use the same axis or servo: checked before a run.
 The subsequence files are read when the run STARTS, and their named positions / auto
@@ -28,7 +29,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, HOME_EVERYTHING_ORDER, LIDS, RODS, SEQ_FOLDERS, SERVOS
+from axes import AXES, HOME_EVERYTHING_ORDER, LIDS, RODS, SEQ_FOLDERS, SERVOS, home_rows
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
@@ -219,15 +220,12 @@ class MasterRunner:
                 self._start_child(k, [dict(r) for r in self.subs[row["file"]]],
                                   int(row["value"]), row["file"])
             elif act == "HOME_ALL":
-                home_rows = []
-                for ax in HOME_EVERYTHING_ORDER:
-                    sp = self.app.home_speed(ax)
-                    if sp is None:
-                        self._finish(f"Stopped: HOME_ALL needs a valid Home speed for {ax} "
-                                     "(its panel)", False)
-                        return
-                    home_rows.append(dict(action="HOME", axis=ax, steps="", speed=sp))
-                self._start_child(k, home_rows, 1, "HOME_ALL")
+                hrows, bad = home_rows(HOME_EVERYTHING_ORDER, self.app.home_speed)
+                if bad:
+                    self._finish(f"Stopped: HOME_ALL needs a valid Home speed for {bad} "
+                                 "(its panel)", False)
+                    return
+                self._start_child(k, hrows, 1, "HOME_ALL")
         self.starting = False
         self._check_group_done()
 
