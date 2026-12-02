@@ -65,12 +65,12 @@ class AxisPanel(ttk.LabelFrame):
         self.b_back = ttk.Button(self, text=f"◀ {d['back']}", width=11, command=lambda: self.run("B"))
         self.b_back.grid(row=1, column=0, sticky="ew", **pad)
         self.b_stop = tk.Button(self, text="STOP", command=self.stop, bg="#d9534f", fg="white",
-                                font=("Segoe UI", 11, "bold"), activebackground="#c9302c")
+                                font=("Segoe UI", 10, "bold"), activebackground="#c9302c")
         self.b_stop.grid(row=1, column=1, sticky="ew", **pad)
         self.b_fwd = ttk.Button(self, text=f"{d['fwd']} ▶", width=11, command=lambda: self.run("F"))
         self.b_fwd.grid(row=1, column=2, sticky="ew", **pad)
         self.pos_var = tk.StringVar(value="0")
-        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 18, "bold"),
+        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 17, "bold"),
                   width=9, anchor="e").grid(row=1, column=3, columnspan=2, sticky="e", **pad)
         self.b_zero = ttk.Button(self, text="Zero", width=6, command=self.zero)
         self.b_zero.grid(row=1, column=5, sticky="ew", **pad)

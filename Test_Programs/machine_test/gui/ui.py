@@ -2,14 +2,14 @@
 ui.py -- shared look: text size and a scrolling column.
 
 FONT_STEP makes every text in the GUI bigger (points). The fixed fonts in the code
-(("Segoe UI", 12) etc.) are already written two points bigger; bump_fonts() adds FONT_STEP
+(("Segoe UI", 11) etc.) are already written one point bigger; bump_fonts() adds FONT_STEP
 to Tk's own fonts (labels, buttons, entries, tables) and sizes the table rows to fit.
 """
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import ttk
 
-FONT_STEP = 2          # +2 pt on Tk's own fonts (the user asked twice for bigger text)
+FONT_STEP = 1          # +1 pt on Tk's own fonts (the user tried +2, then chose +1)
 
 NAMED_FONTS = ("TkDefaultFont", "TkTextFont", "TkFixedFont", "TkMenuFont", "TkHeadingFont",
                "TkCaptionFont", "TkSmallCaptionFont", "TkIconFont", "TkTooltipFont")

@@ -71,7 +71,7 @@ class RodPanel(ttk.LabelFrame):
         self.b_stop.grid(row=1, column=5, rowspan=2, sticky="ns", **pad)
 
         self.state_var = tk.StringVar(value="–")
-        ttk.Label(self, textvariable=self.state_var, font=("Consolas", 14, "bold")).grid(
+        ttk.Label(self, textvariable=self.state_var, font=("Consolas", 13, "bold")).grid(
             row=3, column=0, sticky="w", **pad)
         self.status_var = tk.StringVar(value=f"Timed: no rod switch. Max {MAX_MS} ms.")
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555",

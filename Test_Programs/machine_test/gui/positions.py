@@ -368,7 +368,7 @@ class SpeedsPanel(ttk.LabelFrame):
                  "collect_speed": "Wait → collect"}
         for col, ax in enumerate(axes, start=1):
             short = AXES[ax]["title"].split("  ")[0]
-            ttk.Label(self, text=f"{short} ({units.speed_unit(ax)})", font=("Segoe UI", 11, "bold"),
+            ttk.Label(self, text=f"{short} ({units.speed_unit(ax)})", font=("Segoe UI", 10, "bold"),
                       justify="center").grid(row=0, column=col, **pad)
         self.vars = {}
         for r, kind in enumerate(kinds, start=1):

@@ -25,10 +25,10 @@ C_TAUGHT = "#2e8b57"     # group number that is taught (1, 2, first of row 2)
 C_FIX = "#1f5fa8"        # group number corrected by hand
 C_CALC = "#dde6f2"       # group number calculated from the taught ones
 C_NONE = "#eeeeee"       # group number that can't be calculated yet
-FONT = ("Segoe UI", 12)
-FONT_B = ("Segoe UI", 12, "bold")
-FONT_T = ("Segoe UI", 15, "bold")
-FONT_V = ("Segoe UI", 14)
+FONT = ("Segoe UI", 11)
+FONT_B = ("Segoe UI", 11, "bold")
+FONT_T = ("Segoe UI", 14, "bold")
+FONT_V = ("Segoe UI", 13)
 
 
 def _style(widget):

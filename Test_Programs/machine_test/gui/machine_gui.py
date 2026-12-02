@@ -154,7 +154,7 @@ class MachineGUI:
         self._set_status("Disconnected", "grey")
 
     def _build_safety(self, pad):
-        self.safety_label = tk.Label(self.root, text="", font=("Segoe UI", 13, "bold"),
+        self.safety_label = tk.Label(self.root, text="", font=("Segoe UI", 12, "bold"),
                                      fg="white", pady=4)
         self.safety_label.grid(row=1, column=0, sticky="ew", **pad)
         self._set_safety(None)
@@ -167,7 +167,7 @@ class MachineGUI:
                                         variable=self.enable_var, command=self.on_enable)
         self.c_enable.pack(side="left")
         self.b_stop_all = tk.Button(f, text="■  STOP ALL  [Esc]", command=self.stop_all,
-                                    bg="#d9534f", fg="white", font=("Segoe UI", 13, "bold"),
+                                    bg="#d9534f", fg="white", font=("Segoe UI", 12, "bold"),
                                     activebackground="#c9302c", padx=14)
         self.b_stop_all.pack(side="left", padx=20)
         self.b_i2c = ttk.Button(f, text="I2C scan", command=lambda: self.send("I"))
@@ -259,7 +259,7 @@ class MachineGUI:
     def _build_log(self, pad):
         f = ttk.LabelFrame(self.root, text="Log")
         f.grid(row=4, column=0, sticky="ew", **pad)
-        self.log_box = tk.Text(f, height=5, state="disabled", font=("Consolas", 11))
+        self.log_box = tk.Text(f, height=5, state="disabled", font=("Consolas", 10))
         self.log_box.pack(fill="x", padx=4, pady=2)
 
     # ================================================================ helpers

@@ -415,6 +415,9 @@ class SequenceRunner:
             elif row["action"] == "LID":                  # "LID OPEN 5000" -> "LID DONE"
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} {row['steps']} {row.pop('_ms')}")
+                lp = getattr(self.app, "lid_panels", {}).get(row["axis"])
+                if lp:
+                    lp.started()                          # the panel shows how long it took
             else:                                         # MOVE (relative) / GOTO (absolute)
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} V {row.pop('_speed')}")
@@ -630,10 +633,10 @@ class SequencePanel(ttk.LabelFrame):
         self.repeat_spin.pack(side="left", padx=2)
         self.repeat_var.trace_add("write", lambda *_: app.schedule_save())
         self.b_run = tk.Button(run, text="▶ Run sequence", command=self.run, bg="#2e8b57", fg="white",
-                               font=("Segoe UI", 11, "bold"), activebackground="#25744a")
+                               font=("Segoe UI", 10, "bold"), activebackground="#25744a")
         self.b_run.pack(side="left", padx=4)
         self.b_stop = tk.Button(run, text="■ Stop", command=self.stop, bg="#d9534f", fg="white",
-                                font=("Segoe UI", 11, "bold"), activebackground="#c9302c")
+                                font=("Segoe UI", 10, "bold"), activebackground="#c9302c")
         self.b_stop.pack(side="left", padx=2)
         self.status_var = tk.StringVar(value="")
         ttk.Label(self, textvariable=self.status_var, foreground="#555").grid(
@@ -691,7 +694,7 @@ class SequencePanel(ttk.LabelFrame):
             else:
                 lp = getattr(self.app, "lid_panels", {}).get(axis)
                 ms = lp.timeout_ms(quiet=True) if lp else None
-                self.steps_var.set(f"max {ms} ms (panel)" if ms else "panel")
+                self.steps_var.set(f"max {ms / 1000:g} s (panel)" if ms else "panel")
             return
         # Position list (GOTO / SERVO): plain names + numbered groups ("Pipette tip #")
         names = self._position_names(multi[0] if multi else axis) \

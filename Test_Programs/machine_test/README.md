@@ -47,7 +47,7 @@ Each axis page has:
 All named positions and default speeds are on their own **Positions** tab (the
 last tab), with one sub-tab per page. See [Named positions](#named-positions-the-positions-tab).
 
-**Text size.** All text is two points bigger than Tk's default, for the big
+**Text size.** All text is one point bigger than Tk's default, for the big
 screen. The sequence tables grow with the window. Change `FONT_STEP` in `gui/ui.py` to adjust it.
 
 The **Main Control** page chains those saved sequences into a full run. See
@@ -223,8 +223,11 @@ This works like the previous group's `Centrifuge.cpp`.
   GPA2) is reached.
 - **■ Stop** stops at once. So do STOP ALL / Esc and an open safety chain. The lid
   motor runs on +12 V, which the E-stop does **not** cut, so the firmware stops it.
-- **Timeout** (ms, default 5000): if the switch isn't reached in that time, the
-  motor stops with `LID ERR timeout`.
+- **Max time** (seconds, default 5, max 60): a safety net. If the switch isn't
+  reached in that time, the motor stops with `LID ERR timeout`. The motor has **no
+  speed setting** (pins 26/27 are on/off), so a slower lid just needs a longer max
+  time. After every Open / Close the status shows how long it took ("Done: switch
+  reached after 6.2 s"): set the max time a few seconds above that.
 - The **two dots** show the lid switches (green = reached). Already open or closed
   means it's done at once.
 - **Swap direction:** which motor direction opens the lid **has not been checked
@@ -235,7 +238,7 @@ This works like the previous group's `Centrifuge.cpp`.
 - The switch polarity (NC, HIGH = reached) is assumed, like the endstops. Check
   that the dots change when you press the switches by hand.
 - In sequences: `LID` with **Open** or **Close** (`OPEN` / `CLOSE` in the CSV). The
-  timeout comes from the panel when the row runs.
+  max time comes from the panel when the row runs.
 
 ### Gripper (Gantry & toolhead page)
 
@@ -299,7 +302,7 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `WAIT` | – | pause in **ms** | – |
 | `SERVO` | `TUBE` (Shakers page), `GRIP` (Gantry page) | **angle** (0–120° / 0–90°), or a named position such as `TubeOpener Open` / `Gripper Closed` | – |
 | `ROD` | `ROD` (Gantry page) | **Extend** or **Retract** (`EXT` / `RET` in the CSV); time and speed from the rod panel | – |
-| `LID` | `LID` (Shakers page) | **Open** or **Close** (`OPEN` / `CLOSE` in the CSV); runs to the lid switch, with the timeout from the lid panel | – |
+| `LID` | `LID` (Shakers page) | **Open** or **Close** (`OPEN` / `CLOSE` in the CSV); runs to the lid switch, with the max time from the lid panel | – |
 
 A `HOMEPOS` row is **Home + position**. Its homing speed, steps and speed are
 **read from the collector's panel when the row runs**, so changing the panel
@@ -621,7 +624,7 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 | `<axis> Z` · `?` · `W` | zero · report position · report switch |
 | `TUBE <deg>` · `TUBE OFF` · `TUBE S` · `TUBE ?` | tube-opener servo: angle 0–120 · release · stop (release if still moving) · report. Replies `TUBE OK`, `TUBE POS <deg>\|OFF`, `TUBE DONE`, `TUBE ERR …` |
 | `GRIP <deg>` · `GRIP OFF` · `GRIP S` · `GRIP ?` | gripper jaw (J9, pin 28): the same as `TUBE`, angle 0–90 |
-| `LID OPEN [ms]` · `LID CLOSE [ms]` · `LID S` · `LID INV 0\|1` · `LID ?` | centrifuge lid: open (press the Open button, then the motor to the open switch) · close (the motor to the closed switch) · stop · swap the motor direction · report. Timeout default 5000, max 20000 ms. Replies `LID OK`, `LID POS OPEN\|CLOSED\|MOVING\|MID\|?`, `LID SW <open> <closed>`, `LID DONE`, `LID ERR …` |
+| `LID OPEN [ms]` · `LID CLOSE [ms]` · `LID S` · `LID INV 0\|1` · `LID ?` | centrifuge lid: open (press the Open button, then the motor to the open switch) · close (the motor to the closed switch) · stop · swap the motor direction · report. Timeout default 5000, max 60000 ms. Replies `LID OK`, `LID POS OPEN\|CLOSED\|MOVING\|MID\|?`, `LID SW <open> <closed>`, `LID DONE`, `LID ERR …` |
 | `ROD EXT <ms> [pct]` · `ROD RET <ms> [pct]` · `ROD S` · `ROD ?` | gripper rod (J11, pin 29, continuous servo): run out / in for ms (1–20000) at pct % (1–100, default 100) · stop · report. Replies `ROD OK`, `ROD POS STOP\|EXT\|RET`, `ROD DONE`, `ROD ERR …`. STOP and an open safety chain stop it |
 | `E 0\|1` | drivers off / on (all) |
 | `STOP` | stop all axes |

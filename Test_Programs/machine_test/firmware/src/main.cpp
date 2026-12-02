@@ -67,7 +67,7 @@
 //   lid switches J17: "open" = GPA1, "closed" = GPA2 (NC + pull-up: HIGH = reached),
 //   the centrifuge's own Open button: pin 8 -> Q5 -> J5 pin 5 (HIGH = pressed).
 //   LID OPEN [ms]   press Open 150 ms (unlocks), wait 100 ms, then run the motor the open
-//                   way until the open switch (or ms, default 5000, max 20000)
+//                   way until the open switch (or ms, default 5000, max 60000)
 //   LID CLOSE [ms]  run the motor the close way until the closed switch (or ms)
 //   LID S           stop now          LID INV 0|1   swap the motor direction
 //   LID ?           report
@@ -108,7 +108,7 @@ const uint8_t  PIN_CENT_OPEN    = 8;     // Q5 -> J5 pin 5: HIGH = press the cen
 const uint32_t LID_PRESS_MS     = 150;   // like the previous group
 const uint32_t LID_RELEASE_MS   = 100;
 const uint32_t LID_TIMEOUT_MS   = 5000;  // default: stop if the switch isn't reached
-const uint32_t LID_TIMEOUT_MAX  = 20000;
+const uint32_t LID_TIMEOUT_MAX  = 60000;   // GUI: "Max time" 1-60 s
 // Outputs this program doesn't use, held at their "off / not pressed" level so that a
 // floating Teensy pin can't run the lid motor or press a centrifuge button:
 const uint8_t IDLE_LOW_PINS[] = {26, 27,              // lid motor (L293D 1A/2A, J2)
@@ -581,7 +581,7 @@ void handleLid(const char* arg, const char* val) {
     bool open = strcmp(arg, "OPEN") == 0;
     if (!open && strcmp(arg, "CLOSE") != 0) { Serial.println("LID ERR use OPEN, CLOSE, S, INV or ?"); return; }
     long ms = val ? atol(val) : (long)LID_TIMEOUT_MS;
-    if (ms < 1 || ms > (long)LID_TIMEOUT_MAX) { Serial.println("LID ERR time must be 1-20000 ms"); return; }
+    if (ms < 1 || ms > (long)LID_TIMEOUT_MAX) { Serial.println("LID ERR time must be 1-60000 ms"); return; }
     if (!safetyOk) { Serial.println("LID ERR safety open"); return; }
     if (!mcpOk) { Serial.println("LID ERR switches unavailable (MCP23017)"); return; }
     if (lidState != LID_IDLE) { Serial.println("LID ERR lid is busy (LID S first)"); return; }
