@@ -8,8 +8,10 @@ PositionStore    saved in gui/positions.json (created from DEFAULT_POSITIONS and
                    defaults   axis -> {"home_speed", "move_speed"} (+ "collect_speed" =
                               "Wait -> collect" for COLLECT_SPEED_AXES)
                    groups     gantry grids ("Pipette tip" 1-96): number 1, number 2 and the
-                              first of row 2 are taught (p1/p2/row2), the rest is calculated;
-                              "fix" = numbers corrected by hand
+                              first of row 2 are taught (p1/p2/row2), optionally also the
+                              opposite corner (q1/q2/qrow: last, last - 1, last of the row
+                              above); the rest is a best-fit grid through them;
+                              "fix" = numbers corrected by hand (per axis)
                    seeded     default names already offered (a removed one stays removed)
                  Sequence rows look these up when they RUN: a GOTO / SERVO to a name
                  ("Pipette tip 17" for a group), and any MOVE / GOTO / HOME row whose speed
@@ -35,7 +37,10 @@ POSITIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posit
 POSITIONS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.example.json")
 LIMIT = 10_000_000
 SPEED_KINDS = ("home_speed", "move_speed", "collect_speed")   # collect: COLLECT_SPEED_AXES only
-TEACH_KEYS = ("p1", "p2", "row2")    # group: number 1, number 2, first of row 2
+# group teach points. Corner A: number 1, number 2, first of row 2. Corner B (the opposite
+# corner, optional, for accuracy over the whole rack): the last number, the one before it,
+# and the last of the row above.
+TEACH_KEYS = ("p1", "p2", "row2", "q1", "q2", "qrow")
 
 
 def _int_or_none(v, lo, hi):
@@ -234,22 +239,98 @@ class PositionStore:
     # ---------------------------------------------------------------- groups (grids)
     def group_value(self, group, n, axis):
         """Value of number n of a group for one axis: the hand correction if there is one,
-        else number 1 + column * (number 2 - number 1) + row * (row 2 start - number 1)."""
+        else its taught value (a teach number), else calculated (group_calc)."""
+        fixed = self.groups[group]["fix"].get(str(n), {}).get(axis)
+        return fixed if fixed is not None else self.group_calc(group, n, axis)
+
+    def group_calc(self, group, n, axis):
+        """Number n without its hand correction: the taught value if n is a teach number,
+        else the best-fit straight grid through the taught numbers:
+            value = a + column * b + row * d          (least squares, per axis)
+        With only the 3 numbers of corner A that is exactly number 1 + column * (number 2 -
+        number 1) + row * (row 2 start - number 1). With corner B taught too, the column /
+        row steps come from the whole rack, so small teaching errors don't add up."""
         g = self.groups[group]
-        fixed = g["fix"].get(str(n), {}).get(axis)
-        if fixed is not None:
-            return fixed
-        c = g["per_row"]
-        row, col = divmod(n - 1, c)
-        p1, p2, r2 = (g[k].get(axis) for k in TEACH_KEYS)
-        if p1 is None or (col and p2 is None) or (row and r2 is None):
+        for key, num in self.teach_map(group).items():
+            if num == n and g[key].get(axis) is not None:
+                return g[key][axis]
+        fit = self._group_fit(group, axis)
+        if fit is None:
             return None
-        v = p1 + col * ((p2 or p1) - p1) + row * ((r2 or p1) - p1)
+        a, b, d, cols, rows = fit
+        row, col = divmod(n - 1, g["per_row"])
+        if (b is None and col not in cols) or (d is None and row not in rows):
+            return None                            # that direction isn't taught yet
+        v = a + (b or 0) * col + (d or 0) * row
         return round(v, 3) if units.is_mm(axis) else int(round(v))
 
-    def teach_numbers(self, group):
-        """The numbers that are taught for a group: (1, 2, per_row + 1)."""
-        return 1, 2, self.groups[group]["per_row"] + 1
+    def _group_points(self, group, axis):
+        """[(column, row, value)] of the taught numbers that have a value for this axis."""
+        g = self.groups[group]
+        pts = []
+        for key, num in self.teach_map(group).items():
+            v = g[key].get(axis)
+            if v is not None:
+                row, col = divmod(num - 1, g["per_row"])
+                pts.append((col, row, float(v)))
+        return pts
+
+    def _group_fit(self, group, axis):
+        """Least-squares a + b*col + d*row through the taught points, or None. b / d are None
+        when all taught points share one column / one row (that step can't be known)."""
+        pts = self._group_points(group, axis)
+        if not pts:
+            return None
+        cols = {p[0] for p in pts}
+        rows = {p[1] for p in pts}
+        use = [lambda p: 1.0]
+        if len(cols) > 1:
+            use.append(lambda p: float(p[0]))
+        if len(rows) > 1:
+            use.append(lambda p: float(p[1]))
+        m = len(use)
+        # normal equations (A^T A) x = A^T y, solved with Gaussian elimination
+        ata = [[sum(f(p) * h(p) for p in pts) for h in use] for f in use]
+        aty = [sum(f(p) * p[2] for p in pts) for f in use]
+        for i in range(m):
+            piv = max(range(i, m), key=lambda k: abs(ata[k][i]))
+            if abs(ata[piv][i]) < 1e-9:
+                return None                        # e.g. only points on one diagonal
+            ata[i], ata[piv] = ata[piv], ata[i]
+            aty[i], aty[piv] = aty[piv], aty[i]
+            for k in range(m):
+                if k != i:
+                    f = ata[k][i] / ata[i][i]
+                    ata[k] = [x - f * y for x, y in zip(ata[k], ata[i])]
+                    aty[k] -= f * aty[i]
+        x = [aty[i] / ata[i][i] for i in range(m)]
+        a = x[0]
+        b = x[1] if len(cols) > 1 else None
+        d = x[-1] if len(rows) > 1 else None
+        return a, b, d, cols, rows
+
+    def group_misfit(self, group, axis):
+        """How far the taught numbers lie from the best-fit grid (largest, in the axis' unit);
+        None with 3 or fewer points (they always fit exactly)."""
+        pts = self._group_points(group, axis)
+        fit = self._group_fit(group, axis)
+        if fit is None or len(pts) <= 3:
+            return None
+        a, b, d, _, _ = fit
+        return max(abs(a + (b or 0) * c + (d or 0) * r - v) for c, r, v in pts)
+
+    def teach_map(self, group):
+        """{teach key: number}. Corner A: 1, 2, per_row + 1. Corner B: count, count - 1,
+        count - per_row. A number that is already a teach number (a small group) is used once."""
+        g = self.groups[group]
+        c, n = g["per_row"], g["count"]
+        out, used = {}, set()
+        for key, num in (("p1", 1), ("p2", 2), ("row2", c + 1),
+                         ("q1", n), ("q2", n - 1), ("qrow", n - c)):
+            if 1 <= num <= n and num not in used:
+                out[key] = num
+                used.add(num)
+        return out
 
     def set_teach(self, group, key, values: dict):
         self.groups[group][key] = {ax: values.get(ax) for ax in GANTRY_AXES}

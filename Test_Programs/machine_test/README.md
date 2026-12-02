@@ -330,9 +330,16 @@ the buttons. A name without a value is shown in **orange**. The **Default
 speeds** table is at the bottom of each sub-tab (on the Gantry sub-tab it's
 its own inner tab, **Default speeds**).
 
-**The jog keys work on the Positions tab**, for the page of the sub-tab you're on
-(the gantry keys on the Gantry sub-tab, and so on). So you can jog to a spot and
-press **Use current** without changing tabs.
+**Jog & go to bar** (top of every sub-tab). For each axis of that page:
+- its **keys** (they work on the Positions tab, for the page of the sub-tab you're
+  on) and where it is **now**;
+- **speed**: the jog speed. It's the same field as on the machine page, so a
+  change here changes it there too;
+- **go to**: type an exact position (mm or steps) and press Enter or ▶. The axis
+  drives there at that speed. Nothing is saved; it's for getting to a spot.
+
+The one-press keys of the page (gripper, rod, tube opener, lid) are listed on the
+right. So you can jog to a spot and press **Use current** without changing tabs.
 
 The default names:
 - **Tray page:**
@@ -359,31 +366,45 @@ entries and values are never changed.
     analysis position;
   - Centrifuge mounting position.
 
-  Select a point, jog there **after homing**, and press **Use current (all)**
-  (all four axes) or **← now** next to one axis. Or type the values and press
-  **Save**. Leave a value empty if the point doesn't use that axis.
+  Select a point, jog there **after homing**, and press **Use current (ticked)**:
+  it takes only the **ticked** axes, so you can update one coordinate and keep the
+  others. **← now** next to an axis takes (and saves) just that axis. Or type the
+  values and press **Save**. Leave a value empty if the point doesn't use that axis.
 - **Numbered groups:** **Tray tube position 1–36**, **Pipette tip 1–96** and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a
-  row; the defaults 6 / 8 / 8 are guesses, so check them). You teach only **3
-  numbers**:
+  row; the defaults 6 / 8 / 8 are guesses, so check them). You teach **3 numbers
+  in one corner**:
   1. number 1;
   2. number 2;
   3. the first number of row 2.
 
-  Every other number is **calculated**, including Z, so a tilted rack (like the
-  previous group's 45° tip rack) works too.
+  That's enough: every other number is **calculated**, including Z, so a tilted
+  rack (like the previous group's 45° tip rack) works too.
+
+  **For accuracy over the whole rack, also teach the opposite corner:** the last
+  number, the one before it, and the last number of the row above (e.g. 96, 95
+  and 88 for 8 per row). With one corner only, a small error in number 2 grows
+  with every column (0.1 mm becomes 0.7 mm at column 8). With both corners, every
+  number is a **best fit** (least squares) through all six taught numbers, so the
+  steps come from the whole rack. The line next to *per row* shows how many are
+  taught and how far the taught numbers lie from the fitted grid. A large value
+  (more than a few tenths of a mm) means one of them was taught wrong.
 
   The group is shown as a **grid of numbered buttons**, laid out like the rack
-  (per row). The colours: **green** = taught (light green = still to teach),
+  (per row). The colours: **green** = taught (light green = still to teach; the
+  second corner is optional),
   **blue** = corrected by hand, **light blue** = calculated, **grey** = not known
   yet. Click a number to see its values in the card. To teach a green one, jog
   there and press **Use current (teach)**.
 
   Check a few numbers with **Go to**. If one is off, jog to it and press **Use
-  current (correct)**; it turns blue and then uses its own values. **Remove
-  correction** goes back to the calculation.
-- **Go to moves:** tick the axes that **Go to** may move. By default that's X and Y
-  only, so lower Z yourself.
+  current (correct)**; it turns blue and then uses its own values. A correction is
+  stored **per axis**: correcting only Z2 keeps X and Y calculated. The values in
+  the card can also be typed and saved with **Save**. **Remove correction** goes
+  back to the calculation.
+- **Ticked axes:** *Go to (ticked)* moves only the ticked axes, and *Use current*
+  takes only the ticked axes. By default that's X and Y only, so lower Z yourself.
+  **← now** next to an axis takes just that axis.
 - Gantry points and groups use each axis's **default move speed** (Sequence
   default speeds).
 

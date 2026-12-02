@@ -16,7 +16,7 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import units
-from axes import GANTRY_AXES, PAGES, SERVOS
+from axes import AXES, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS, PAGES, RODS, SERVOS
 from positions import SpeedsPanel, _limits, _num, _title, current_value, send_goto
 from ui import ScrollColumn, autowrap, row_height
 
@@ -84,6 +84,92 @@ class PositionsPage(ttk.Frame):
         self.after(300, self._tick)
 
 
+class JogBar(ttk.LabelFrame):
+    """Top of every sub-tab: per axis its jog keys, where it is now, the jog SPEED (the same
+    field as on the machine page) and an exact GO TO (type a value, Enter or ▶). The one-press
+    keys of the page (servos, rod, lid) are listed on the right."""
+
+    def __init__(self, parent, app, key, axes):
+        super().__init__(parent, text="Jog & go to  (the keys of this page work here)",
+                         padding=(6, 2))
+        self.app = app
+        self.axes = [a for a in axes if a in app.panels]
+        self.nows, self.gotos = {}, {}
+        for col, ax in enumerate(self.axes):
+            panel = app.panels[ax]
+            f = ttk.Frame(self)
+            f.grid(row=0, column=col, sticky="nw", padx=(0, 18))
+            head = ttk.Frame(f)
+            head.grid(row=0, column=0, columnspan=4, sticky="w")
+            ttk.Label(head, text=_short(ax), font=FONT_B).pack(side="left")
+            ttk.Label(head, text=f"  {KEY_HINTS.get(ax, '')}", foreground="#2a6099").pack(side="left")
+            n = tk.StringVar(value="–")
+            ttk.Label(head, textvariable=n, foreground="#555").pack(side="left", padx=(10, 0))
+            self.nows[ax] = n
+            ttk.Label(f, text="speed").grid(row=1, column=0, sticky="w")
+            sb = ttk.Combobox(f, textvariable=panel.speed_var, width=6,
+                              values=list(panel.speed_box.cget("values")))
+            sb.grid(row=1, column=1, sticky="w", padx=2, pady=1)
+            sb.bind("<<ComboboxSelected>>", lambda e, p=panel: p.on_speed_changed())
+            sb.bind("<Return>", lambda e, p=panel: p.on_speed_changed())
+            ttk.Label(f, text=units.speed_unit(ax), foreground="#666").grid(row=1, column=2,
+                                                                          columnspan=2, sticky="w")
+            ttk.Label(f, text="go to").grid(row=2, column=0, sticky="w")
+            g = tk.StringVar()
+            e = ttk.Entry(f, textvariable=g, width=8)
+            e.grid(row=2, column=1, sticky="w", padx=2, pady=1)
+            e.bind("<Return>", lambda ev, a=ax: self.go(a))
+            ttk.Label(f, text=units.unit(ax), foreground="#666").grid(row=2, column=2, sticky="w")
+            ttk.Button(f, text="▶", width=3, command=lambda a=ax: self.go(a)).grid(
+                row=2, column=3, sticky="w", padx=(2, 0))
+            self.gotos[ax] = g
+        # one-press keys of this page (servos, rod, lid)
+        acts = KEY_ACTIONS.get(key, {})
+        devices = []
+        for _, (dev, _) in acts.items():
+            if dev not in devices:
+                devices.append(dev)
+        if devices:
+            names = {**{k: v["title"] for k, v in SERVOS.items()},
+                     **{k: v["title"] for k, v in RODS.items()},
+                     **{k: v["title"] for k, v in LIDS.items()}}
+            txt = "One press:\n" + "\n".join(
+                f"{names.get(d, d).split('  ')[0]}: {KEY_HINTS.get(d, '')}" for d in devices)
+        else:
+            txt = ""
+        right = ttk.Frame(self)                 # one-press keys + the go-to status, no extra row
+        right.grid(row=0, column=len(self.axes), sticky="nw", padx=(10, 0))
+        if txt:
+            ttk.Label(right, text=txt, foreground="#2a6099", justify="left").pack(anchor="w")
+        self.status_var = tk.StringVar(value="")
+        ttk.Label(right, textvariable=self.status_var, foreground="#555").pack(anchor="w")
+
+    def go(self, ax):
+        """Drive one axis to the typed position, at the jog speed shown here."""
+        lo, hi = _limits(ax)
+        v = _num(ax, self.gotos[ax].get().strip(), lo, hi)
+        if v is None:
+            messagebox.showwarning("Go to", f"{ax}: type a position from {units.fmt(ax, lo)} "
+                                            f"to {units.fmt(ax, hi)} {units.unit(ax)}.")
+            return
+        if not self.app.connected():
+            messagebox.showwarning("Go to", "Connect first.")
+            return
+        panel = self.app.panels[ax]
+        if panel.apply_speed() and self.app.send(f"{ax} G {units.to_steps(ax, v)}"):
+            self.status_var.set(f"{ax} going to {units.fmt(ax, v)} {units.unit(ax)}…")
+        self.app.root.after_idle(self.app._focus_window)    # keys work again at once
+
+    def update_live(self):
+        for ax in self.axes:
+            live = _live(self.app, ax)
+            self.nows[ax].set(f"now {live} {units.unit(ax)}" if live != "–" else "now –")
+
+
+def _short(ax):
+    return AXES[ax]["title"].split("  ")[0] if ax in AXES else ax
+
+
 class Section(ttk.Frame):
     """One machine page's positions: the views (sub-tabs on the gantry) + default speeds."""
 
@@ -95,6 +181,9 @@ class Section(ttk.Frame):
         listed = [a for a in axes if a not in GANTRY_AXES and a in store.data]
         self.views = []
         self.sub = None
+        self.jog = JogBar(self, app, key, axes)
+        self.jog.pack(side="top", fill="x", pady=(0, 6))
+        self.views.append(self.jog)
         # default speeds: on the gantry their own inner tab (three tab rows leave little
         # height); elsewhere at the bottom, packed first so the list shrinks, not these
         speed_axes = [a for a in axes if a in store.defaults or a in store.data]
@@ -166,36 +255,32 @@ class ListView(ttk.Frame):
             row=0, column=0, columnspan=4, sticky="w", pady=(0, 2))
         self.axis_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.axis_var, foreground="#666").grid(
-            row=1, column=0, columnspan=4, sticky="w", pady=(0, 8))
-        ttk.Label(card, text="Value", font=FONT_B).grid(row=2, column=0, sticky="w")
+            row=1, column=0, columnspan=4, sticky="w", pady=(0, 6))
+        bf = ttk.Frame(card)                       # buttons first: always visible
+        bf.grid(row=2, column=0, columnspan=4, sticky="w", pady=(0, 10))
+        for text, cmd in (("Use current", self.use_current), ("Go to", self.go_to),
+                          ("Save", self.save), ("Add new…", self.add_new), ("Remove", self.remove)):
+            ttk.Button(bf, text=text, command=cmd).pack(side="left", padx=(0, 4))
+        ttk.Label(card, text="Value", font=FONT_B).grid(row=12, column=0, sticky="w")
         self.val_var = tk.StringVar()
         ttk.Entry(card, textvariable=self.val_var, font=FONT_V, width=10).grid(
-            row=2, column=1, sticky="w", padx=6)
+            row=12, column=1, sticky="w", padx=6)
         self.unit_var = tk.StringVar()
-        ttk.Label(card, textvariable=self.unit_var).grid(row=2, column=2, sticky="w")
+        ttk.Label(card, textvariable=self.unit_var).grid(row=12, column=2, sticky="w")
         self.now_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.now_var, foreground="#2a6099").grid(
-            row=3, column=1, columnspan=3, sticky="w", padx=6)
-        ttk.Label(card, text="Speed", font=FONT_B).grid(row=4, column=0, sticky="w", pady=(8, 0))
+            row=13, column=1, columnspan=3, sticky="w", padx=6)
+        ttk.Label(card, text="Speed", font=FONT_B).grid(row=14, column=0, sticky="w", pady=(8, 0))
         self.speed_var = tk.StringVar()
         self.speed_entry = ttk.Entry(card, textvariable=self.speed_var, font=FONT_V, width=10)
-        self.speed_entry.grid(row=4, column=1, sticky="w", padx=6, pady=(8, 0))
+        self.speed_entry.grid(row=14, column=1, sticky="w", padx=6, pady=(8, 0))
         self.sunit_var = tk.StringVar()
-        ttk.Label(card, textvariable=self.sunit_var).grid(row=4, column=2, sticky="w", pady=(8, 0))
+        ttk.Label(card, textvariable=self.sunit_var).grid(row=14, column=2, sticky="w", pady=(8, 0))
         ttk.Label(card, text="Empty speed = the axis' default speed (below).",
-                  foreground="#777").grid(row=5, column=0, columnspan=4, sticky="w")
-        bf = ttk.Frame(card)
-        bf.grid(row=6, column=0, columnspan=4, sticky="w", pady=(12, 0))
-        for text, cmd in (("Use current", self.use_current), ("Go to", self.go_to),
-                          ("Save", self.save)):
-            ttk.Button(bf, text=text, command=cmd).pack(side="left", padx=(0, 4))
-        bf2 = ttk.Frame(card)
-        bf2.grid(row=7, column=0, columnspan=4, sticky="w", pady=(4, 0))
-        ttk.Button(bf2, text="Add new…", command=self.add_new).pack(side="left", padx=(0, 4))
-        ttk.Button(bf2, text="Remove", command=self.remove).pack(side="left")
+                  foreground="#777").grid(row=15, column=0, columnspan=4, sticky="w")
         self.status_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.status_var, foreground="#555", wraplength=330).grid(
-            row=8, column=0, columnspan=4, sticky="w", pady=(10, 0))
+            row=18, column=0, columnspan=4, sticky="w", pady=(10, 0))
         self.sel = None                         # (axis, name)
         self.store.listeners.append(self.refresh)
         self.refresh()
@@ -367,10 +452,10 @@ class PointsView(ttk.Frame):
             row=0, column=0, columnspan=5, sticky="w", pady=(0, 6))
         bf = ttk.Frame(card)                       # buttons first: always visible
         bf.grid(row=1, column=0, columnspan=5, sticky="w", pady=(0, 10))
-        for text, cmd in (("Use current (all)", self.use_all), ("Go to", self.go_to),
+        for text, cmd in (("Use current (ticked)", self.use_all), ("Go to (ticked)", self.go_to),
                           ("Save", self.save), ("Add new…", self.add_new), ("Remove", self.remove)):
             ttk.Button(bf, text=text, command=cmd).pack(side="left", padx=(0, 4))
-        for col, text in enumerate(("", "Value (mm)", "", "Now", "")):
+        for col, text in enumerate(("", "Value (mm)", "", "Now", "Ticked")):
             ttk.Label(card, text=text, foreground="#666").grid(row=2, column=col, sticky="w")
         self.vals, self.nows, self.go = {}, {}, {}
         for i, ax in enumerate(axes, start=3):
@@ -379,19 +464,20 @@ class PointsView(ttk.Frame):
             ttk.Entry(card, textvariable=v, font=FONT_V, width=9).grid(row=i, column=1, padx=4, pady=2)
             self.vals[ax] = v
             ttk.Button(card, text="← now", width=6,
-                       command=lambda a=ax: self.use_one(a)).grid(row=i, column=2, padx=2)
+                       command=lambda a=ax: self.use_one(a, save=True)).grid(row=i, column=2, padx=2)
             n = tk.StringVar(value="–")
             ttk.Label(card, textvariable=n, foreground="#2a6099", width=8).grid(row=i, column=3, sticky="w")
             self.nows[ax] = n
             g = tk.BooleanVar(value=ax in ("X", "Y"))
-            ttk.Checkbutton(card, text="go", variable=g).grid(row=i, column=4, sticky="w")
+            ttk.Checkbutton(card, variable=g).grid(row=i, column=4)
             self.go[ax] = g
         r = len(axes) + 3
         self.status_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.status_var, foreground="#555", wraplength=420).grid(
             row=r, column=0, columnspan=5, sticky="w", pady=(8, 0))
-        ttk.Label(card, text="Empty = this point doesn't use that axis.  'go' = the axes Go to "
-                             "moves (X + Y by default: lower Z yourself).",
+        ttk.Label(card, text="Ticked axes: Use current takes only those, Go to moves only "
+                             "those (X + Y by default: lower Z yourself). ← now = take that one "
+                             "axis. Typed values: Save. Empty = the point doesn't use that axis.",
                   foreground="#777", wraplength=420).grid(row=r + 1, column=0, columnspan=5,
                                                          sticky="w", pady=(4, 0))
         self.sel = None
@@ -469,26 +555,48 @@ class PointsView(ttk.Frame):
                 self._write(self.sel, vals)
                 self.status_var.set("Saved ✔")
 
-    def use_one(self, ax):
+    def _set_one(self, ax, v):
+        """Store ONE axis of the selected point; the other axes keep their stored value."""
+        e = self.store._entry(ax, self.sel)
+        if e is None:
+            e = [self.sel, None, None]
+            self.store.data.setdefault(ax, []).append(e)
+        e[1] = v
+
+    def use_one(self, ax, save=False):
+        """← now: this axis = where it is now (saved at once; the other axes are kept)."""
+        if save and not self._need():
+            return
         if not self.app.connected():
             messagebox.showwarning("Positions", "Connect first.")
             return
         v = current_value(self.app, ax)
-        if v is not None:
-            self.vals[ax].set(units.fmt(ax, v))
-            self.status_var.set(f"{ax} = current position. Press Save to keep it.")
+        if v is None:
+            return
+        self.vals[ax].set(units.fmt(ax, v))
+        if save:
+            self._set_one(ax, v)
+            self.store.changed()
+            self.status_var.set(f"{ax} saved = {units.fmt(ax, v)} mm (the other axes are unchanged) ✔")
 
     def use_all(self):
+        """Use current for the TICKED axes only."""
         if not self._need():
             return
         if not self.app.connected():
             messagebox.showwarning("Positions", "Connect first.")
             return
-        for ax in self.axes:
-            self.use_one(ax)
-        self.save()
-        self.status_var.set("Saved the current X / Y / Z1 / Z2. Clear a value the point "
-                            "doesn't need, then Save.")
+        axes = [ax for ax in self.axes if self.go[ax].get()]
+        if not axes:
+            messagebox.showwarning("Use current", "Tick the axes to take first.")
+            return
+        for ax in axes:
+            v = current_value(self.app, ax)
+            if v is not None:
+                self._set_one(ax, v)
+                self.vals[ax].set(units.fmt(ax, v))
+        self.store.changed()
+        self.status_var.set(f"Saved the current {' / '.join(axes)} ✔ (the other axes are unchanged)")
 
     def go_to(self):
         if not self._need():
@@ -569,6 +677,8 @@ class GroupsView(ttk.Frame):
                          command=self._per_row_changed)
         sp.pack(side="left")
         sp.bind("<Return>", lambda e: self._per_row_changed())
+        self.fit_var = tk.StringVar(value="")             # how well the taught numbers fit
+        ttk.Label(top, textvariable=self.fit_var, foreground="#2a6099").pack(side="left", padx=(16, 0))
         lg = ttk.Frame(top)
         lg.pack(side="right")
         for color, text in ((C_TAUGHT, "taught"), (C_FIX, "corrected"), (C_CALC, "calculated"),
@@ -595,34 +705,37 @@ class GroupsView(ttk.Frame):
             row=1, column=0, columnspan=4, sticky="w", pady=(0, 6))
         bf = ttk.Frame(card)                       # buttons first: always visible
         bf.grid(row=2, column=0, columnspan=4, sticky="w", pady=(0, 10))
-        ttk.Button(bf, text="Go to", command=self.go_to).pack(side="left", padx=(0, 4))
+        ttk.Button(bf, text="Go to (ticked)", command=self.go_to).pack(side="left", padx=(0, 4))
         self.b_use = ttk.Button(bf, text="Use current", command=self.use_current)
         self.b_use.pack(side="left", padx=(0, 4))
+        ttk.Button(bf, text="Save", command=self.save).pack(side="left", padx=(0, 4))
         self.b_clear = ttk.Button(bf, text="Remove correction", command=self.clear)
         self.b_clear.pack(side="left")
-        for col, text in enumerate(("", "Value (mm)", "Now", "")):
+        for col, text in enumerate(("", "Value (mm)", "", "Now", "Ticked")):
             ttk.Label(card, text=text, foreground="#666").grid(row=3, column=col, sticky="w")
         self.vals, self.nows, self.go = {}, {}, {}
         for i, ax in enumerate(axes, start=4):
             ttk.Label(card, text=ax, font=FONT_B, width=3).grid(row=i, column=0, sticky="w")
             v = tk.StringVar()
-            ttk.Label(card, textvariable=v, font=FONT_V, width=9, anchor="e").grid(
+            ttk.Entry(card, textvariable=v, font=FONT_V, width=9, justify="right").grid(
                 row=i, column=1, padx=4, pady=2)
             self.vals[ax] = v
+            ttk.Button(card, text="← now", width=6,
+                       command=lambda a=ax: self.use_current([a])).grid(row=i, column=2, padx=2)
             n = tk.StringVar(value="–")
-            ttk.Label(card, textvariable=n, foreground="#2a6099", width=8).grid(row=i, column=2, sticky="w")
+            ttk.Label(card, textvariable=n, foreground="#2a6099", width=8).grid(row=i, column=3, sticky="w")
             self.nows[ax] = n
             g = tk.BooleanVar(value=ax in ("X", "Y"))
-            ttk.Checkbutton(card, text="go", variable=g).grid(row=i, column=3, sticky="w")
+            ttk.Checkbutton(card, variable=g).grid(row=i, column=4)
             self.go[ax] = g
         r = len(axes) + 4
         self.status_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.status_var, foreground="#555", wraplength=380).grid(
-            row=r + 1, column=0, columnspan=4, sticky="w", pady=(10, 0))
-        hl = ttk.Label(self, text="Teach the 3 green numbers (jog there, select, Use current): "
-                             "number 1, number 2 and the first of row 2. All others are "
-                             "calculated. A number that is off: select it, jog there, Use "
-                             "current (it turns blue).",
+            row=r + 1, column=0, columnspan=5, sticky="w", pady=(10, 0))
+        hl = ttk.Label(self, text="Teach the green numbers: select, jog there, Use current. "
+                             "Corner 1 (1, 2, first of row 2) is enough; also teaching the "
+                             "opposite corner makes every number a best fit through all six. "
+                             "Still off? Correct that number the same way (blue).",
                   foreground="#666", wraplength=900)
         hl.pack(fill="x", pady=(6, 0), before=body)           # one line above the grid
         autowrap(hl, self)
@@ -635,8 +748,7 @@ class GroupsView(ttk.Frame):
         return g if g in self.store.groups else None
 
     def _teach_key(self, g, n):
-        n1, n2, nr = self.store.teach_numbers(g)
-        return {n1: "p1", n2: "p2", nr: "row2"}.get(n)
+        return {num: key for key, num in self.store.teach_map(g).items()}.get(n)
 
     def _kind(self, g, n):
         if self._teach_key(g, n):
@@ -681,7 +793,24 @@ class GroupsView(ttk.Frame):
             b.grid(row=row, column=col, padx=1, pady=1)
             self.buttons[n] = b
         self.grid_scroll.fit_width()
+        self._show_fit(g)
         self.select(min(self.num, grp["count"]), redraw=False)
+
+    def _show_fit(self, g):
+        grp = self.store.groups[g]
+        tm = self.store.teach_map(g)
+        done = sum(1 for k in tm if any(grp[k].get(a) is not None for a in self.axes))
+        corner_b = any(any(grp[k].get(a) is not None for a in self.axes)
+                       for k in ("q1", "q2", "qrow") if k in tm)
+        txt = f"taught {done} of {len(tm)}"
+        mis = [(a, self.store.group_misfit(g, a)) for a in self.axes]
+        mis = [(a, m) for a, m in mis if m is not None]
+        if mis:
+            txt += " · best fit, taught points off by up to " + ", ".join(
+                f"{a} {m:.2f}" for a, m in mis) + " mm"
+        elif not corner_b:
+            txt += " · corner 1 only (teach the other corner for more accuracy)"
+        self.fit_var.set(txt)
 
     def select(self, n, redraw=True):
         g = self._group()
@@ -712,28 +841,64 @@ class GroupsView(ttk.Frame):
             self.nows[ax].set(_live(self.app, ax))
 
     # ------------------------------------------------------------- buttons
-    def _current_all(self):
+    def use_current(self, axes=None):
+        """The current position of the TICKED axes (or of `axes`, from ← now)."""
+        g = self._group()
+        if not g:
+            return
+        axes = axes or [ax for ax in self.axes if self.go[ax].get()]
+        if not axes:
+            messagebox.showwarning("Use current", "Tick the axes to take first.")
+            return
         if not self.app.connected():
             messagebox.showwarning("Positions", "Connect first.")
-            return None
-        vals = {ax: current_value(self.app, ax) for ax in self.axes}
+            return
+        vals = {ax: current_value(self.app, ax) for ax in axes}
         if any(v is None for v in vals.values()):
             messagebox.showwarning("Positions", "The current position isn't known.")
-            return None
-        return vals
-
-    def use_current(self):
-        g = self._group()
-        vals = self._current_all() if g else None
-        if not vals:
             return
+        what = self._store_axes(g, vals)
+        self.select(self.num, redraw=False)
+        self.status_var.set(f"Number {self.num}: {' / '.join(axes)} {what} = current position ✔")
+
+    def save(self):
+        """Typed values: the axes that changed are stored (as teach or correction)."""
+        g = self._group()
+        if not g:
+            return
+        vals = {}
+        for ax in self.axes:
+            txt = self.vals[ax].get().strip()
+            old = self.store.group_value(g, self.num, ax)
+            if txt in ("", "–"):
+                v = None
+            else:
+                v = _num(ax, txt, -units.pos_limit(ax), units.pos_limit(ax))
+                if v is None:
+                    messagebox.showwarning("Positions", f"{ax} must be a number (mm).")
+                    return
+            if (v is None) != (old is None) or (v is not None and abs(v - old) > 1e-6):
+                vals[ax] = v
+        if not vals:
+            self.status_var.set("Nothing changed.")
+            return
+        what = self._store_axes(g, vals)
+        self.select(self.num, redraw=False)
+        self.status_var.set(f"Number {self.num}: {' / '.join(vals)} {what} ✔")
+
+    def _store_axes(self, g, vals):
+        """Store some axes of the selected number (teach or correction); the other axes keep
+        what they have. A correction stores only the axes that differ from the calculation."""
         key = self._teach_key(g, self.num)
         if key:
-            self.store.set_teach(g, key, vals)
-            self.status_var.set(f"Number {self.num} taught ✔")
-        else:
-            self.store.set_fix(g, self.num, vals)
-            self.status_var.set(f"Number {self.num} corrected to the current position ✔")
+            self.store.set_teach(g, key, {**self.store.groups[g][key], **vals})
+            return "taught"
+        fix = dict(self.store.groups[g]["fix"].get(str(self.num), {}))
+        for ax, v in vals.items():
+            calc = self.store.group_calc(g, self.num, ax)
+            fix[ax] = None if calc is not None and v is not None and abs(v - calc) < 1e-6 else v
+        self.store.set_fix(g, self.num, fix if any(v is not None for v in fix.values()) else None)
+        return "corrected"
 
     def clear(self):
         g = self._group()
