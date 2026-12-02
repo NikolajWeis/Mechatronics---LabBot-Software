@@ -16,7 +16,7 @@ LID SW <open> <closed> | LID DONE | LID ERR <why>
 import tkinter as tk
 from tkinter import ttk
 
-from axes import LIDS
+from axes import KEY_HINTS, LIDS
 
 MAX_MS = 20000
 
@@ -34,7 +34,8 @@ class LidPanel(ttk.LabelFrame):
         self.name = name
         saved = app.settings.get("lids", {}).get(name, {})
         pad = {"padx": 3, "pady": 2}
-        ttk.Label(self, text=d["info"], foreground="#666", wraplength=440).grid(
+        ttk.Label(self, text=f"{d['info']}   ·   keys: {KEY_HINTS[name]}", foreground="#666",
+                  wraplength=440).grid(
             row=0, column=0, columnspan=6, sticky="w", **pad)
 
         self.b_open = ttk.Button(self, text="▲ Open lid", command=lambda: self.run("OPEN"))
@@ -67,7 +68,7 @@ class LidPanel(ttk.LabelFrame):
             _dot(c, "#bbbbbb")
             self.dots[key] = c
         self.state_var = tk.StringVar(value="–")
-        ttk.Label(sf, textvariable=self.state_var, font=("Consolas", 11, "bold")).pack(side="left")
+        ttk.Label(sf, textvariable=self.state_var, font=("Consolas", 13, "bold")).pack(side="left")
 
         self.status_var = tk.StringVar(value="Direction not verified yet: try Close first with "
                                              "a hand on Stop.")

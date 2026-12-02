@@ -11,7 +11,9 @@ settings.json by the main window.
 import tkinter as tk
 from tkinter import messagebox, ttk
 
-from axes import AXES, HOMING_SPEED_PRESETS, KEY_HINTS, MAX_SPEED, SPEED_PRESETS
+import units
+from axes import (AXES, HOMING_SPEED_PRESETS, HOMING_SPEED_PRESETS_MM, KEY_HINTS, MAX_SPEED,
+                  SPEED_PRESETS, SPEED_PRESETS_MM)
 
 
 def read_int(var: tk.StringVar, name: str, minimum: int, maximum: int):
@@ -27,6 +29,18 @@ def read_int(var: tk.StringVar, name: str, minimum: int, maximum: int):
     return value
 
 
+def read_num(axis, var: tk.StringVar, name: str, minimum, maximum, quiet=False):
+    """Like read_int, in the axis' unit (a float for mm axes). None if invalid."""
+    value = units.number(axis, var.get())
+    if value is None or not minimum - 1e-9 <= value <= maximum + 1e-9:
+        if not quiet:
+            messagebox.showwarning(
+                "Invalid input", f"{name} must be a number between {units.fmt(axis, minimum)} "
+                                 f"and {units.fmt(axis, maximum)} ({units.unit(axis)}).")
+        return None
+    return value
+
+
 class AxisPanel(ttk.LabelFrame):
     def __init__(self, parent, app, name: str):
         d = AXES[name]
@@ -34,6 +48,13 @@ class AxisPanel(ttk.LabelFrame):
         self.app = app
         self.name = name
         self.d = d
+        self.mm = units.is_mm(name)          # gantry axes: mm and mm/s (firmware: steps)
+        self.pos_steps = 0                   # last reported position, in steps
+        lo, hi = units.speed_limits(name)
+        speed_presets = ([p for p in SPEED_PRESETS_MM if float(p) <= hi] if self.mm
+                         else SPEED_PRESETS)
+        home_presets = ([p for p in HOMING_SPEED_PRESETS_MM if float(p) <= hi] if self.mm
+                        else HOMING_SPEED_PRESETS)
         s = app.axis_settings(name)
         pad = {"padx": 3, "pady": 2}
 
@@ -44,25 +65,27 @@ class AxisPanel(ttk.LabelFrame):
         self.b_back = ttk.Button(self, text=f"◀ {d['back']}", width=11, command=lambda: self.run("B"))
         self.b_back.grid(row=1, column=0, sticky="ew", **pad)
         self.b_stop = tk.Button(self, text="STOP", command=self.stop, bg="#d9534f", fg="white",
-                                font=("Segoe UI", 9, "bold"), activebackground="#c9302c")
+                                font=("Segoe UI", 11, "bold"), activebackground="#c9302c")
         self.b_stop.grid(row=1, column=1, sticky="ew", **pad)
         self.b_fwd = ttk.Button(self, text=f"{d['fwd']} ▶", width=11, command=lambda: self.run("F"))
         self.b_fwd.grid(row=1, column=2, sticky="ew", **pad)
         self.pos_var = tk.StringVar(value="0")
-        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 16, "bold"),
+        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 18, "bold"),
                   width=9, anchor="e").grid(row=1, column=3, columnspan=2, sticky="e", **pad)
         self.b_zero = ttk.Button(self, text="Zero", width=6, command=self.zero)
         self.b_zero.grid(row=1, column=5, sticky="ew", **pad)
 
-        # --- row 2: speed / homing
-        ttk.Label(self, text="Speed:").grid(row=2, column=0, sticky="e", **pad)
+        # --- row 2: speed / homing (mm/s on the gantry axes, steps/s otherwise)
+        su = " mm/s" if self.mm else ""
+        ttk.Label(self, text=f"Speed{su}:").grid(row=2, column=0, sticky="e", **pad)
         self.speed_var = tk.StringVar(value=s["speed"])
-        self.speed_box = ttk.Combobox(self, textvariable=self.speed_var, width=7, values=SPEED_PRESETS)
+        self.speed_box = ttk.Combobox(self, textvariable=self.speed_var, width=7, values=speed_presets)
         self.speed_box.grid(row=2, column=1, sticky="w", **pad)
-        ttk.Label(self, text="Home speed:").grid(row=2, column=2, sticky="e", **pad)
+        ttk.Label(self, text=f"Home{su}:" if self.mm else "Home speed:").grid(
+            row=2, column=2, sticky="e", **pad)
         self.home_speed_var = tk.StringVar(value=s["home_speed"])
         self.home_box = ttk.Combobox(self, textvariable=self.home_speed_var, width=6,
-                                     values=HOMING_SPEED_PRESETS)
+                                     values=home_presets)
         self.home_box.grid(row=2, column=3, sticky="w", **pad)
         self.b_home = ttk.Button(self, text="⌂ Home", command=self.home)
         self.b_home.grid(row=2, column=4, columnspan=2, sticky="ew", **pad)
@@ -93,8 +116,8 @@ class AxisPanel(ttk.LabelFrame):
             hp_controls = [e1, e2, self.b_home_pos]
             r += 1
 
-        # --- steps
-        ttk.Label(self, text="Steps:").grid(row=r, column=0, sticky="e", **pad)
+        # --- steps (mm on the gantry axes)
+        ttk.Label(self, text="Step mm:" if self.mm else "Steps:").grid(row=r, column=0, sticky="e", **pad)
         self.steps_var = tk.StringVar(value=s["steps"])
         self.steps_entry = ttk.Entry(self, textvariable=self.steps_var, width=9)
         self.steps_entry.grid(row=r, column=1, sticky="w", **pad)
@@ -150,6 +173,8 @@ class AxisPanel(ttk.LabelFrame):
         s = dict(speed=self.speed_var.get(), home_speed=self.home_speed_var.get(),
                  steps=self.steps_var.get(), invert=self.invert_var.get(),
                  home_dir=self.home_dir_var.get(), limit=self.limit_var.get())
+        if self.mm:
+            s["unit"] = "mm"             # speed / home_speed / steps are mm(/s), not steps
         if self.has_home_pos:
             s.update(pos_steps=self.pos_steps_var.get(), pos_speed=self.pos_speed_var.get())
         return s
@@ -165,7 +190,7 @@ class AxisPanel(ttk.LabelFrame):
             except ValueError:
                 return None
             return v if lo <= v <= hi else None
-        hs = get(self.home_speed_var, "homing speed", 1, MAX_SPEED)
+        hs = self._speed(self.home_speed_var, "homing speed", quiet)   # -> steps/s
         n = get(self.pos_steps_var, "steps after home", -10_000_000, 10_000_000)
         v = get(self.pos_speed_var, "speed after home", 1, MAX_SPEED)
         return None if None in (hs, n, v) else (hs, n, v)
@@ -182,23 +207,19 @@ class AxisPanel(ttk.LabelFrame):
             w.configure(state="normal" if on else "disabled")
 
     # ------------------------------------------------------------- commands
+    def _speed(self, var, what, quiet=False):
+        """A speed field in the axis' unit -> steps/s, or None if invalid."""
+        lo, hi = units.speed_limits(self.name)
+        v = read_num(self.name, var, f"{self.name} {what}", lo, hi, quiet=quiet)
+        return None if v is None else max(1, units.to_sps(self.name, v))
+
     def apply_speed(self, quiet=False) -> bool:
-        if quiet:
-            try:
-                sps = int(float(self.speed_var.get()))
-            except ValueError:
-                return False
-            if not 1 <= sps <= MAX_SPEED:
-                return False
-        else:
-            sps = read_int(self.speed_var, f"{self.name} speed", 1, MAX_SPEED)
-            if sps is None:
-                return False
-        return self.app.send(f"{self.name} V {sps}")
+        sps = self._speed(self.speed_var, "speed", quiet)
+        return sps is not None and self.app.send(f"{self.name} V {sps}")
 
     def on_speed_changed(self):
         self.apply_speed()
-        read_int(self.home_speed_var, f"{self.name} homing speed", 1, MAX_SPEED)
+        self._speed(self.home_speed_var, "homing speed")
         self.app.save_settings()
         self.app.root.focus_set()
 
@@ -224,13 +245,14 @@ class AxisPanel(ttk.LabelFrame):
             error=not ok)).start()
 
     def step(self, sign):
-        n = read_int(self.steps_var, f"{self.name} steps", 1, 10_000_000)
+        n = read_num(self.name, self.steps_var, f"{self.name} step", 1 / units.spm(self.name),
+                     units.pos_limit(self.name))
         if n is not None and self.apply_speed():
-            self.app.send(f"{self.name} M {sign * n}")
+            self.app.send(f"{self.name} M {sign * max(1, units.to_steps(self.name, n))}")
             self.app.save_settings()
 
     def home(self):
-        hs = read_int(self.home_speed_var, f"{self.name} homing speed", 1, MAX_SPEED)
+        hs = self._speed(self.home_speed_var, "homing speed")
         if hs is not None:
             self.status("Homing…")
             self.app.send(f"{self.name} H {hs}")
@@ -265,7 +287,11 @@ class AxisPanel(ttk.LabelFrame):
         """words = the reply after the axis name, e.g. ['POS', '120']."""
         kind = words[0] if words else ""
         if kind == "POS" and len(words) > 1:
-            self.pos_var.set(words[1])
+            try:
+                self.pos_steps = int(words[1])
+            except ValueError:
+                return
+            self.pos_var.set(units.fmt(self.name, units.from_steps(self.name, self.pos_steps)))
         elif kind == "SWITCH":
             self.set_switches(words[1:])
         elif kind == "HOMED":

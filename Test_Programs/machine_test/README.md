@@ -6,22 +6,49 @@ page per subsystem:
 | Page | Axes | Keys (hold to jog, release = stop) |
 |---|---|---|
 | **Main Control** (first tab) | none: it runs a **sequence of the other pages' saved sequences** | – |
-| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper) | ← / → = X, ↑ / ↓ = Y, **U / D** = the Z picked with the Z1/Z2 selector |
+| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), gripper jaw + rod | ← / → = X, ↑ / ↓ = Y, **Q / A** = Z1 up / down, **W / S** = Z2 up / down. One press: **E / D** = gripper jaw open / close, **R / F** = gripper rod extend / retract |
 | **Tray carrier & collector** | tray carrier, tray collector | ← / → = carrier, ↑ / ↓ = collector |
-| **Shakers, Pump & TubeOpener** | tube shaker, excenter shaker, pump (plunger), **tube opener (servo)** | ← / → = tube shaker, ↑ / ↓ = excenter shaker; the pump uses buttons only |
+| **Shakers, Pump & TubeOpener** | tube shaker, excenter shaker, pump (plunger), **tube opener (servo)**, centrifuge lid | ← / → = tube shaker, ↑ / ↓ = excenter shaker, **Q / A** = pump suck / blow. One press: **W / S** = tube opener open / close, **E / D** = centrifuge lid open / close |
+
+**One-press keys** (servos, rod, lid) send their command once per press. Holding
+the key doesn't repeat it. The servo keys go to the named positions *Gripper
+Open/Closed* and *TubeOpener Open/Closed*, so editing those angles changes what
+the key does. The rod uses the panel's time and speed, and the lid the panel's
+timeout. Keys don't act while you type in a field. On the **Positions** tab, the
+keys of the open sub-tab's page work.
+
+**Pump: Suck / Blow.** The pump buttons are **◀ Blow** and **Suck ▶**. Suck =
+forward (away from the home switch), the same as the previous group's aspirate
+(+mm). **Not yet checked on our pump:** if Suck pushes, tick *Invert direction*
+on the pump panel.
 
 **Esc = STOP ALL** on every page.
 
-Each axis page is split into **three equal columns**: the axis controls
-(stacked), the sequence, and the positions with the speeds. That needs a window
-about 1850 px wide; on a bigger screen each column fills a third.
+**Units (since 2026-12-02).** The gantry axes **X, Y, Z1, Z2 and the pump** use
+**mm** and **mm/s** everywhere in the GUI: the panels, positions, sequences and
+speeds. The tray carrier, tray collector and shakers stay in **steps**.
+- The firmware still works in steps. The GUI converts with `STEPS_PER_MM` in
+  `gui/axes.py`: X/Y 100, Z1/Z2/pump 400 at 1/16 step, the same as the previous
+  group.
+- Old saved speeds and positions of these axes are **converted once**, the first
+  time the new GUI starts on a machine.
+- Sequence files written before this with gantry or pump rows in steps would now
+  be read as mm. There were none.
+
+Each axis page is split into **two equal halves**: the axis controls (stacked,
+they scroll when taller than the window) and the sequence.
 
 Each axis page has:
 - run / step / stop for each axis;
 - **homing** on that axis's own endstop, like `stepper_test`;
 - **Invert direction** and **Home toward**, saved between sessions;
-- a **Positions** list (named GOTO targets) and default speeds;
 - a **sequence** (queue) that can be saved as CSV.
+
+All named positions and default speeds are on their own **Positions** tab (the
+last tab), with one sub-tab per page. See [Named positions](#named-positions-the-positions-tab).
+
+**Text size.** All text is two points bigger than Tk's default, for the big
+screen. The sequence tables grow with the window. Change `FONT_STEP` in `gui/ui.py` to adjust it.
 
 The **Main Control** page chains those saved sequences into a full run. See
 [Main Control](#main-control-a-sequence-of-sequences).
@@ -174,7 +201,7 @@ Esc stops it. The orders are in `PAGE_HOME_ORDER` in `gui/axes.py`.
 
 | Control | What it does |
 |---|---|
-| **Open / Closed / Load / unload** | One button per **named position** of the servo (`TubeOpener Open`, `TubeOpener Closed`, `TubeOpener Load / unload`). Each button shows its angle. Edit the angles in the page's **Positions** list; a `SERVO` row that names the position uses the same angle. The first time, the angles are taken from the old preset boxes |
+| **Open / Closed / Load / unload** | One button per **named position** of the servo (`TubeOpener Open`, `TubeOpener Closed`, `TubeOpener Load / unload`). Each button shows its angle. Edit the angles on the **Positions** tab (Shakers sub-tab); a `SERVO` row that names the position uses the same angle. The first time, the angles are taken from the old preset boxes |
 | **Angle + Set** (or Enter) | Turn the servo to any angle from 0 to 120° |
 | **Release (off)** | Stop the pulses, so the servo goes limp |
 | Angle display | The last commanded angle, or "off" |
@@ -215,7 +242,7 @@ This works like the previous group's `Centrifuge.cpp`.
 **Jaw** (mini servo 1, **J9**, Teensy pin 28, 5 V from the board):
 - It works like the tube opener: one button per named position, **Gripper Open**
   (60°) and **Gripper Closed** (66°). Those are the previous group's values.
-- Edit the angles in the **Servo positions** list under the gantry positions.
+- Edit the angles on the **Positions** tab → Gantry & toolhead → **Servo angles**.
 - There's also a free angle box (0–90°) and **Release (off)**.
 - In sequences, use `SERVO GRIP` with an angle or a named position.
 
@@ -237,7 +264,7 @@ window.
 **Remembered between sessions** (`gui/settings.json`, loaded at start):
 - per axis: speed, home speed, steps, **Invert direction**, **Home toward**,
   "Stop at switch";
-- the U/D selector, the last COM port, the open page and the window size;
+- the last COM port, the open page and the window size;
 - each page's **sequence table** and Repeat value, and the **Main Control**
   table. CSV files are still the way to keep several sequences.
 
@@ -285,8 +312,26 @@ the cap fully open, put a `WAIT` in the same step, e.g. `SERVO TUBE 120` +
 `WAIT 1500`. The previous group waited 1.5 s after opening and 2 s after
 closing.
 
-**Named positions (every axis page).** The **Positions** list to the right of
-the sequence holds named positions, saved in `gui/positions.json`:
+### Named positions: the Positions tab
+
+The **Positions** tab holds every named position and the default speeds, saved in
+`gui/positions.json`. It has one sub-tab per machine page:
+- **Gantry & toolhead:** three inner tabs, **Points**, **Numbered groups** and
+  **Servo angles** (the gripper).
+- **Tray carrier & collector** and **Shakers, Pump & TubeOpener:** one list,
+  grouped by axis.
+
+Every view is a **list on the left** and a **card on the right** for the selected
+entry. The card shows the stored value, the axis's live position (**now**) and
+the buttons. A name without a value is shown in **orange**. The **Default
+speeds** table is at the bottom of each sub-tab (on the Gantry sub-tab it's
+its own inner tab, **Default speeds**).
+
+**The jog keys work on the Positions tab**, for the page of the sub-tab you're on
+(the gantry keys on the Gantry sub-tab, and so on). So you can jog to a spot and
+press **Use current** without changing tabs.
+
+The default names:
 - **Tray page:**
   - the collector has **Collect** and **Wait for carrier**;
   - the carrier has **Tray 1–4 position 1/2**.
@@ -301,8 +346,9 @@ New default names are added to an existing `positions.json` once. The file
 remembers them under `seeded`, so a name you remove stays removed. Your own
 entries and values are never changed.
 
-**Gantry positions.** The gantry panel has two tabs:
-- **Points:** one name with a value for **X, Y, Z1 and Z2**. The defaults are:
+**Gantry positions.**
+- **Points:** a table with one name per row and a value for **X, Y, Z1 and Z2**
+  (mm). The defaults are:
   - TubeShaker tube position, ExcenterShaker tube position;
   - Pipette dismount position 1/2;
   - Buffer (CD2) solution pipette position;
@@ -310,9 +356,9 @@ entries and values are never changed.
     analysis position;
   - Centrifuge mounting position.
 
-  Select a point, jog there **after homing**, and press **Use current** (all four
-  axes), or type the values and press **Set**. Leave a value empty if the point
-  doesn't use that axis.
+  Select a point, jog there **after homing**, and press **Use current (all)**
+  (all four axes) or **← now** next to one axis. Or type the values and press
+  **Save**. Leave a value empty if the point doesn't use that axis.
 - **Numbered groups:** **Tray tube position 1–36**, **Pipette tip 1–96** and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a
   row; the defaults 6 / 8 / 8 are guesses, so check them). You teach only **3
@@ -322,9 +368,17 @@ entries and values are never changed.
   3. the first number of row 2.
 
   Every other number is **calculated**, including Z, so a tilted rack (like the
-  previous group's 45° tip rack) works too. Check a few numbers with **Go to**.
-  If one is off, jog to it and press **Correct = current**. That number then uses
-  its own values; **Remove correction** goes back to the calculation.
+  previous group's 45° tip rack) works too.
+
+  The group is shown as a **grid of numbered buttons**, laid out like the rack
+  (per row). The colours: **green** = taught (light green = still to teach),
+  **blue** = corrected by hand, **light blue** = calculated, **grey** = not known
+  yet. Click a number to see its values in the card. To teach a green one, jog
+  there and press **Use current (teach)**.
+
+  Check a few numbers with **Go to**. If one is off, jog to it and press **Use
+  current (correct)**; it turns blue and then uses its own values. **Remove
+  correction** goes back to the calculation.
 - **Go to moves:** tick the axes that **Go to** may move. By default that's X and Y
   only, so lower Z yourself.
 - Gantry points and groups use each axis's **default move speed** (Sequence
@@ -347,16 +401,17 @@ of a number. Choose **Manual** to type a number as before.
 - In the CSV the name goes in the `position` column, with `steps` left empty.
   Files without that column still load.
 
-Buttons in the list:
-- **Set value**: type a number for the selected position.
+Buttons in the card (tray and shaker lists):
+- **Save**: store the value and speed typed in the card.
 - **Use current**: take the axis's position right now. Jog there **after
   homing**, then press it.
-- **Go to**: drive the axis there at the panel's speed, to check the position.
+- **Go to**: drive the axis there, to check the position.
 - **Add new** / **Remove**: add or delete a name. Names can't be renamed,
   because sequences refer to them.
 
-**Speeds.** Every position has a **speed**. Under the list, **Sequence default
-speeds** sets a **home speed** and a **move speed** per axis.
+**Speeds.** Every position has a **speed**. The **Default speeds** table on the
+Positions tab sets a **home speed** and a **move speed** per axis
+(tray axes also **Wait → collect**).
 
 In the sequence editor, the speed has an **auto** tick box, which is ticked by
 default. An auto row (empty speed in the CSV) runs at:
@@ -367,6 +422,21 @@ default. An auto row (empty speed in the CSV) runs at:
 Untick **auto** to type a speed for that one row. Like the positions, auto
 speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 `positions.json` also stores the defaults.
+
+**Arrive together (sync).** In the box next to **auto**, **arrive together**
+makes all `sync` rows of one step **start and finish at the same moment**:
+- The axis that needs longest at its default speed sets the time, and the
+  others are slowed down to match.
+- The tool then moves in a **straight line**, e.g. the 45° tube approach (X and Z2
+  together). This is how the previous group's coordinated `MOVE` worked.
+- Our firmware runs at constant speed, so it's exact.
+- CSV speed: `sync`.
+
+**Offset on a named position.** For a `GOTO` to a named position, the value box
+is an **offset**, e.g. *Tray tube position 1* **+14.142** mm.
+- The editor shows the position's value above the box.
+- The table shows e.g. `→ Tray tube position 1 +14.142 (314.142)`.
+- The offset is in the CSV's `steps` column.
 
 **Which default an auto row uses** (the box next to **auto**, since 2026-12-01):
 
@@ -418,7 +488,7 @@ The tray files `subsequences_for_tray_1-4/tray_N_collect_v2.csv` use this.
 | Folder | Page | Contents |
 |---|---|---|
 | `main_sequences/` | Main Control | Main Control files |
-| `gantry_toolhead/` | Gantry & toolhead | – |
+| `gantry_toolhead/` | Gantry & toolhead | `pick_tube_v1`, `place_tube_v1` (see *Building blocks*) |
 | `tray_carrier_collector/` | Tray carrier & collector | `first_tests/` (`tray_collect_v1`–`v8`, `tray_example`) · `full_sequence/` (`full_sequence_tray_collect_v1`, `v2`) · `subsequences_for_tray_1-4/` (`tray_N_collect_v1`, and `v2` = the same with default speeds, see *Which default an auto row uses*) |
 | `shakers_pump_tubeopener/` | Shakers, Pump & TubeOpener | `first_tests/excenterShaker_v1` |
 
@@ -448,6 +518,39 @@ step,action,axis,steps,speed
 
 Step 1 homes both axes together. Steps 2 and 3 each move one axis. Step 4
 moves the carrier back and lasts at least 0.5 s.
+
+## Previous group's positions and building blocks
+
+**Fill from previous group** (button under the Points table on the Positions tab) loads the
+previous group's calibrated positions.
+- **Source:** their `src/Python code/settings.json` (in mm). Both systems zero each
+  axis on its home switch.
+- **It fills only empty values**, so a value you've taught is never changed. The
+  values are in `PREVIOUS_GROUP_POINTS` / `PREVIOUS_GROUP_TEACH` in `gui/axes.py`.
+- **What it fills:**
+  - Centrifuge mounting, Camera tube mounting, Pipette dismount 1, Buffer (CD2),
+    and **Safe travel height** (Z1 0, Z2 28 mm);
+  - the **Pipette tip** group: first tip, +10 mm in Y, and +7.14 X / −6.86 Z1 per row
+    of the 45° rack.
+- **New points it adds:** Park, Tube opener (gripper / pipette), Old sample tray 1–3
+  (gripper / pipette), Pipette tip tray 2.
+- **Check every position** with **Go to**, slowly and from the safe height, before
+  you use it.
+
+**Building blocks** (`sequences/gantry_toolhead/`), built from their `tube_handler.py`:
+
+| File | What it does (on *Tray tube position 1*) |
+|---|---|
+| `pick_tube_v1` | open the jaw · Z1/Z2 to the safe height · X/Y to the tube **+14.142 mm X** (sync) · Z2 to the tube **−14.142** · **diagonal in** to the tube (X + Z2, sync) · close the jaw · **diagonal out** (−21.213 X, −21.213 Z2, sync) · Z2 to the safe height |
+| `place_tube_v1` | Z1/Z2 to the safe height · X/Y to the tube **−14.142 mm X** · Z2 **−14.142** · **diagonal in** · open the jaw · **diagonal away** (+21.213 X, −21.213 Z2) · Z2 to the safe height |
+
+The 14.142 / 21.213 mm are their 20 / 30 mm at 45°. They assume the same
+directions as their machine (+X away from X home, +Z2 down). **Before the first
+run:**
+- teach *Tray tube position 1* and *Safe travel height*;
+- run it with **low default speeds** and a hand on the E-stop.
+
+Later, `{n}` will replace the "1" so one file works for every tube.
 
 ## Main Control: a sequence of sequences
 

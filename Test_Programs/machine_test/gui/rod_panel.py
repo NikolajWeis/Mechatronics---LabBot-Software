@@ -16,7 +16,7 @@ ROD DONE | ROD ERR <why>
 import tkinter as tk
 from tkinter import ttk
 
-from axes import RODS
+from axes import KEY_HINTS, RODS
 
 MAX_MS = 20000
 
@@ -38,7 +38,7 @@ class RodPanel(ttk.LabelFrame):
         self.d = d
         saved = app.settings.get("rods", {}).get(name, {})
         pad = {"padx": 3, "pady": 2}
-        ttk.Label(self, text=d["info"], foreground="#666").grid(
+        ttk.Label(self, text=f"{d['info']}   ·   keys: {KEY_HINTS[name]}", foreground="#666").grid(
             row=0, column=0, columnspan=6, sticky="w", **pad)
 
         self.ext_var = tk.StringVar(value=str(saved.get("ext_ms", d["ext_ms"])))
@@ -71,7 +71,7 @@ class RodPanel(ttk.LabelFrame):
         self.b_stop.grid(row=1, column=5, rowspan=2, sticky="ns", **pad)
 
         self.state_var = tk.StringVar(value="–")
-        ttk.Label(self, textvariable=self.state_var, font=("Consolas", 12, "bold")).grid(
+        ttk.Label(self, textvariable=self.state_var, font=("Consolas", 14, "bold")).grid(
             row=3, column=0, sticky="w", **pad)
         self.status_var = tk.StringVar(value=f"Timed: no rod switch. Max {MAX_MS} ms.")
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555",

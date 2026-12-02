@@ -7,7 +7,15 @@ endstop connectors are from PCB_data/PIN_MAP.md.
 
 SPEED_PRESETS = ["50", "100", "200", "400", "800", "1200", "1600", "2400", "3200", "4800", "6400", "8000"]
 HOMING_SPEED_PRESETS = ["10", "20", "50", "100", "200", "400", "800"]
-MAX_SPEED = 8000              # must match MAX_SPEED in the firmware
+MAX_SPEED = 8000              # must match MAX_SPEED in the firmware (steps/s)
+
+# Axes that the GUI shows and takes in MILLIMETRES (and mm/s); the firmware still works in
+# steps. steps/mm at 1/16 microstepping, the same as the previous group's config.h:
+# GT2 belt on a 16-tooth pulley for X/Y (3200 / 32 mm), 8 mm leadscrew for Z1/Z2/pump.
+# The other axes (tray carrier/collector, shakers) stay in steps.
+STEPS_PER_MM = {"X": 100.0, "Y": 100.0, "Z1": 400.0, "Z2": 400.0, "PUMP": 400.0}
+SPEED_PRESETS_MM = ["0.5", "1", "2", "5", "10", "20", "40", "60", "80"]       # mm/s
+HOMING_SPEED_PRESETS_MM = ["0.5", "1", "2", "5", "10", "20"]                    # mm/s
 
 # name -> settings for one logical axis
 #   title     panel title
@@ -27,8 +35,10 @@ AXES = {
                switches=["Z1"], back="Up", fwd="Down", limit=True),
     "Z2": dict(title="Z2  (gripper)", info="U6 J20 · endstop J8",
                switches=["Z2"], back="Up", fwd="Down", limit=True),
+    # Suck = forward (+, away from home), like the previous group (aspirate = +mm PIP).
+    # Not checked on our pump: if it's the wrong way, tick "Invert direction" on the panel.
     "PUMP": dict(title="Pump  (plunger)", info="U7 J13 · endstop J15",
-                 switches=["Pump"], back="Backward", fwd="Forward", limit=True),
+                 switches=["Pump"], back="Blow", fwd="Suck", limit=True),
     "CARRIER": dict(title="Tray carrier", info="A3 A4988 J34 · endstop J24 (chain home)",
                     switches=["Carrier"], back="Backward", fwd="Forward", limit=True),
     "COLLECTOR": dict(title="Tray collector", info="A4 A4988 J35 · endstop J29 (inside)",
@@ -40,8 +50,8 @@ AXES = {
                      switches=["Index"], back="Backward", fwd="Forward", limit=False),
 }
 
-# Pages: (key, tab title, axes, key bindings {keysym: (axis or "ZSEL", direction)})
-# Direction "F" = forward, "B" = backward. "ZSEL" = the Z chosen with the Z1/Z2 selector.
+# Pages: (key, tab title, axes, jog keys {keysym: (axis, direction)}): hold = run, release
+# = stop. Direction "F" = forward, "B" = backward. Letter keys are lower case (Caps Lock works too).
 # A page with NO axes is the Main Control page (a sequence of saved sequences).
 # Keys are what settings.json uses: keep them when renaming a tab.
 PAGES = [
@@ -49,14 +59,26 @@ PAGES = [
     ("gantry", "Gantry & toolhead", ["X", "Y", "Z1", "Z2"],
      {"Left": ("X", "B"), "Right": ("X", "F"),
       "Up": ("Y", "F"), "Down": ("Y", "B"),
-      "u": ("ZSEL", "B"), "d": ("ZSEL", "F")}),
+      "q": ("Z1", "B"), "a": ("Z1", "F"),          # Z1 up / down
+      "w": ("Z2", "B"), "s": ("Z2", "F")}),        # Z2 up / down
     ("tray", "Tray carrier & collector", ["CARRIER", "COLLECTOR"],
      {"Left": ("CARRIER", "B"), "Right": ("CARRIER", "F"),
       "Down": ("COLLECTOR", "B"), "Up": ("COLLECTOR", "F")}),
     ("shakers", "Shakers, Pump & TubeOpener", ["TUBESHAKER", "EXSHAKER", "PUMP"],
      {"Left": ("TUBESHAKER", "B"), "Right": ("TUBESHAKER", "F"),
-      "Down": ("EXSHAKER", "B"), "Up": ("EXSHAKER", "F")}),
+      "Down": ("EXSHAKER", "B"), "Up": ("EXSHAKER", "F"),
+      "q": ("PUMP", "F"), "a": ("PUMP", "B")}),    # pump suck / blow
 ]
+
+# One-press keys for the servos, the rod and the lid: {page: {keysym: (device, action)}}.
+# Servo action = a named position; ROD = EXT/RET (panel time + speed); LID = OPEN/CLOSE.
+# Holding the key does NOT repeat the command.
+KEY_ACTIONS = {
+    "gantry": {"e": ("GRIP", "Gripper Open"), "d": ("GRIP", "Gripper Closed"),
+               "r": ("ROD", "EXT"), "f": ("ROD", "RET")},
+    "shakers": {"w": ("TUBE", "TubeOpener Open"), "s": ("TUBE", "TubeOpener Closed"),
+                "e": ("LID", "OPEN"), "d": ("LID", "CLOSE")},
+}
 
 # The gantry axes: their named positions are POINTS (one value per axis, same name) and
 # they have numbered GROUPS (grids). Shown as one table on the Gantry & toolhead page.
@@ -76,9 +98,11 @@ OLD_PAGE_KEYS = {"shakers": ["exc", "tube"]}
 
 # Key hints shown on each panel
 KEY_HINTS = {
-    "X": "← / →", "Y": "↑ / ↓", "Z1": "U / D (when selected)", "Z2": "U / D (when selected)",
-    "PUMP": "buttons only", "CARRIER": "← / →", "COLLECTOR": "↓ / ↑",
+    "X": "← / →", "Y": "↑ / ↓", "Z1": "Q up / A down", "Z2": "W up / S down",
+    "PUMP": "Q suck / A blow", "CARRIER": "← / →", "COLLECTOR": "↓ / ↑",
     "TUBESHAKER": "← / →", "EXSHAKER": "↓ / ↑",
+    "GRIP": "E open / D close", "ROD": "R extend / F retract",
+    "TUBE": "W open / S close", "LID": "E open / D close",
 }
 
 # "Home all" button on the Gantry & toolhead page: Z up first, then X / Y
@@ -110,6 +134,7 @@ GANTRY_POINTS = [
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
     "Camera pipette analysis position", "Centrifuge mounting position",
+    "Safe travel height",          # Z1 / Z2 while X / Y travel (previous group: Z1 0, Z2 28 mm)
 ]
 DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
@@ -136,6 +161,35 @@ OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Cl
 # taught per group: number 1, number 2 and the first number of row 2 (per_row + 1);
 # every other number is calculated (works for a tilted rack too), and single numbers can
 # be corrected by hand. per_row = how many numbers in a row: CHECK on the machine.
+# The previous group's calibrated positions (their src/Python code/settings.json, in mm;
+# both systems zero every axis on its home switch). "Griber" = gripper (Z2), "Pumpe" =
+# pipette head (Z1). Loaded with "Fill from previous group" in the Gantry positions panel:
+# only EMPTY values are filled, so taught values are never overwritten. Check each one.
+PREVIOUS_GROUP_POINTS = {
+    "Centrifuge mounting position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},
+    "Camera tube mounting position": {"X": 528.0, "Y": 279.5, "Z2": 95.0},
+    "Pipette dismount position 1": {"X": 92.0, "Y": 335.5, "Z1": 96.0},
+    "Buffer (CD2) solution pipette position": {"X": 576.0, "Y": 228.0, "Z1": 129.0},
+    "Safe travel height": {"Z1": 0.0, "Z2": 28.0},        # their z1/z2_safe_travel_mm
+    "Park": {"X": 300.0, "Y": 300.0},
+    "Tube opener (gripper)": {"X": 416.0, "Y": 326.0, "Z2": 104.0},
+    "Tube opener (pipette)": {"X": 538.0, "Y": 326.0, "Z1": 69.0},
+    "Old sample tray 1 (gripper)": {"X": 349.5, "Y": 234.5, "Z2": 110.0},
+    "Old sample tray 2 (gripper)": {"X": 349.5, "Y": 118.5, "Z2": 110.0},
+    "Old sample tray 3 (gripper)": {"X": 349.5, "Y": 3.5, "Z2": 110.0},
+    "Old sample tray 1 (pipette)": {"X": 470.5, "Y": 236.0, "Z1": 77.5},
+    "Old sample tray 2 (pipette)": {"X": 470.5, "Y": 120.0, "Z1": 77.5},
+    "Old sample tray 3 (pipette)": {"X": 470.5, "Y": 5.0, "Z1": 77.5},
+    "Pipette tip tray 2, first tip": {"X": 52.5, "Y": 342.5, "Z1": 125.5},
+}
+# Their tip rack (tip_manager.py): first tip of tray 1, tips 10 mm apart in Y, each tip
+# deeper in the 45° rack +7.14 mm X / -6.86 mm Z1  ->  our "Pipette tip" group teach points.
+PREVIOUS_GROUP_TEACH = {
+    "Pipette tip": {"p1": {"X": 52.5, "Y": 184.5, "Z1": 124.5},
+                    "p2": {"X": 52.5, "Y": 194.5, "Z1": 124.5},
+                    "row2": {"X": 59.64, "Y": 184.5, "Z1": 117.64}},
+}
+
 DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6),
     "Pipette tip": dict(count=96, per_row=8),

@@ -1,0 +1,13 @@
+step,action,axis,steps,speed,position
+1,SERVO,GRIP,,,Gripper Open
+1,GOTO,Z1,,default,Safe travel height
+1,GOTO,Z2,,default,Safe travel height
+2,GOTO,X,14.142,sync,Tray tube position 1
+2,GOTO,Y,,sync,Tray tube position 1
+3,GOTO,Z2,-14.142,default,Tray tube position 1
+4,GOTO,X,,sync,Tray tube position 1
+4,GOTO,Z2,,sync,Tray tube position 1
+5,SERVO,GRIP,,,Gripper Closed
+6,GOTO,X,-21.213,sync,Tray tube position 1
+6,GOTO,Z2,-21.213,sync,Tray tube position 1
+7,GOTO,Z2,,default,Safe travel height

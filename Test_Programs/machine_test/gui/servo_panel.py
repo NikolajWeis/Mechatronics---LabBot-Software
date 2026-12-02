@@ -14,7 +14,7 @@ the next step needs the cap fully open.
 import tkinter as tk
 from tkinter import ttk
 
-from axes import SERVOS
+from axes import KEY_HINTS, SERVOS
 from axis_panel import read_int
 
 
@@ -28,7 +28,7 @@ class ServoPanel(ttk.LabelFrame):
         saved = app.settings.get("servos", {}).get(name, {})
         pad = {"padx": 3, "pady": 2}
 
-        ttk.Label(self, text=d["info"], foreground="#666").grid(
+        ttk.Label(self, text=f"{d['info']}   ·   keys: {KEY_HINTS[name]}", foreground="#666").grid(
             row=0, column=0, columnspan=6, sticky="w", **pad)
 
         # --- one button per named position (rebuilt when the Positions list changes)
@@ -51,7 +51,7 @@ class ServoPanel(ttk.LabelFrame):
         self.b_off = ttk.Button(self, text="Release (off)", command=self.release)
         self.b_off.grid(row=2, column=3, sticky="ew", **pad)
         self.pos_var = tk.StringVar(value="–")
-        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 16, "bold"),
+        ttk.Label(self, textvariable=self.pos_var, font=("Consolas", 18, "bold"),
                   width=6, anchor="e").grid(row=2, column=4, columnspan=2, sticky="e", **pad)
 
         # --- status

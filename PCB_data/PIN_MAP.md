@@ -40,7 +40,8 @@ Legend in the "Old" column: `=` same pin as the previous group's firmware;
 > 3. **MS3 (pin 4) wired to MS2 (pin 3)**, so MS1 = MS2 = MS3 = HIGH through
 >    the socket's solder jumper. That gives **1/16 step**, like the TMC2209s.
 >    Without this wire they run at 1/8.
->    - **Status 2026-12-01: decided, not yet soldered or tested.**
+>    - **Soldered (user, 2026-12-02): X1, X2, Z1 and the pump run at 1/16**, like the
+>      TMC2209 axes.
 >    - If it's undone, these axes run at 1/8 again, and their steps/mm halves.
 >
 > **Checks for a modified module:**
@@ -298,7 +299,7 @@ assuming the same pulleys and leadscrews.
 |---|---|---|
 | 1 | J36→J37 cable built **reversed** as described above | **Built reversed** (user, 2026-11-23). **Confirmed (2026-11-26):** the tray carrier (M3, pins 4/5) and tray collector (M4, pins 6/7) run correctly. **2026-11-30:** the excenter shaker (M2) always turned the same way. The DIR line in J36→J37 was at fault and has been repaired by the user. **2026-12-01:** the tube shaker (M1) starts and then stops, probably a loose wire at J32 or in its cable. Not solved yet |
 | 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? | **Decided (user, 2026-11-28):** the signal comes from **J3 pin 1** (pin 30, through the L293D) via a 10k/4.7k divider. Power comes from the buck converter on J27 (12 V/GND; SCL/SDA unconnected). Firmware: `TUBE <deg>` in `machine_test`. **Not yet tested on the servo.** Next PCB revision: add a proper servo connector on a free PWM pin (33/36/37) |
-| 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board (section 5). With the A4988s in U2/U3/U5/U7, 1/16 also needs the MS3→MS2 wire on each module (section 1). That was decided 2026-12-01, but isn't soldered yet |
+| 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board (section 5). With the A4988s in U2/U3/U5/U7, 1/16 also needs the MS3→MS2 wire on each module (section 1): **soldered 2026-12-02**, so all gantry axes are at 1/16 |
 | 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
 | 5 | Lid motor: does CW (pin 26) open or close? | **OPEN.** Implemented in `machine_test` (2026-12-02, `LID OPEN/CLOSE`, Shakers page). It assumes pin 26 = open, like the previous group, with **Swap direction** in the GUI. The lid switches (J17, GPA1 open / GPA2 closed) are assumed NC (HIGH = reached). Check both on the machine: try Close first, with a hand on Stop |
 | 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |

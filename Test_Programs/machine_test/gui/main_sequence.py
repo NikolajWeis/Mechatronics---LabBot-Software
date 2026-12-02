@@ -267,13 +267,13 @@ class MasterRunner:
         d.title("Main Control: paused")
         d.transient(self.app.root)
         d.attributes("-topmost", True)
-        ttk.Label(d, text=message, font=("Segoe UI", 12, "bold"), wraplength=420,
+        ttk.Label(d, text=message, font=("Segoe UI", 14, "bold"), wraplength=420,
                   padding=16).pack()
         bf = ttk.Frame(d, padding=(16, 0, 16, 14))
         bf.pack()
-        tk.Button(bf, text="▶ Continue", bg="#2e8b57", fg="white", font=("Segoe UI", 11, "bold"),
+        tk.Button(bf, text="▶ Continue", bg="#2e8b57", fg="white", font=("Segoe UI", 13, "bold"),
                   command=self._pause_continue, padx=12).pack(side="left", padx=6)
-        tk.Button(bf, text="■ Stop", bg="#d9534f", fg="white", font=("Segoe UI", 11, "bold"),
+        tk.Button(bf, text="■ Stop", bg="#d9534f", fg="white", font=("Segoe UI", 13, "bold"),
                   command=lambda: self.app.stop_all(), padx=12).pack(side="left", padx=6)
         d.protocol("WM_DELETE_WINDOW", lambda: self.app.stop_all())
         self.dialog, self.paused_k = d, k
@@ -334,7 +334,7 @@ class MainSequencePanel(ttk.LabelFrame):
 
         # --- table
         cols = ("step", "action", "what", "value")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=14,
+        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=6,
                                  selectmode="browse")
         for c, title, w, anchor in [("step", "Step", 50, "center"), ("action", "Action", 90, "center"),
                                     ("what", "Sequence / message", 360, "w"),
@@ -412,10 +412,10 @@ class MainSequencePanel(ttk.LabelFrame):
         self.repeat_spin.pack(side="left", padx=2)
         self.repeat_var.trace_add("write", lambda *_: app.schedule_save())
         self.b_run = tk.Button(run, text="▶ Run Main Control", command=self.run, bg="#2e8b57",
-                               fg="white", font=("Segoe UI", 10, "bold"), activebackground="#25744a")
+                               fg="white", font=("Segoe UI", 12, "bold"), activebackground="#25744a")
         self.b_run.pack(side="left", padx=4)
         self.b_stop = tk.Button(run, text="■ Stop", command=self.stop, bg="#d9534f", fg="white",
-                                font=("Segoe UI", 10, "bold"), activebackground="#c9302c")
+                                font=("Segoe UI", 12, "bold"), activebackground="#c9302c")
         self.b_stop.pack(side="left", padx=2)
         self.status_var = tk.StringVar(value="")
         ttk.Label(self, textvariable=self.status_var, foreground="#555", wraplength=760,

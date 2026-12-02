@@ -11,9 +11,12 @@ Every axis page: run / step / home each axis, change direction, named positions,
 and a sequence (queue) that can be saved to / loaded from CSV.
 
 Keys (only on the page that is shown; HOLD a key to jog, release = stop):
-  Gantry:  ← / → = X,  ↑ / ↓ = Y,  U / D = the Z selected with the Z1/Z2 switch
+  Gantry:  ← / → = X,  ↑ / ↓ = Y,  Q / A = Z1 up / down,  W / S = Z2 up / down
+           one press: E / D = gripper jaw open / close,  R / F = gripper rod extend / retract
   Tray:    ← / → = tray carrier,  ↑ / ↓ = tray collector
-  Shakers: ← / → = tube shaker,  ↑ / ↓ = excenter shaker  (pump: buttons only)
+  Shakers: ← / → = tube shaker,  ↑ / ↓ = excenter shaker,  Q / A = pump suck / blow
+           one press: W / S = tube opener open / close,  E / D = centrifuge lid open / close
+  Positions tab: the keys of the page of the open sub-tab
   Esc = STOP ALL
 
 Test mode: "Test mode" (or the offer after a failed connect) runs the GUI against
@@ -35,7 +38,8 @@ import serial
 import serial.tools.list_ports
 
 from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
-                  LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
+                  KEY_ACTIONS, LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
+import units
 from lid_panel import LidPanel
 from rod_panel import RodPanel
 from axis_panel import AxisPanel
@@ -43,14 +47,19 @@ from link import SerialLink, SimLink
 from main_sequence import MainSequencePanel
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
-from positions import GantryPositionsPanel, PositionsPanel, PositionStore, SpeedsPanel
+from positions import PositionStore, replace_file
+from positions_page import PositionsPage
+from ui import ScrollColumn, bump_fonts
 
 POLL_MS = 30
 REPLY_TIMEOUT_MS = 1500
 DISCONNECTED = "__DISCONNECTED__"
 SETTINGS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.json")
 SETTINGS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "settings.example.json")
-JOG_KEYS = ["Left", "Right", "Up", "Down", "u", "d", "U", "D"]
+# every key used on some page (jog keys + one-press keys), letters in both cases
+JOG_KEYS = sorted({k for _, _, _, b in PAGES for k in b}
+                  | {k for acts in KEY_ACTIONS.values() for k in acts})
+JOG_KEYS += [k.upper() for k in JOG_KEYS if len(k) == 1]
 TEENSY_VID = 0x16C0                       # PJRC (Teensy) USB vendor id
 
 
@@ -59,49 +68,11 @@ def draw_dot(canvas: tk.Canvas, color: str):
     canvas.create_oval(2, 2, 14, 14, fill=color, outline="")
 
 
-class ScrollColumn(ttk.Frame):
-    """A column that scrolls vertically (scrollbar + mouse wheel) when its content is taller
-    than the window. Put widgets in .inner. Call fit_width() after filling it."""
-
-    def __init__(self, parent):
-        super().__init__(parent)
-        self.canvas = tk.Canvas(self, highlightthickness=0, height=200)
-        self.sb = ttk.Scrollbar(self, orient="vertical", command=self.canvas.yview)
-        self.inner = ttk.Frame(self.canvas)
-        self.win = self.canvas.create_window(0, 0, window=self.inner, anchor="nw")
-        self.canvas.configure(yscrollcommand=self.sb.set)
-        self.canvas.grid(row=0, column=0, sticky="nsew")
-        self.sb.grid(row=0, column=1, sticky="ns")
-        self.columnconfigure(0, weight=1)
-        self.rowconfigure(0, weight=1)
-        self.inner.bind("<Configure>", lambda e: self.canvas.configure(
-            scrollregion=self.canvas.bbox("all")))
-        self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.win, width=e.width))
-        self.canvas.bind("<Enter>", lambda e: self._wheel(True))
-        self.canvas.bind("<Leave>", lambda e: self._wheel(False))
-
-    def fit_width(self):
-        self.inner.update_idletasks()
-        self.canvas.configure(width=self.inner.winfo_reqwidth())
-
-    def _wheel(self, on):
-        for seq in ("<MouseWheel>", "<Button-4>", "<Button-5>"):
-            if on:
-                self.canvas.bind_all(seq, self._on_wheel)
-            else:
-                self.canvas.unbind_all(seq)
-
-    def _on_wheel(self, e):
-        if self.inner.winfo_reqheight() <= self.canvas.winfo_height():
-            return                                  # everything fits: nothing to scroll
-        step = -1 if (getattr(e, "num", 0) == 4 or e.delta > 0) else 1
-        self.canvas.yview_scroll(step, "units")
-
-
 class MachineGUI:
     def __init__(self, root: tk.Tk):
         self.root = root
         root.title("Machine Test - Teensy 4.1")
+        bump_fonts(root)                         # text a little bigger (ui.FONT_STEP)
 
         self.link = None
         self.stop_reader = threading.Event()
@@ -115,6 +86,7 @@ class MachineGUI:
         self.home_all_vars: dict[str, tk.StringVar] = {}     # page key -> its status text
         self.home_runner = None                  # the running "Home all"
         self.jogging: dict[str, str] = {}        # keysym -> axis being jogged
+        self.held: dict = {}                       # one-press keys held down -> pending after id
         self.jog_boxes = []                      # comboboxes where the jog keys still work
         self.panels: dict[str, AxisPanel] = {}
         self.servo_panels: dict[str, ServoPanel] = {}
@@ -182,7 +154,7 @@ class MachineGUI:
         self._set_status("Disconnected", "grey")
 
     def _build_safety(self, pad):
-        self.safety_label = tk.Label(self.root, text="", font=("Segoe UI", 11, "bold"),
+        self.safety_label = tk.Label(self.root, text="", font=("Segoe UI", 13, "bold"),
                                      fg="white", pady=4)
         self.safety_label.grid(row=1, column=0, sticky="ew", **pad)
         self._set_safety(None)
@@ -195,7 +167,7 @@ class MachineGUI:
                                         variable=self.enable_var, command=self.on_enable)
         self.c_enable.pack(side="left")
         self.b_stop_all = tk.Button(f, text="■  STOP ALL  [Esc]", command=self.stop_all,
-                                    bg="#d9534f", fg="white", font=("Segoe UI", 11, "bold"),
+                                    bg="#d9534f", fg="white", font=("Segoe UI", 13, "bold"),
                                     activebackground="#c9302c", padx=14)
         self.b_stop_all.pack(side="left", padx=20)
         self.b_i2c = ttk.Button(f, text="I2C scan", command=lambda: self.send("I"))
@@ -224,7 +196,7 @@ class MachineGUI:
                 page.rowconfigure(1, weight=1)
                 continue
             # three equal columns: controls | sequence | positions (1/3 of the width each)
-            page.columnconfigure((0, 1, 2), weight=1, uniform="third")
+            page.columnconfigure((0, 1), weight=1, uniform="half")    # controls | sequence
             page.rowconfigure(0, weight=1)
             scroll = ScrollColumn(page)                 # scrolls if taller than the window
             scroll.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
@@ -232,12 +204,6 @@ class MachineGUI:
             left.columnconfigure(0, weight=1)
             top = ttk.Frame(left)
             top.grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
-            if key == "gantry":
-                ttk.Label(top, text="U / D keys move:").pack(side="left")
-                self.zsel_var = tk.StringVar(value=self.settings.get("z_key", "Z1"))
-                for z in ("Z1", "Z2"):
-                    ttk.Radiobutton(top, text=z, value=z, variable=self.zsel_var,
-                                    command=self.save_settings).pack(side="left", padx=4)
             self._home_all_button(top, key)
             row0 = 1
             cols = 1                    # panels stacked: the controls column is 1/3 wide
@@ -262,24 +228,14 @@ class MachineGUI:
                     self.servo_panels[name] = sv
                 sv.grid(row=row0 + i // cols, column=i % cols, sticky="nsew", padx=3, pady=3)
             scroll.fit_width()
-            if any(ax in self.positions.data for ax in axes + servos):   # right of the sequence:
-                right = ttk.Frame(page)
-                right.grid(row=0, column=2, sticky="nsew", padx=4, pady=4)
-                right.columnconfigure(0, weight=1)
-                r = 0
-                if any(ax in GANTRY_AXES for ax in axes):    # points + numbered groups
-                    GantryPositionsPanel(right, self).grid(row=r, column=0, sticky="nsew")
-                    if servos:                               # e.g. the gripper jaw angles
-                        r += 1
-                        PositionsPanel(right, self, servos, height=3).grid(
-                            row=r, column=0, sticky="nsew", pady=(6, 0))
-                else:
-                    PositionsPanel(right, self, axes + servos).grid(row=r, column=0, sticky="nsew")
-                SpeedsPanel(right, self, axes).grid(row=r + 1, column=0, sticky="nsew", pady=(6, 0))
             sp = SequencePanel(page, self, title, axes, servos=servos + rods + lids,
                                folder=SEQ_FOLDERS.get(key, ""))
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
             self.seq_panels[key] = sp
+        # all named positions + default speeds: their own tab (sub-tab per machine page)
+        self.positions_page = PositionsPage(self.nb, self)
+        self.nb.add(self.positions_page, text="  Positions  ")
+        self.page_keys.append("positions")
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._on_tab_changed())
         # Clicking a tab gives the TAB BAR the keyboard focus, and its own Left/Right
         # bindings (switch tab) used to swallow the jog keys. The jog keys go to us first,
@@ -303,7 +259,7 @@ class MachineGUI:
     def _build_log(self, pad):
         f = ttk.LabelFrame(self.root, text="Log")
         f.grid(row=4, column=0, sticky="ew", **pad)
-        self.log_box = tk.Text(f, height=5, state="disabled", font=("Consolas", 9))
+        self.log_box = tk.Text(f, height=5, state="disabled", font=("Consolas", 11))
         self.log_box.pack(fill="x", padx=4, pady=2)
 
     # ================================================================ helpers
@@ -394,6 +350,15 @@ class MachineGUI:
     def axis_settings(self, name):
         s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"])
         s.update(self.settings.get("axes", {}).get(name, {}))
+        if units.is_mm(name) and s.get("unit") != "mm":
+            # saved before the gantry used mm (or the step defaults): steps(/s) -> mm(/s), once
+            for key in ("speed", "home_speed", "steps"):
+                try:
+                    v = units.from_steps(name, float(s[key]))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                s[key] = units.fmt(name, max(v, 1 / units.spm(name)))
+            s["unit"] = "mm"
         return s
 
     def _restore_page_and_sequences(self):
@@ -429,7 +394,6 @@ class MachineGUI:
         self.settings["servos"] = {n: p.settings() for n, p in self.servo_panels.items()}
         self.settings["rods"] = {n: p.settings() for n, p in self.rod_panels.items()}
         self.settings["lids"] = {n: p.settings() for n, p in self.lid_panels.items()}
-        self.settings["z_key"] = self.zsel_var.get()
         self.settings["page"] = self.current_page()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
         if self.main_panel:
@@ -445,7 +409,7 @@ class MachineGUI:
         try:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(self.settings, f, indent=2)
-            os.replace(tmp, SETTINGS_FILE)
+            replace_file(tmp, SETTINGS_FILE)
         except OSError as exc:
             self.log(f"!! Could not save settings: {exc}")
 
@@ -695,41 +659,62 @@ class MachineGUI:
         self.home_runner.start()
 
     def home_speed(self, ax):
-        """The Home speed in that axis' panel, or None if it isn't a valid number."""
-        try:
-            v = int(float(self.panels[ax].home_speed_var.get()))
-            return v if v >= 1 else None
-        except ValueError:
-            return None
+        """The Home speed in that axis' panel, in its unit (mm/s or steps/s), or None."""
+        v = units.number(ax, self.panels[ax].home_speed_var.get())
+        return v if units.speed_ok(ax, v) else None
 
     # =============================================================== keyboard
-    def _key_target(self, keysym):
+    def _key_page(self):
         page = self.current_page()
+        if page == "positions":          # the Positions tab uses the keys of its open sub-tab
+            page = self.positions_page.current_key()
+        return page
+
+    def _key_target(self, keysym):
+        page = self._key_page()
         for key, _, _, bindings in PAGES:
             if key == page and keysym in bindings:
-                axis, direction = bindings[keysym]
-                if axis == "ZSEL":
-                    axis = self.zsel_var.get()
-                return axis, direction
+                return bindings[keysym]
         return None
+
+    def _key_action(self, device, action):
+        """One-press key: servo to a named position, rod extend/retract, lid open/close."""
+        if device in self.servo_panels:
+            self.servo_panels[device].go_position(action)
+        elif device in self.rod_panels:
+            self.rod_panels[device].run(action)
+        elif device in self.lid_panels:
+            self.lid_panels[device].run(action)
 
     def on_key_press(self, event):
         keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
         w = event.widget
-        if isinstance(w, ttk.Treeview):
+        if isinstance(w, ttk.Treeview) and len(keysym) > 1:
             return None                               # arrows move the table selection
         if isinstance(w, (tk.Entry, ttk.Entry, ttk.Spinbox)):
             if w not in self.jog_boxes or len(keysym) == 1:
                 return None                           # typing in a field
         if not self.link:
             return None
+        action = KEY_ACTIONS.get(self._key_page(), {}).get(keysym)
         target = self._key_target(keysym)
-        if target is None:
+        if action is None and target is None:
             return None
-        if keysym in self.jogging:
-            return "break"                            # Windows auto-repeat
         if w in self.jog_boxes:
             self.root.focus_set()
+        if action is not None:
+            # held key: Windows repeats the press, Linux repeats press + release; only the
+            # first press counts, and a release is final after a short pause
+            if keysym in self.held:
+                if self.held[keysym]:
+                    self.root.after_cancel(self.held[keysym])
+                    self.held[keysym] = None
+                return "break"
+            self.held[keysym] = None
+            self._key_action(*action)
+            return "break"
+        if keysym in self.jogging:
+            return "break"                            # Windows auto-repeat
         axis, direction = target
         self.panels[axis].run(direction)
         self.jogging[keysym] = axis
@@ -737,6 +722,10 @@ class MachineGUI:
 
     def on_key_release(self, event):
         keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
+        if keysym in self.held:
+            if self.held[keysym]:
+                self.root.after_cancel(self.held[keysym])
+            self.held[keysym] = self.root.after(150, lambda k=keysym: self.held.pop(k, None))
         axis = self.jogging.pop(keysym, None)
         if axis:
             self.send(f"{axis} S")

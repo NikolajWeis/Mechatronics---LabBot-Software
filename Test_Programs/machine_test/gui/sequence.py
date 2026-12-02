@@ -44,14 +44,18 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+import units
+
 from axes import AXES, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED, RODS, SERVOS
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
+SYNC = "sync"                # row speed = calculated: all sync rows of the step ARRIVE TOGETHER
 # The speed choices next to "auto" in the editor -> what the row stores as its speed.
 # "" (position speed) is the original auto: the position's own speed, else the default.
-AUTO_KINDS = {"default speed": DEFAULT, "position speed": "", "wait→collect": COLLECT}
-AUTO_LABELS = {DEFAULT: "dflt", "": "auto", COLLECT: "w→c"}     # how the table shows them
+AUTO_KINDS = {"default speed": DEFAULT, "arrive together": SYNC, "position speed": "",
+              "wait→collect": COLLECT}
+AUTO_LABELS = {DEFAULT: "dflt", "": "auto", COLLECT: "w→c", SYNC: "sync"}   # table labels
 
 ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID"]
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
@@ -96,7 +100,14 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
         if positions is not None and not positions.has(axis, name):
             raise ValueError(f"position '{name}' is not in the {axis} position list "
                              "(add it in Positions first)")
-        return dict(base, steps="", position=name)
+        # a named GOTO may carry an OFFSET in the steps column (mm / steps): position + offset
+        offset = ""
+        off_s = str(row.get("steps", "") or "").strip()
+        if action == "GOTO" and off_s not in ("", "0", "0.0"):
+            offset = units.number(axis, off_s)
+            if offset is None or abs(offset) > units.pos_limit(axis):
+                raise ValueError(f"the offset must be a number ({units.unit(axis)})")
+        return dict(base, steps=offset, position=name)
     if name:
         raise ValueError(f"only GOTO and SERVO rows can use a named position ('{name}')")
     return dict(_check_row(row, allowed_axes, default_step, allowed_servos), position="")
@@ -163,23 +174,34 @@ def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()
                 raise ValueError("speed 'collect' (wait → collect) is only for MOVE / GOTO rows of "
                                  f"{', '.join(COLLECT_SPEED_AXES)}")
             speed = COLLECT                 # the axis' "Wait -> collect" default, at run time
+        elif speed_s.lower() == SYNC:
+            if action not in ("MOVE", "GOTO"):
+                raise ValueError("speed 'sync' (arrive together) is only for MOVE / GOTO rows")
+            speed = SYNC                    # calculated so the step's sync rows end together
         else:
-            speed = int(float(speed_s))
-            if not 1 <= speed <= MAX_SPEED:
-                raise ValueError(f"speed must be 1-{MAX_SPEED} (or empty = auto)")
+            speed = units.number(axis, speed_s)        # mm/s on the gantry, steps/s otherwise
+            if not units.speed_ok(axis, speed):
+                lo, hi = units.speed_limits(axis)
+                raise ValueError(f"speed must be {units.fmt(axis, lo)}-{units.fmt(axis, hi)} "
+                                 f"{units.speed_unit(axis)} (or empty = auto)")
         if action == "HOME":
             return dict(step=step, action="HOME", axis=axis, steps="", speed=speed)
-        steps = int(float(steps_s or 0))
+        steps = units.number(axis, steps_s or 0)       # mm on the gantry, steps otherwise
+        if steps is None:
+            raise ValueError("could not convert")
     except ValueError as exc:
         if "could not convert" in str(exc) or "invalid literal" in str(exc):
             raise ValueError("steps and speed must be numbers") from None
         raise
+    lim = units.pos_limit(axis)
     if action == "GOTO":
-        if abs(steps) > 10_000_000:
-            raise ValueError("GOTO needs a position between -10000000 and 10000000")
+        if abs(steps) > lim:
+            raise ValueError(f"GOTO needs a position between -{units.fmt(axis, lim)} and "
+                             f"{units.fmt(axis, lim)} {units.unit(axis)}")
         return dict(step=step, action="GOTO", axis=axis, steps=steps, speed=speed)
-    if steps == 0 or abs(steps) > 10_000_000:
-        raise ValueError("MOVE needs steps between -10000000 and 10000000 (not 0)")
+    if steps == 0 or abs(steps) > lim:
+        raise ValueError(f"MOVE needs a distance between -{units.fmt(axis, lim)} and "
+                         f"{units.fmt(axis, lim)} {units.unit(axis)} (not 0)")
     return dict(step=step, action="MOVE", axis=axis, steps=steps, speed=speed)
 
 
@@ -189,16 +211,20 @@ SPEED_ACTIONS = ("MOVE", "GOTO", "HOME")       # actions whose speed can be "aut
 def resolve_speed(app, row):
     """The speed a MOVE / GOTO / HOME row runs at: its own number, or 'auto' =
     the named position's speed -> the sequence default (home / move speed) -> the axis
-    panel's Speed / Home speed. Returns (speed or None, where it came from)."""
+    panel's Speed / Home speed. Returns (speed or None, where it came from), in the axis'
+    unit (mm/s on the gantry). 'sync' returns the default speed: the runner then slows the
+    shorter moves down so that all sync rows of the step arrive together."""
     ax, store = row["axis"], getattr(app, "positions", None)
     speed = row.get("speed")
+    if speed == SYNC:
+        speed = DEFAULT
     if speed == COLLECT:                    # "wait -> collect": its own default, else default
         s = store.get_default(ax, "collect_speed") if store else None
         if s:
             return s, "collect"
         speed = DEFAULT
     if speed not in ("", None, DEFAULT):
-        return int(speed), "row"
+        return speed, "row"
     if speed == "" and store and row["action"] == "GOTO" and row.get("position"):
         s = store.get_speed(ax, row["position"])   # only the original auto uses this
         if s:
@@ -211,12 +237,9 @@ def resolve_speed(app, row):
     panel = app.panels.get(ax)
     if panel:
         var = panel.home_speed_var if row["action"] == "HOME" else panel.speed_var
-        try:
-            s = int(float(var.get()))
-            if 1 <= s <= MAX_SPEED:
-                return s, "panel"
-        except ValueError:
-            pass
+        s = units.number(ax, var.get())
+        if units.speed_ok(ax, s):
+            return s, "panel"
     return None, ""
 
 
@@ -359,7 +382,15 @@ class SequenceRunner:
                 if sp is None:
                     self._finish(f"Stopped: no valid speed for {row['action']} {row['axis']}", False)
                     return
-                row["_speed"] = sp
+                row["_speed"] = max(1, units.to_sps(row["axis"], sp))      # -> steps/s
+            ax = row.get("axis")
+            if row["action"] == "GOTO":                   # -> absolute target in steps
+                base = row.pop("_target", None) if row.get("position") else row["steps"]
+                off = row["steps"] if row.get("position") and row["steps"] != "" else 0
+                row["_goto"] = units.to_steps(ax, base + off)
+            elif row["action"] == "MOVE":
+                row["_move"] = units.to_steps(ax, row["steps"]) or (1 if row["steps"] > 0 else -1)
+        self._arrive_together([r for r in rows if r.get("speed") == SYNC])
         for k, row in enumerate(rows):                    # everything in this step starts now
             if row["action"] == "WAIT":
                 self.waits[k] = self.app.root.after(int(row["steps"]),
@@ -388,10 +419,27 @@ class SequenceRunner:
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} V {row.pop('_speed')}")
                 if row["action"] == "GOTO":
-                    target = row.pop("_target", None)
-                    self.app.send(f"{row['axis']} G {row['steps'] if target is None else target}")
+                    self.app.send(f"{row['axis']} G {row.pop('_goto')}")
                 else:
-                    self.app.send(f"{row['axis']} M {row['steps']}")
+                    self.app.send(f"{row['axis']} M {row.pop('_move')}")
+
+    def _arrive_together(self, rows):
+        """'sync' rows of one step: every axis starts now and ARRIVES at the same moment, so
+        the tool moves in a straight line (e.g. the 45° tube approach in X + Z2). The axis
+        that needs longest at its own (default) speed sets the time; the others are slowed
+        down to match. Our firmware runs at constant speed, so this is exact."""
+        dist = {}
+        for r in rows:
+            panel = self.app.panels.get(r["axis"])
+            cur = panel.pos_steps if panel else 0
+            dist[id(r)] = abs(r["_goto"] - cur) if r["action"] == "GOTO" else abs(r["_move"])
+        times = [dist[id(r)] / r["_speed"] for r in rows if dist[id(r)]]
+        if not times:
+            return
+        t = max(times)
+        for r in rows:
+            if dist[id(r)]:
+                r["_speed"] = max(1, int(round(dist[id(r)] / t)))
 
     def _wait_done(self, k):
         self.waits.pop(k, None)
@@ -458,13 +506,14 @@ class SequencePanel(ttk.LabelFrame):
 
         # --- table
         cols = ("step", "action", "axis", "steps", "speed")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=10, selectmode="browse")
+        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=5, selectmode="browse")
         for c, title, w in [("step", "Step", 45), ("action", "Action", 60), ("axis", "Axis", 95),
-                            ("steps", "Steps / ms", 80), ("speed", "Speed", 60)]:
+                            ("steps", "Value", 80), ("speed", "Speed", 60)]:
             self.tree.heading(c, text=title)
             self.tree.column(c, width=w, anchor="center")
         self.tree.grid(row=0, column=0, columnspan=6, sticky="nsew", **pad)
         self.columnconfigure(0, weight=1)                          # the table fills the width
+        self.rowconfigure(0, weight=1)        # and the height: grows on a big screen, shrinks on a small one
         sb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         sb.grid(row=0, column=6, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
@@ -480,7 +529,7 @@ class SequencePanel(ttk.LabelFrame):
         self.step_var = tk.StringVar(value="1")
         self.action_var = tk.StringVar(value="MOVE")
         self.axis_var = tk.StringVar(value=axes[0])
-        self.steps_var = tk.StringVar(value="1000")
+        self.steps_var = tk.StringVar(value="10" if units.is_mm(axes[0]) else "1000")   # mm / steps
         self.speed_var = tk.StringVar(value="400")
         self.pos_name_var = tk.StringVar(value=MANUAL)
         self.num_var = tk.StringVar(value="1")         # number in a group ("Pipette tip #")
@@ -489,8 +538,12 @@ class SequencePanel(ttk.LabelFrame):
         #   Steps/pos/ms/° | Speed | auto | move speed / wait→collect
         for col, text in enumerate(("Step", "Action", "Axis", "Position (GOTO / SERVO)", "No.")):
             ttk.Label(ed, text=text).grid(row=0, column=col)
-        for col, text in enumerate(("Steps / pos / ms / °", "Speed")):
+        for col, text in enumerate(("Value / offset", "Speed")):
             ttk.Label(ed, text=text).grid(row=2, column=col)
+        # a named GOTO: what the position is now (the value box is then an offset)
+        self.named_var = tk.StringVar(value="")
+        ttk.Label(ed, textvariable=self.named_var, foreground="#2a6099").grid(
+            row=2, column=2, columnspan=4, sticky="w")
         self.step_spin = ttk.Spinbox(ed, from_=1, to=MAX_STEP, textvariable=self.step_var, width=5)
         self.step_spin.grid(row=1, column=0, **pad)
         self.action_box = ttk.Combobox(ed, textvariable=self.action_var, values=self.actions,
@@ -520,8 +573,12 @@ class SequencePanel(ttk.LabelFrame):
         self.auto_kind_box = ttk.Combobox(ed, textvariable=self.auto_kind_var,
                                           values=list(AUTO_KINDS), state="readonly", width=13)
         self.auto_kind_box.grid(row=3, column=3, sticky="w", **pad)
-        for box in (self.action_box, self.axis_box, self.pos_box, self.auto_kind_box):
+        for box in (self.action_box, self.axis_box, self.auto_kind_box):
             box.bind("<<ComboboxSelected>>", lambda e: self._fill_default_speed())
+        # picking a position starts with no offset
+        self.pos_box.bind("<<ComboboxSelected>>", lambda e: (
+            self.steps_var.set("") if self.action_var.get() == "GOTO"
+            and self.pos_name_var.get() != MANUAL else None, self._fill_default_speed()))
         # gantry page: one GOTO to a named point adds a row for every ticked axis (same step)
         self.multi_axes = [a for a in GANTRY_AXES if a in axes]
         self.multi_vars = {}
@@ -573,10 +630,10 @@ class SequencePanel(ttk.LabelFrame):
         self.repeat_spin.pack(side="left", padx=2)
         self.repeat_var.trace_add("write", lambda *_: app.schedule_save())
         self.b_run = tk.Button(run, text="▶ Run sequence", command=self.run, bg="#2e8b57", fg="white",
-                               font=("Segoe UI", 9, "bold"), activebackground="#25744a")
+                               font=("Segoe UI", 11, "bold"), activebackground="#25744a")
         self.b_run.pack(side="left", padx=4)
         self.b_stop = tk.Button(run, text="■ Stop", command=self.stop, bg="#d9534f", fg="white",
-                                font=("Segoe UI", 9, "bold"), activebackground="#c9302c")
+                                font=("Segoe UI", 11, "bold"), activebackground="#c9302c")
         self.b_stop.pack(side="left", padx=2)
         self.status_var = tk.StringVar(value="")
         ttk.Label(self, textvariable=self.status_var, foreground="#555").grid(
@@ -649,14 +706,19 @@ class SequencePanel(ttk.LabelFrame):
         else:
             self.num_spin.configure(state="disabled")
         name = self._position_from_editor()
+        self.named_var.set("")
         if name:
             show = multi or [axis]
             vals = [store.get(a, name) if store else None for a in show]
-            txt = ", ".join(("not set" if v is None else str(v)) for v in vals)
-            self.steps_var.set(txt if len(show) == 1
-                               else " / ".join(f"{a} {('–' if v is None else v)}"
-                                               for a, v in zip(show, vals)))
-            self.steps_entry.configure(state="disabled")
+            if action == "SERVO":                # the angle comes from the list
+                self.steps_var.set("not set" if vals[0] is None else str(vals[0]))
+                self.steps_entry.configure(state="disabled")
+            else:                                # GOTO: the value box is an OFFSET (+/-)
+                self.named_var.set("= " + ", ".join(
+                    f"{a} {units.fmt(a, v) if v is not None else 'not set'}"
+                    for a, v in zip(show, vals)) + "   (+ offset in the box)")
+                if units.number(axis, self.steps_var.get()) is None:
+                    self.steps_var.set("")
         # Speed: "auto" shows what the row would use now (greyed); unticked = type your own
         # which default an auto MOVE / GOTO row uses: default / position / wait->collect
         kinds = list(AUTO_KINDS)
@@ -673,7 +735,7 @@ class SequencePanel(ttk.LabelFrame):
                 sp, _ = resolve_speed(self.app, dict(action=action, axis=multi[0] if multi else axis,
                                                      speed=self._auto_speed_value(),
                                                      position=name or ""))
-                self.speed_var.set("" if sp is None else str(sp))
+                self.speed_var.set("" if sp is None else units.fmt(multi[0] if multi else axis, sp))
                 self.speed_entry.configure(state="disabled")
             elif not self.speed_var.get().strip() and panel:
                 self.speed_var.set(panel.home_speed_var.get() if action == "HOME"
@@ -743,7 +805,8 @@ class SequencePanel(ttk.LabelFrame):
                 rows.append(check_row(dict(step=self.step_var.get(), action=self.action_var.get(),
                                            axis=axis,
                                            steps=way if act in WAYS
-                                           else "" if name else self.steps_var.get(),
+                                           else (self.steps_var.get() if act == "GOTO" else "")
+                                           if name else self.steps_var.get(),
                                            speed=self._auto_speed_value() if auto
                                            else self.speed_var.get(),
                                            position=name),
@@ -788,14 +851,17 @@ class SequencePanel(ttk.LabelFrame):
             self.num_var.set(str(sg[1]))
         else:
             self.pos_name_var.set(pos or MANUAL)
-        self.steps_var.set(str(r["steps"]))
+        self.steps_var.set("" if r["steps"] in ("", None) else
+                           units.fmt(r["axis"], r["steps"]) if r["action"] in ("MOVE", "GOTO")
+                           else str(r["steps"]))
         if r["action"] in SPEED_ACTIONS:
             self.auto_speed_var.set(r["speed"] in AUTO_LABELS)
             if r["speed"] in AUTO_LABELS:
                 self.auto_kind_var.set(next(k for k, v in AUTO_KINDS.items() if v == r["speed"]))
         self._fill_default_speed()
         if r["speed"] not in AUTO_LABELS:
-            self.speed_var.set(str(r["speed"]))
+            self.speed_var.set(units.fmt(r["axis"], r["speed"]) if r["axis"] in AXES
+                               else str(r["speed"]))
 
     def _refresh(self, select=None, active_step=None):
         self.tree.delete(*self.tree.get_children())
@@ -808,13 +874,17 @@ class SequencePanel(ttk.LabelFrame):
                 steps = f"{r['steps']} ms"
             elif r["action"] == "HOME":
                 steps = ""
-            elif r["action"] in ("GOTO", "SERVO") and r.get("position"):
+            elif r["action"] == "SERVO" and r.get("position"):
                 v = store.get(r["axis"], r["position"]) if store else None
-                unit = "°" if r["action"] == "SERVO" else ""
-                arrow = "∠" if r["action"] == "SERVO" else "→"
-                steps = f"{arrow} {r['position']} ({'not set' if v is None else f'{v}{unit}'})"
+                steps = f"∠ {r['position']} ({'not set' if v is None else f'{v}°'})"
+            elif r["action"] == "GOTO" and r.get("position"):
+                v = store.get(r["axis"], r["position"]) if store else None
+                off = r["steps"] if r["steps"] not in ("", None) else 0
+                txt = f" {units.fmt_signed(r['axis'], off)}" if off else ""
+                val = "not set" if v is None else units.fmt(r["axis"], v + off)
+                steps = f"→ {r['position']}{txt} ({val})"
             elif r["action"] == "GOTO":
-                steps = f"→ {r['steps']}"
+                steps = f"→ {units.fmt(r['axis'], r['steps'])}"
             elif r["action"] == "SERVO":
                 steps = f"∠ {r['steps']}°"
             elif r["action"] == "HOMEPOS":
@@ -824,12 +894,14 @@ class SequencePanel(ttk.LabelFrame):
             elif r["action"] == "LID":
                 steps = f"{'▲ open' if r['steps'] == 'OPEN' else '▼ close'} (to the switch)"
             else:
-                steps = f"{r['steps']:+d}"
+                steps = units.fmt_signed(r["axis"], r["steps"])
             speed = r["speed"]
             if r["action"] in SPEED_ACTIONS and speed in AUTO_LABELS:
                 sp, _ = resolve_speed(self.app, r)
                 label = AUTO_LABELS[speed]
-                speed = f"{label} {sp if sp is not None else '?'}"
+                speed = f"{label} {units.fmt(r['axis'], sp) if sp is not None else '?'}"
+            elif r["action"] in SPEED_ACTIONS and speed not in ("", None):
+                speed = units.fmt(r["axis"], speed)
             tag = "active" if r["step"] == active_step else ("odd" if shade else "even")
             iid = self.tree.insert("", "end", values=(r["step"], r["action"], r["axis"] or "–",
                                                       steps, speed), tags=(tag,))
