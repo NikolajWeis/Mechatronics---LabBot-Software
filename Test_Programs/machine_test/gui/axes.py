@@ -23,14 +23,17 @@ HOMING_SPEED_PRESETS_MM = ["0.5", "1", "2", "5", "10", "20"]                    
 #   switches  endstop labels (X has two)
 #   back/fwd  button names for the two directions
 #   limit     default for "Stop at endstop" (off for rotating shakers with an index switch)
+#   max_travel default "Max travel" (axis unit, away from home; the panel can change it).
+#             The firmware refuses / stops moves beyond it once the axis is homed.
 #   home_pos  True = has "Home + position": home, then move a set number of steps
 #             (e.g. to push the tray against its walls). Panel + sequence action HOMEPOS
 AXES = {
     "X": dict(title="X  (X1 + X2, opposite directions)",
               info="U2 J14 + U3 J16 · endstops X1 J4, X2 J10",
               switches=["X1", "X2"], back="Left", fwd="Right", limit=True),
+    # Y skips steps beyond 342 mm from home (user, 2026-12-02), so it stops there.
     "Y": dict(title="Y", info="U4 J18 · endstop J6",
-              switches=["Y"], back="Back", fwd="Forward", limit=True),
+              switches=["Y"], back="Back", fwd="Forward", limit=True, max_travel=342),
     "Z1": dict(title="Z1  (pipette)", info="U5 J19 · endstop J12",
                switches=["Z1"], back="Up", fwd="Down", limit=True),
     "Z2": dict(title="Z2  (gripper)", info="U6 J20 · endstop J8",

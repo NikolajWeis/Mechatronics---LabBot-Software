@@ -155,10 +155,28 @@ class AxisPanel(ttk.LabelFrame):
                                      command=self.on_limit)
         self.c_lim.pack(side="left", padx=(8, 0))
 
+        # --- max travel (linear axes): the firmware refuses / stops moves further than this
+        # from home, once the axis is homed (before that the position isn't trusted)
+        self.has_max = bool(d["limit"])
+        self.max_var = tk.StringVar(value=s.get("max", ""))
+        max_controls = []
+        if self.has_max:
+            mf = ttk.Frame(self)
+            mf.grid(row=r + 2, column=0, columnspan=6, sticky="w", **pad)
+            ttk.Label(mf, text=f"Max travel from home ({'mm' if self.mm else 'steps'}):").pack(side="left")
+            self.max_entry = ttk.Entry(mf, textvariable=self.max_var, width=8)
+            self.max_entry.pack(side="left", padx=3)
+            ttk.Label(mf, text="Enter · empty = no limit · active after homing",
+                      foreground="#666").pack(side="left")
+            self.max_entry.bind("<Return>", lambda e: self.on_max())
+            self.max_entry.bind("<FocusOut>", lambda e: self.on_max(quiet=True))
+            self.max_var.trace_add("write", lambda *_: app.schedule_save())
+            max_controls = [self.max_entry]
+
         # --- status
         self.status_var = tk.StringVar(value="")
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555")
-        self.status_lbl.grid(row=r + 2, column=0, columnspan=6, sticky="w", **pad)
+        self.status_lbl.grid(row=r + 3, column=0, columnspan=6, sticky="w", **pad)
 
         # Save automatically whenever a value is typed or picked (no Enter needed)
         for var in (self.speed_var, self.home_speed_var, self.steps_var):
@@ -166,13 +184,14 @@ class AxisPanel(ttk.LabelFrame):
 
         self.controls = [self.b_back, self.b_stop, self.b_fwd, self.b_zero, self.speed_box,
                          self.home_box, self.b_home, self.steps_entry, self.b_sback, self.b_sfwd,
-                         self.c_inv, self.r_hb, self.r_hf, self.c_lim] + hp_controls
+                         self.c_inv, self.r_hb, self.r_hf, self.c_lim] + hp_controls + max_controls
 
     # ------------------------------------------------------------- settings
     def settings(self) -> dict:
         s = dict(speed=self.speed_var.get(), home_speed=self.home_speed_var.get(),
                  steps=self.steps_var.get(), invert=self.invert_var.get(),
-                 home_dir=self.home_dir_var.get(), limit=self.limit_var.get())
+                 home_dir=self.home_dir_var.get(), limit=self.limit_var.get(),
+                 max=self.max_var.get().strip())
         if self.mm:
             s["unit"] = "mm"             # speed / home_speed / steps are mm(/s), not steps
         if self.has_home_pos:
@@ -200,6 +219,7 @@ class AxisPanel(ttk.LabelFrame):
         self.app.send(f"{self.name} INV {1 if self.invert_var.get() else 0}")
         self.app.send(f"{self.name} HD {self.home_dir_var.get()}")
         self.app.send(f"{self.name} LIM {1 if self.limit_var.get() else 0}")
+        self.on_max(quiet=True)
         self.apply_speed(quiet=True)
 
     def set_enabled(self, on: bool):
@@ -268,6 +288,40 @@ class AxisPanel(ttk.LabelFrame):
         self.app.send(f"{self.name} HD {self.home_dir_var.get()}")
         self.app.save_settings()
 
+    def max_steps(self):
+        """The max travel in steps (0 = no limit), or None if the field is invalid."""
+        txt = self.max_var.get().strip()
+        if not self.has_max or not txt:
+            return 0
+        try:
+            v = float(txt.replace(",", "."))
+        except ValueError:
+            return None
+        if not 0 <= v <= units.pos_limit(self.name):
+            return None
+        return int(round(units.to_steps(self.name, v))) if self.mm else int(round(v))
+
+    def on_max(self, quiet=False):
+        """Send the max travel to the firmware (Enter, leaving the field, connecting)."""
+        if not self.has_max:
+            return
+        n = self.max_steps()
+        if n is None:
+            if not quiet:
+                messagebox.showwarning("Max travel", f"{self.name}: max travel must be a number "
+                                       f"≥ 0 ({'mm' if self.mm else 'steps'}), or empty for no limit.")
+            self.status("Max travel: invalid value, not sent", error=True)
+            return
+        if self.app.send(f"{self.name} MAX {n}") and not quiet:
+            self.status(f"Max travel: {self.max_text()} from home (active after homing)"
+                        if n else "Max travel: no limit")
+        self.app.save_settings()
+        if not quiet:
+            self.app.root.focus_set()
+
+    def max_text(self):
+        return f"{self.max_var.get().strip()} {'mm' if self.mm else 'steps'}"
+
     def on_limit(self):
         self.app.send(f"{self.name} LIM {1 if self.limit_var.get() else 0}")
         self.app.save_settings()
@@ -297,7 +351,10 @@ class AxisPanel(ttk.LabelFrame):
         elif kind == "HOMED":
             self.status("Homed ✔  (position = 0)")
         elif kind == "ERR":
-            self.status(" ".join(words), error=True)
+            text = " ".join(words)
+            if "max travel" in text:
+                text += f"  (max {self.max_text()} from home; change it below)"
+            self.status(text, error=True)
         elif kind == "DONE":
             if self.status_var.get().startswith("Homing"):
                 self.status("Homing stopped (not homed)", error=True)

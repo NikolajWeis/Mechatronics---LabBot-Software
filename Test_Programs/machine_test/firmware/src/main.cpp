@@ -29,6 +29,10 @@
 //   <axis> HD <-1|1>    homing direction (-1 = backward, 1 = forward)
 //   <axis> LIM <0|1>    1 = refuse/stop moves toward home while the switch is
 //                       pressed (linear axes); 0 = ignore (rotating shakers)
+//   <axis> MAX <n>      max travel: n steps away from home (0 = off). Only active
+//                       once the axis is HOMED (position trusted): moves beyond it
+//                       are refused, F/B stop there. INV / HD / Z clear "homed".
+//   <axis> MAX          report: <axis> MAX <n> <homed 0|1>
 //   <axis> Z            set position to 0
 //   <axis> ?            report position
 //   <axis> W            report switch state
@@ -180,6 +184,8 @@ struct Axis {
     bool        wasMoving;
     long        lastReported;
     uint32_t    lastReportTime;
+    long        maxTravel;   // steps away from home, 0 = off (see MAX); 0 at start-up
+    bool        homed;       // homed since start-up (position trusted)
 };
 
 Axis axes[] = {
@@ -309,6 +315,16 @@ void applySpeed(Axis& a) {
 void setEnabled(bool on) {
     driversEnabled = on;
     digitalWrite(PIN_EN, on ? LOW : HIGH);   // active LOW
+}
+
+// Max travel (MAX): how far a position is from home, positive = away from the switch.
+long awayOf(Axis& a, long pos) { return -(long)a.homeDir * pos; }
+bool maxOn(Axis& a) { return a.maxTravel > 0 && a.homed; }
+// true (and an ERR) if moving in direction d to position target would pass the max
+bool pastMax(Axis& a, int8_t d, long target) {
+    if (!maxOn(a) || d != -a.homeDir || awayOf(a, target) <= a.maxTravel) return false;
+    reply(a, "ERR max travel: refused");
+    return true;
 }
 
 bool canMove(Axis& a) {
@@ -688,6 +704,16 @@ void service(Axis& a) {
                 break;
             }
         }
+        // Max travel: never drive further away from home than MAX steps
+        if (a.mode != IDLE && maxOn(a)) {
+            AccelStepper& s = mot(a, 0).st;
+            long dtg = s.distanceToGo();
+            int dir = (a.mode == RUN) ? a.runDir : (dtg > 0 ? 1 : (dtg < 0 ? -1 : 0));
+            if (dir == -a.homeDir && awayOf(a, s.currentPosition()) >= a.maxTravel) {
+                stopAxis(a);
+                reply(a, "ERR max travel reached");
+            }
+        }
     }
 
     if (a.mode == RUN) {
@@ -721,6 +747,7 @@ void service(Axis& a) {
         }
         if (a.mode == HOME && all) {
             for (uint8_t i = 0; i < a.n; i++) mot(a, i).st.setCurrentPosition(0);
+            a.homed = true;                    // position trusted: MAX is active now
             stopAxis(a);
             reply(a, "HOMED");
         }
@@ -754,6 +781,11 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         if (a.mode == HOME) { reply(a, "ERR homing in progress"); return; }
         int8_t d = (cmd[0] == 'F') ? 1 : -1;
         if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
+        if (maxOn(a) && d == -a.homeDir &&
+            awayOf(a, mot(a, 0).st.currentPosition()) >= a.maxTravel) {
+            reply(a, "ERR max travel reached");
+            return;
+        }
         a.mode = RUN;
         a.wasMoving = true;
         a.runDir = d;
@@ -770,6 +802,11 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         if (n == 0) { reply(a, "OK"); return; }
         int8_t d = (n > 0) ? 1 : -1;
         if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
+        {
+            AccelStepper& s0 = mot(a, 0).st;
+            long base0 = (a.mode == MOVE) ? s0.targetPosition() : s0.currentPosition();
+            if (pastMax(a, d, base0 + n)) return;
+        }
         for (uint8_t i = 0; i < a.n; i++) {
             AccelStepper& s = mot(a, i).st;
             long base = (a.mode == MOVE) ? s.targetPosition() : s.currentPosition();
@@ -789,6 +826,7 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         if (target == cur) { reply(a, "OK"); reportPos(a); reply(a, "DONE"); return; }
         int8_t d = (target > cur) ? 1 : -1;
         if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
+        if (pastMax(a, d, target)) return;
         for (uint8_t i = 0; i < a.n; i++) {     // X: both motors move by the same amount
             AccelStepper& s = mot(a, i).st;
             s.moveTo(s.currentPosition() + (target - cur));
@@ -824,18 +862,33 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         int v = atoi(arg);
         if (cmd[0] == 'I') {
             if (v != 0 && v != 1) { reply(a, "ERR INV needs 0 or 1"); return; }
+            if (a.invert != (v == 1)) a.homed = false;    // direction changed: home again
             a.invert = (v == 1);
             applyDirInvert(a);
         } else if (cmd[0] == 'H') {
             if (v != -1 && v != 1) { reply(a, "ERR HD needs -1 or 1"); return; }
+            if (a.homeDir != v) a.homed = false;
             a.homeDir = v;
         } else {
             if (v != 0 && v != 1) { reply(a, "ERR LIM needs 0 or 1"); return; }
             a.limit = (v == 1);
         }
         reply(a, "OK");
+    } else if (strcmp(cmd, "MAX") == 0) {
+        if (hasArg) {
+            long v = atol(arg);
+            if (v < 0 || v > 10000000L) { reply(a, "ERR MAX needs 0..10000000"); return; }
+            a.maxTravel = v;
+            reply(a, "OK");
+        }
+        Serial.print(a.name);
+        Serial.print(" MAX ");
+        Serial.print(a.maxTravel);
+        Serial.print(' ');
+        Serial.println(a.homed ? 1 : 0);
     } else if (strcmp(cmd, "Z") == 0) {
         if (a.mode != IDLE) { reply(a, "ERR stop the axis first"); return; }
+        a.homed = false;                       // zero by hand: not a trusted home
         for (uint8_t i = 0; i < a.n; i++) mot(a, i).st.setCurrentPosition(0);
         reply(a, "OK");
         reportPos(a);

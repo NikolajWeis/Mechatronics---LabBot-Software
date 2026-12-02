@@ -348,7 +348,9 @@ class MachineGUI:
             self.positions.save()              # also remembers which default names were offered
 
     def axis_settings(self, name):
-        s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"])
+        mt = AXES[name].get("max_travel")
+        s = dict(DEFAULT_AXIS_SETTINGS, limit=AXES[name]["limit"],
+                 max="" if mt is None else str(mt))
         s.update(self.settings.get("axes", {}).get(name, {}))
         if units.is_mm(name) and s.get("unit") != "mm":
             # saved before the gantry used mm (or the step defaults): steps(/s) -> mm(/s), once

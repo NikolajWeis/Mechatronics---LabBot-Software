@@ -71,6 +71,8 @@ class _SimAxis:
         self.hit = self._hit()
         self.last_report = 0.0
         self.last_pos = 0
+        self.max_travel = 0         # MAX: steps away from home, 0 = off
+        self.homed = False
 
     def _new_switch_pos(self):
         """Somewhere 500-3000 steps away in the homing direction."""
@@ -143,6 +145,17 @@ class SimLink:
             self._pos(a)
             self._reply(a, "DONE")
 
+    @staticmethod
+    def _max_on(a):
+        return a.max_travel > 0 and a.homed
+
+    def _past_max(self, a, d, target):
+        """Like the firmware's pastMax: True (and an ERR) if the move would pass MAX."""
+        if not self._max_on(a) or d != -a.home_dir or -a.home_dir * target <= a.max_travel:
+            return False
+        self._reply(a, "ERR max travel: refused")
+        return True
+
     def _can_move(self, a):
         if not self.enabled:
             self._reply(a, "ERR drivers disabled")
@@ -182,6 +195,9 @@ class SimLink:
             if a.limit and a.hit and d == a.home_dir:
                 self._reply(a, "ERR endstop hit")
                 return
+            if self._max_on(a) and d == -a.home_dir and -a.home_dir * a.pos >= a.max_travel:
+                self._reply(a, "ERR max travel reached")
+                return
             a.mode, a.run_dir = "RUN", d
             self._reply(a, "OK")
         elif cmd == "S":
@@ -205,6 +221,8 @@ class SimLink:
                 self._reply(a, "ERR endstop hit")
                 return
             base = a.target if a.mode == "MOVE" else a.pos
+            if self._past_max(a, 1 if n > 0 else -1, round(base) + n):
+                return
             a.target = round(base) + n
             a.mode = "MOVE"
             self._reply(a, "OK")
@@ -227,6 +245,8 @@ class SimLink:
                 return
             if a.limit and a.hit and (1 if target > cur else -1) == a.home_dir:
                 self._reply(a, "ERR endstop hit")
+                return
+            if self._past_max(a, 1 if target > cur else -1, target):
                 return
             a.target = float(target)
             a.mode = "MOVE"
@@ -268,6 +288,7 @@ class SimLink:
                     self._reply(a, "ERR HD needs -1 or 1")
                     return
                 if v != a.home_dir:
+                    a.homed = False
                     a.home_dir = v
                     a.sw_pos = a._new_switch_pos()      # pretend the switch is that way
                     hit = a._hit()
@@ -277,10 +298,23 @@ class SimLink:
             elif cmd == "LIM":
                 a.limit = (v == 1)
             self._reply(a, "OK")                       # INV: no visible effect in the sim
+        elif cmd == "MAX":
+            if arg is not None:
+                try:
+                    v = int(arg)
+                except ValueError:
+                    v = -1
+                if not 0 <= v <= 10_000_000:
+                    self._reply(a, "ERR MAX needs 0..10000000")
+                    return
+                a.max_travel = v
+                self._reply(a, "OK")
+            self._reply(a, f"MAX {a.max_travel} {1 if a.homed else 0}")
         elif cmd == "Z":
             if a.mode != "IDLE":
                 self._reply(a, "ERR stop the axis first")
                 return
+            a.homed = False
             a.sw_pos -= a.pos
             a.pos = a.target = 0.0
             self._reply(a, "OK")
@@ -487,6 +521,7 @@ class SimLink:
             if a.hit:
                 a.sw_pos -= a.pos          # the switch is now at position 0
                 a.pos = a.target = 0.0
+                a.homed = True
                 a.mode = "IDLE"
                 self._reply(a, "HOMED")
                 self._pos(a)
@@ -498,6 +533,12 @@ class SimLink:
                 return
         elif a.limit and a.hit and moving_dir == a.home_dir:
             self._reply(a, "ERR endstop hit")
+            self._stop(a)
+            return
+        elif (a.mode == "RUN" and self._max_on(a) and moving_dir == -a.home_dir
+              and -a.home_dir * a.pos >= a.max_travel):
+            a.pos = -a.home_dir * a.max_travel       # the firmware checks every step
+            self._reply(a, "ERR max travel reached")
             self._stop(a)
             return
 

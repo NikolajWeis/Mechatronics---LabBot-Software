@@ -166,7 +166,8 @@ away in the homing direction.
 | **Invert direction** | Swap forward/backward (homing follows). On X, X2 stays opposite to X1 |
 | **Home toward** | Which way homing runs |
 | **Stop at switch** | Refuse/stop moves **toward home** while the switch is pressed. **On** for linear axes, **off** for the shakers (their switch is an index that passes every turn) |
-| **Zero** | Set position to 0 without homing |
+| **Max travel from home** | Linear axes. The furthest the axis may go from home (mm on the gantry, steps otherwise); type it and press Enter. Empty = no limit. **Y = 342 mm** by default: further than that it skips steps. The firmware enforces it **only after homing** (before that the position isn't trusted): a go-to / step / sequence row beyond it is refused (`ERR max travel: refused`, a sequence stops), and jogging stops there (`ERR max travel reached`). Moving back toward home is always allowed. Zero, Invert direction and Home toward cancel "homed", so home again |
+| **Zero** | Set position to 0 without homing (the max travel is off until the next homing) |
 | Dots | Endstop state (X has two: X1 and X2) |
 
 **Home + position (tray collector).** There's an extra row under the homing:
@@ -642,6 +643,7 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 | `<axis> V <sps>` | speed 1–8000 |
 | `<axis> H [sps]` | home (default 100 steps/s) |
 | `<axis> INV 0\|1` · `HD -1\|1` · `LIM 0\|1` | invert · homing direction · stop at switch |
+| `<axis> MAX <n>` · `<axis> MAX` | max travel, n steps from home (0 = off; active once homed) · report `MAX <n> <homed 0\|1>` |
 | `<axis> Z` · `?` · `W` | zero · report position · report switch |
 | `TUBE <deg>` · `TUBE OFF` · `TUBE S` · `TUBE ?` | tube-opener servo: angle 0–120 · release · stop (release if still moving) · report. Replies `TUBE OK`, `TUBE POS <deg>\|OFF`, `TUBE DONE`, `TUBE ERR …` |
 | `GRIP <deg>` · `GRIP OFF` · `GRIP S` · `GRIP ?` | gripper jaw (J9, pin 28): the same as `TUBE`, angle 0–90 |
