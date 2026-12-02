@@ -23,6 +23,9 @@ Row actions:
     ROD   <rod>   EXT|RET  -           run a continuous servo (the gripper rod) the extend /
                                        retract way for the TIME and speed in its PANEL (read
                                        when the row runs, like HOMEPOS); done at ROD DONE
+    LID   <lid>   OPEN|CLOSE -         centrifuge lid: open (press Open, then motor to the open
+                                       switch) / close (motor to the closed switch); timeout
+                                       from the lid PANEL; done at LID DONE
 
 Named positions can also be a NUMBER in a gantry group: "Pipette tip 17" (positions.py
 calculates it from 3 taught numbers). On the gantry page, ticking X/Y/Z1/Z2 adds one GOTO
@@ -41,7 +44,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, COLLECT_SPEED_AXES, GANTRY_AXES, MAX_SPEED, RODS, SERVOS
+from axes import AXES, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED, RODS, SERVOS
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
@@ -50,18 +53,21 @@ DEFAULT = "default"          # row speed = the axis' default move / home speed (
 AUTO_KINDS = {"default speed": DEFAULT, "position speed": "", "wait→collect": COLLECT}
 AUTO_LABELS = {DEFAULT: "dflt", "": "auto", COLLECT: "w→c"}     # how the table shows them
 
-ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD"]
+ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID"]
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
 ROD_WAYS = {"EXT": "Extend", "RET": "Retract"}     # ROD rows: steps column -> editor text
+LID_WAYS = {"OPEN": "Open", "CLOSE": "Close"}      # LID rows (centrifuge lid)
+WAYS = {"ROD": ROD_WAYS, "LID": LID_WAYS}          # actions whose "steps" is a word
+DEVICES = {"ROD": RODS, "LID": LIDS}               # ... and the devices they drive
 
 
 def page_actions(axes, servos):
     """The actions offered on a page: HOMEPOS only with a home_pos axis, SERVO only with an
-    angle servo, ROD only with a rod. `servos` = the page's servos AND rods."""
+    angle servo, ROD / LID only with a rod / lid. `servos` = the page's servos, rods, lids."""
     return [a for a in ALL_ACTIONS
             if (a != "HOMEPOS" or homepos_axes(axes))
             and (a != "SERVO" or any(s in SERVOS for s in servos))
-            and (a != "ROD" or any(s in RODS for s in servos))]
+            and (a not in DEVICES or any(s in DEVICES[a] for s in servos))]
 
 
 def homepos_axes(axes):
@@ -118,15 +124,17 @@ def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()
                              f"({', '.join(ok) or 'none'})")
         # steps / speed stay empty: they come from the axis panel when the row runs
         return dict(step=step, action="HOMEPOS", axis=axis, steps="", speed="")
-    if action == "ROD":
-        if axis not in allowed_servos or axis not in RODS:
-            rods = [s for s in allowed_servos if s in RODS]
-            raise ValueError(f"ROD needs a rod on this page ({', '.join(rods) or 'none'})")
-        way = {"EXTEND": "EXT", "RETRACT": "RET"}.get(steps_s.upper(), steps_s.upper())
-        if way not in ROD_WAYS:
-            raise ValueError("ROD needs EXT (extend) or RET (retract) in the steps column")
-        # time / speed come from the rod panel when the row runs
-        return dict(step=step, action="ROD", axis=axis, steps=way, speed="")
+    if action in WAYS:                                    # ROD / LID: a word, not a number
+        if axis not in allowed_servos or axis not in DEVICES[action]:
+            have = [s for s in allowed_servos if s in DEVICES[action]]
+            raise ValueError(f"{action} needs a {action.lower()} on this page "
+                             f"({', '.join(have) or 'none'})")
+        word = steps_s.upper()
+        word = {v.upper(): k for k, v in WAYS[action].items()}.get(word, word)  # "Open" -> OPEN
+        if word not in WAYS[action]:
+            raise ValueError(f"{action} needs {' or '.join(WAYS[action])} in the steps column")
+        # time / speed / timeout come from the device's panel when the row runs
+        return dict(step=step, action=action, axis=axis, steps=word, speed="")
     try:
         if action == "SERVO":
             if axis not in allowed_servos or axis not in SERVOS:
@@ -328,6 +336,13 @@ class SequenceRunner:
                                  "valid", False)
                     return
                 row["_rod"] = vals
+            elif row["action"] == "LID":                  # timeout from the lid panel now
+                panel = getattr(self.app, "lid_panels", {}).get(row["axis"])
+                ms = panel.timeout_ms(quiet=True) if panel else None
+                if ms is None:
+                    self._finish(f"Stopped: {row['axis']} timeout in its panel is not valid", False)
+                    return
+                row["_ms"] = ms
             elif row["action"] in ("GOTO", "SERVO") and row.get("position"):   # named: look up now
                 store = getattr(self.app, "positions", None)
                 target = store.get(row["axis"], row["position"]) if store else None
@@ -366,6 +381,9 @@ class SequenceRunner:
                 way, ms, pct = row.pop("_rod")
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} {way} {ms} {pct}")
+            elif row["action"] == "LID":                  # "LID OPEN 5000" -> "LID DONE"
+                self.pending[row["axis"]] = "DONE"
+                self.app.send(f"{row['axis']} {row['steps']} {row.pop('_ms')}")
             else:                                         # MOVE (relative) / GOTO (absolute)
                 self.pending[row["axis"]] = "DONE"
                 self.app.send(f"{row['axis']} V {row.pop('_speed')}")
@@ -578,9 +596,10 @@ class SequencePanel(ttk.LabelFrame):
     def _fill_default_speed(self):
         action = self.action_var.get()
         store = getattr(self.app, "positions", None)
-        # SERVO picks from the page's angle servos, ROD from its rods, the rest from the axes
+        # SERVO picks from the page's angle servos, ROD / LID from its rods / lids, the rest
+        # from the axes
         names = ([s for s in self.servos if s in SERVOS] if action == "SERVO"
-                 else [s for s in self.servos if s in RODS] if action == "ROD"
+                 else [s for s in self.servos if s in DEVICES[action]] if action in DEVICES
                  else homepos_axes(self.axes) if action == "HOMEPOS" else self.axes)
         self.axis_box.configure(values=names)
         if self.axis_var.get() not in names:
@@ -591,25 +610,31 @@ class SequencePanel(ttk.LabelFrame):
         panel = self.app.panels.get(axis)
         multi = self._ticked_axes()
         self.axis_box.configure(state="disabled" if action == "WAIT" or multi else "readonly")
-        self.speed_entry.configure(state="disabled" if action in ("WAIT", "SERVO", "HOMEPOS", "ROD")
-                                   else "normal")
-        self.steps_entry.configure(state="disabled" if action in ("HOME", "HOMEPOS", "ROD")
-                                   else "normal")
-        if action in ("SERVO", "HOMEPOS", "ROD"):
+        self.speed_entry.configure(state="disabled" if action in ("WAIT", "SERVO", "HOMEPOS")
+                                   or action in WAYS else "normal")
+        self.steps_entry.configure(state="disabled" if action in ("HOME", "HOMEPOS")
+                                   or action in WAYS else "normal")
+        if action in ("SERVO", "HOMEPOS") or action in WAYS:
             self.speed_var.set("")
         if action == "HOMEPOS":                  # values come from the axis panel at run time
             self.steps_var.set("")
-        if action == "ROD":                      # Extend / Retract; time + speed from the panel
-            self.pos_box.configure(values=list(ROD_WAYS.values()), state="readonly")
-            if self.pos_name_var.get() not in ROD_WAYS.values():
-                self.pos_name_var.set("Extend")
+        if action in WAYS:                       # ROD Extend/Retract, LID Open/Close: the panel
+            words = list(WAYS[action].values())  # gives the time / speed / timeout at run time
+            self.pos_box.configure(values=words, state="readonly")
+            if self.pos_name_var.get() not in words:
+                self.pos_name_var.set(words[0])
             self.num_spin.configure(state="disabled")
             self.auto_chk.configure(state="disabled")
             self.auto_kind_box.configure(state="disabled")
-            rp = getattr(self.app, "rod_panels", {}).get(axis)
-            way = "EXT" if self.pos_name_var.get() == "Extend" else "RET"
-            vals = rp.run_values(way, quiet=True) if rp else None
-            self.steps_var.set(f"{vals[1]} ms (panel)" if vals else "panel")
+            word = {v: k for k, v in WAYS[action].items()}[self.pos_name_var.get()]
+            if action == "ROD":
+                rp = getattr(self.app, "rod_panels", {}).get(axis)
+                vals = rp.run_values(word, quiet=True) if rp else None
+                self.steps_var.set(f"{vals[1]} ms (panel)" if vals else "panel")
+            else:
+                lp = getattr(self.app, "lid_panels", {}).get(axis)
+                ms = lp.timeout_ms(quiet=True) if lp else None
+                self.steps_var.set(f"max {ms} ms (panel)" if ms else "panel")
             return
         # Position list (GOTO / SERVO): plain names + numbered groups ("Pipette tip #")
         names = self._position_names(multi[0] if multi else axis) \
@@ -708,14 +733,16 @@ class SequencePanel(ttk.LabelFrame):
                                                   "in the Position box), or untick them.")
             return None
         auto = self.action_var.get() in SPEED_ACTIONS and self.auto_speed_var.get()
-        if self.action_var.get() == "ROD":                  # Extend / Retract from the box
-            way = {v: k for k, v in ROD_WAYS.items()}.get(self.pos_name_var.get(), "EXT")
+        act = self.action_var.get()
+        if act in WAYS:                                     # Extend/Retract, Open/Close
+            way = {v: k for k, v in WAYS[act].items()}.get(self.pos_name_var.get(),
+                                                           next(iter(WAYS[act])))
         rows = []
         try:
             for axis in multi or [self.axis_var.get()]:
                 rows.append(check_row(dict(step=self.step_var.get(), action=self.action_var.get(),
                                            axis=axis,
-                                           steps=way if self.action_var.get() == "ROD"
+                                           steps=way if act in WAYS
                                            else "" if name else self.steps_var.get(),
                                            speed=self._auto_speed_value() if auto
                                            else self.speed_var.get(),
@@ -753,8 +780,9 @@ class SequencePanel(ttk.LabelFrame):
         store = getattr(self.app, "positions", None)
         sg = store.split_group(pos) if (pos and store and not store.has_simple(r["axis"], pos)) \
             else None
-        if r["action"] == "ROD":
-            self.pos_name_var.set(ROD_WAYS.get(r["steps"], "Extend"))
+        if r["action"] in WAYS:
+            self.pos_name_var.set(WAYS[r["action"]].get(r["steps"],
+                                                        next(iter(WAYS[r["action"]].values()))))
         elif sg:
             self.pos_name_var.set(f"{sg[0]} #")
             self.num_var.set(str(sg[1]))
@@ -793,6 +821,8 @@ class SequencePanel(ttk.LabelFrame):
                 steps = "panel"
             elif r["action"] == "ROD":
                 steps = f"{'⇥ extend' if r['steps'] == 'EXT' else '⇤ retract'} (panel time)"
+            elif r["action"] == "LID":
+                steps = f"{'▲ open' if r['steps'] == 'OPEN' else '▼ close'} (to the switch)"
             else:
                 steps = f"{r['steps']:+d}"
             speed = r["speed"]

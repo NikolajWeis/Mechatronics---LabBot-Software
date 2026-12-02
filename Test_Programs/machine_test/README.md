@@ -186,6 +186,30 @@ for example a tight cap, it can take longer.
 STOP ALL / Esc releases the servo only if it's still moving. A servo that is
 holding a position keeps holding it.
 
+### Centrifuge lid (Shakers, Pump & TubeOpener page)
+
+This works like the previous group's `Centrifuge.cpp`.
+- **▲ Open lid:** presses the centrifuge's own **Open** button for 150 ms (pin 8 →
+  Q5 → J5 pin 5), which **unlocks** the lid. It then runs the **lid motor** (J2) the
+  open way until the lid's **open switch** (J17, GPA1) is reached.
+- **▼ Close lid:** runs the motor the close way until the **closed switch** (J17,
+  GPA2) is reached.
+- **■ Stop** stops at once. So do STOP ALL / Esc and an open safety chain. The lid
+  motor runs on +12 V, which the E-stop does **not** cut, so the firmware stops it.
+- **Timeout** (ms, default 5000): if the switch isn't reached in that time, the
+  motor stops with `LID ERR timeout`.
+- The **two dots** show the lid switches (green = reached). Already open or closed
+  means it's done at once.
+- **Swap direction:** which motor direction opens the lid **has not been checked
+  on our board** (open question 5). The default is the previous group's: pin 26 =
+  open.
+- **First test:** use **Close** with a hand on **Stop**. If the lid tries to open,
+  press Stop and tick *Swap direction*.
+- The switch polarity (NC, HIGH = reached) is assumed, like the endstops. Check
+  that the dots change when you press the switches by hand.
+- In sequences: `LID` with **Open** or **Close** (`OPEN` / `CLOSE` in the CSV). The
+  timeout comes from the panel when the row runs.
+
 ### Gripper (Gantry & toolhead page)
 
 **Jaw** (mini servo 1, **J9**, Teensy pin 28, 5 V from the board):
@@ -248,6 +272,7 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `WAIT` | – | pause in **ms** | – |
 | `SERVO` | `TUBE` (Shakers page), `GRIP` (Gantry page) | **angle** (0–120° / 0–90°), or a named position such as `TubeOpener Open` / `Gripper Closed` | – |
 | `ROD` | `ROD` (Gantry page) | **Extend** or **Retract** (`EXT` / `RET` in the CSV); time and speed from the rod panel | – |
+| `LID` | `LID` (Shakers page) | **Open** or **Close** (`OPEN` / `CLOSE` in the CSV); runs to the lid switch, with the timeout from the lid panel | – |
 
 A `HOMEPOS` row is **Home + position**. Its homing speed, steps and speed are
 **read from the collector's panel when the row runs**, so changing the panel
@@ -493,6 +518,7 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 | `<axis> Z` · `?` · `W` | zero · report position · report switch |
 | `TUBE <deg>` · `TUBE OFF` · `TUBE S` · `TUBE ?` | tube-opener servo: angle 0–120 · release · stop (release if still moving) · report. Replies `TUBE OK`, `TUBE POS <deg>\|OFF`, `TUBE DONE`, `TUBE ERR …` |
 | `GRIP <deg>` · `GRIP OFF` · `GRIP S` · `GRIP ?` | gripper jaw (J9, pin 28): the same as `TUBE`, angle 0–90 |
+| `LID OPEN [ms]` · `LID CLOSE [ms]` · `LID S` · `LID INV 0\|1` · `LID ?` | centrifuge lid: open (press the Open button, then the motor to the open switch) · close (the motor to the closed switch) · stop · swap the motor direction · report. Timeout default 5000, max 20000 ms. Replies `LID OK`, `LID POS OPEN\|CLOSED\|MOVING\|MID\|?`, `LID SW <open> <closed>`, `LID DONE`, `LID ERR …` |
 | `ROD EXT <ms> [pct]` · `ROD RET <ms> [pct]` · `ROD S` · `ROD ?` | gripper rod (J11, pin 29, continuous servo): run out / in for ms (1–20000) at pct % (1–100, default 100) · stop · report. Replies `ROD OK`, `ROD POS STOP\|EXT\|RET`, `ROD DONE`, `ROD ERR …`. STOP and an open safety chain stop it |
 | `E 0\|1` | drivers off / on (all) |
 | `STOP` | stop all axes |
@@ -519,6 +545,9 @@ Axis names: `X Y Z1 Z2 PUMP CARRIER COLLECTOR EXSHAKER TUBESHAKER`.
 - ⬜ **Gripper jaw + rod** (2026-12-01): firmware builds, GUI and sequences tested
   in test mode. **The firmware must be uploaded** before it works on the machine.
   Not yet tested on the servos.
+- ⬜ **Centrifuge lid** (2026-12-02): firmware builds, GUI and sequences tested in
+  test mode. **Upload the firmware.** Not yet tested on the machine: the motor
+  direction and the lid-switch polarity are unverified.
 
 Also new at startup: pins 26/27 (lid motor) and 8–12 (centrifuge buttons) are
 driven **LOW** (off / not pressed). Before, they were left floating.

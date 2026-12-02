@@ -35,7 +35,8 @@ import serial
 import serial.tools.list_ports
 
 from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
-                  PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
+                  LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS)
+from lid_panel import LidPanel
 from rod_panel import RodPanel
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
@@ -118,6 +119,7 @@ class MachineGUI:
         self.panels: dict[str, AxisPanel] = {}
         self.servo_panels: dict[str, ServoPanel] = {}
         self.rod_panels: dict[str, RodPanel] = {}
+        self.lid_panels: dict[str, LidPanel] = {}
         self.seq_panels: dict[str, SequencePanel] = {}
         self.save_after_id = None
         self.loading = True                      # don't save while the window is being built
@@ -246,9 +248,13 @@ class MachineGUI:
             # angle servos (TUBE, GRIP) and timed rods (ROD) of this page, after the axes
             servos = [n for n, s in SERVOS.items() if s["page"] == key]
             rods = [n for n, r in RODS.items() if r["page"] == key]
-            for j, name in enumerate(servos + rods):
+            lids = [n for n, d in LIDS.items() if d["page"] == key]
+            for j, name in enumerate(servos + rods + lids):
                 i = len(axes) + j
-                if name in RODS:
+                if name in LIDS:
+                    sv = LidPanel(left, self, name)
+                    self.lid_panels[name] = sv
+                elif name in RODS:
                     sv = RodPanel(left, self, name)
                     self.rod_panels[name] = sv
                 else:
@@ -270,7 +276,7 @@ class MachineGUI:
                 else:
                     PositionsPanel(right, self, axes + servos).grid(row=r, column=0, sticky="nsew")
                 SpeedsPanel(right, self, axes).grid(row=r + 1, column=0, sticky="nsew", pady=(6, 0))
-            sp = SequencePanel(page, self, title, axes, servos=servos + rods,
+            sp = SequencePanel(page, self, title, axes, servos=servos + rods + lids,
                                folder=SEQ_FOLDERS.get(key, ""))
             sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
             self.seq_panels[key] = sp
@@ -324,7 +330,7 @@ class MachineGUI:
 
     def _set_connected_ui(self, on):
         for p in (list(self.panels.values()) + list(self.servo_panels.values())
-                  + list(self.rod_panels.values())):
+                  + list(self.rod_panels.values()) + list(self.lid_panels.values())):
             p.set_enabled(on)
         for w in [self.c_enable, self.b_stop_all, self.b_i2c] + list(self.home_all_buttons.values()):
             w.configure(state="normal" if on else "disabled")
@@ -422,6 +428,7 @@ class MachineGUI:
         self.settings["axes"] = {n: p.settings() for n, p in self.panels.items()}
         self.settings["servos"] = {n: p.settings() for n, p in self.servo_panels.items()}
         self.settings["rods"] = {n: p.settings() for n, p in self.rod_panels.items()}
+        self.settings["lids"] = {n: p.settings() for n, p in self.lid_panels.items()}
         self.settings["z_key"] = self.zsel_var.get()
         self.settings["page"] = self.current_page()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
@@ -512,7 +519,7 @@ class MachineGUI:
         # Known state: drivers OFF, firmware settings = GUI settings
         self.enable_var.set(False)
         self.send("E 0")
-        for p in self.panels.values():
+        for p in list(self.panels.values()) + list(self.lid_panels.values()):
             p.send_settings()
         self.send("STATUS")
 
@@ -583,8 +590,9 @@ class MachineGUI:
                 r.on_reply(head, words[1:])
             if len(words) > 1 and words[1] == "POS":
                 return                            # too many to log
-        elif head in self.servo_panels or head in self.rod_panels:
-            (self.servo_panels.get(head) or self.rod_panels[head]).handle(words[1:])
+        elif head in self.servo_panels or head in self.rod_panels or head in self.lid_panels:
+            (self.servo_panels.get(head) or self.rod_panels.get(head)
+             or self.lid_panels[head]).handle(words[1:])
             for r in list(self.runners):
                 r.on_reply(head, words[1:])
         elif head == "SAFETY":

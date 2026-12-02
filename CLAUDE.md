@@ -67,7 +67,13 @@ table and the copy in README.md in sync.
 2. **Microstepping jumpers JP1–JP10:** are they still bridged (1/16)? Not checked on the board. **U2, U3, U5 and U7 hold modified A4988s** (pin 6 bent out, RESET+SLEEP to VDD; see PIN_MAP.md section 1). They need MS3 wired to MS2 for 1/16: decided 2026-12-01, not yet soldered. Until then those axes run at 1/8. Never suggest a plain A4988 for a U socket.
 3. **J36→J37 cable:** built reversed (pin n → 9−n) per the user. M3/M4 run correctly; the M2 DIR line was repaired (2026-11-30). M1 (tube shaker) is intermittent, probably a loose wire at J32.
 4. **Endstop switch type:** the user says NC (2026-11-26), so HIGH = triggered. All inputs read "free" when unpressed, which fits NC, but pressing each switch hasn't been checked.
-5. **Lid motor direction** (pin 26 CW: open or close?).
+5. **Lid motor direction** (pin 26 CW: open or close?). Implemented in `machine_test` (2026-12-02) as `LID OPEN|CLOSE [ms]`, `LID S`, `LID INV 0|1`, like the previous group's Centrifuge.cpp:
+   - Open = press the centrifuge's Open button (pin 8 HIGH, 150 ms), then the motor until the lid "open" switch (J17 GPA1);
+   - Close = the motor until the "closed" switch (GPA2);
+   - timeout 5 s by default;
+   - stopped on STOP / safety open (the 12 V motor isn't cut by the E-stop).
+
+   The direction (pin 26 = open assumed, swap in the GUI) and the switch polarity (NC assumed) are **unverified**. `LidPanel` is on the Shakers page, with sequence action `LID` Open/Close.
 6. **Mini servos 1/2 — answered (user, 2026-12-01):** J9 (pin 28) = gripper jaw (`GRIP`, 0–90°, 750–2250 µs), J11 (pin 29) = gripper rod, continuous rotation (`ROD EXT/RET <ms> [pct]`, **timed**: there's no rod switch input on our board). Both are on the Gantry & toolhead page and **not yet tested on hardware**. (Also answered: M1–M4 = tube shaker, excenter shaker, tray carrier, tray collector; J3 = tube-opener signal.)
 7. **Hardware verification is partial.** Verified: safety chain, I2C at 0x20, tray carrier + collector (jog, home, sequences). 2026-12-01: every motor runs; the tube shaker is intermittent. Not done yet: homing the gantry, the tube-opener servo. The pump's endstop J15 reads "pressed" at rest. The incident log and its rules are PIN_MAP.md status item 11.
 8. **I2C bus lock-up:** the MCP23017 stopped answering when the carrier reached its switch J24, until a Teensy reset. Likely cause: the tube-opener servo signal wire on J27 pin 3 (SCL); now moved to J3. Not yet confirmed that it's gone.

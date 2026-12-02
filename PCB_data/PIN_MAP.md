@@ -166,7 +166,23 @@ the DC motors section).
 | Sikkerhed_OK | 32 | **LOW = safe**, HIGH = E-stop pressed or door open | = (same pin and logic) |
 
 Circuit: 5 V → E-stop (J21) → door 1 (J22) → door 2 (J23) → coil of relay K1
-(flyback diode D1). When everything is closed, the coil is energised and:
+(flyback diode D1).
+
+**E-stop cable on J21** (4 wires; colours checked by the user on 2026-12-02). The E-stop
+has **two NC contacts**: one on the 5 V side of the coil and one on the GND side.
+
+| J21 pin | Wire | Net | E-stop contact |
+|---|---|---|---|
+| 1 | yellow | 5V_Power | NC block A |
+| 2 | white | → J22 → J23 → K1 coil A1 | NC block A |
+| 3 | blue | K1 coil A2 (D1 anode) | NC block B |
+| 4 | green | GND | NC block B |
+
+**Never put yellow (5 V) and green (GND) on the same contact**: that shorts 5 V to GND
+when the button is released.
+
+**Check before power:** released, 1↔2 and 3↔4 read 0 Ω, and 1↔4 reads open; pressed,
+all read open. When everything is closed, the coil is energised and:
 - the NC contact (3.3 V → pin 32) opens, so R19 pulls pin 32 LOW = safe;
 - the NO contact connects **+24 V → "+24V SAFE"**, which powers VMOT on all
   six TMC2209 and all four A4988 drivers.
@@ -284,7 +300,7 @@ assuming the same pulleys and leadscrews.
 | 2 | Tube-opener servo: no output on the new board (old pin 24 is now I2C). Where does it go? | **Decided (user, 2026-11-28):** the signal comes from **J3 pin 1** (pin 30, through the L293D) via a 10k/4.7k divider. Power comes from the buck converter on J27 (12 V/GND; SCL/SDA unconnected). Firmware: `TUBE <deg>` in `machine_test`. **Not yet tested on the servo.** Next PCB revision: add a proper servo connector on a free PWM pin (33/36/37) |
 | 3 | Microstepping: are all JP1–JP10 still bridged on the physical board? | **OPEN.** Check the board (section 5). With the A4988s in U2/U3/U5/U7, 1/16 also needs the MS3→MS2 wire on each module (section 1). That was decided 2026-12-01, but isn't soldered yet |
 | 4 | Endstop switch type (NC or NO) → active level per input | **NC** per the user (2026-11-26): HIGH = triggered. Not yet verified on the board (check the switch dots in `machine_test`) |
-| 5 | Lid motor: does CW (pin 26) open or close? | OPEN |
+| 5 | Lid motor: does CW (pin 26) open or close? | **OPEN.** Implemented in `machine_test` (2026-12-02, `LID OPEN/CLOSE`, Shakers page). It assumes pin 26 = open, like the previous group, with **Swap direction** in the GUI. The lid switches (J17, GPA1 open / GPA2 closed) are assumed NC (HIGH = reached). Check both on the machine: try Close first, with a hand on Stop |
 | 6 | What do M1–M4 and the extra DC motor drive? | **M1–M4 answered** (user, 2026-11-25): A1/M1 = tube shaker, A2/M2 = excenter shaker, A3/M3 = tray carrier, A4/M4 = tray collector. **Extra DC motor output J3:** used as the tube-opener servo signal (2026-11-28), see item 2 |
 | 7 | What are mini servo 1 and 2 used for now? (old: gripper jaw and rod) | **Answered (user, 2026-12-01):** J9 = gripper jaw, J11 = gripper rod (continuous). Both are in `machine_test` (Gantry & toolhead page). **Not yet tested on the hardware.** The rod runs for a set time, because our board has no rod switch input. Next PCB revision: add one |
 | 8 | Verified on hardware | **In progress** (2026-11-23): only driver A4 fitted. Follow the bring-up procedure in `Test_Programs/pcb_test/README.md` and record results here. ✅ Teensy runs `pcb_test` firmware over USB (COM5). ✅ **I2C on Wire2 (pins 24/25) works: MCP23017 answers at 0x20.** Safety pin 32 read `SAFETY 0` with the chain open. 2026-11-25: all parts fitted; with the chain closed it reads **`SAFETY 1`** ✅ (pin 32 follows the chain; it flickered 0/1 a few times while connecting, so check for a loose contact). +24V SAFE at VMOT not yet measured. **2026-11-26: the first motors turn on the PCB** ✅: tray carrier and tray collector jog, run sequences and home with `machine_test` (COM5). All 10 endstop inputs read 0 (free) with the switches connected and not pressed, which fits NC. Pressing each switch is still to be checked. **2026-12-01:** after the repairs (item 11) **every motor runs** in `machine_test`: X1+X2, Y, Z1, Z2, the pump, carrier, collector and excenter shaker. The tube shaker is intermittent (item 1). X is loud on the A4988s. The pump's endstop (J15) read "pressed" at rest, so check its wiring. Not done yet: homing the gantry, the tube-opener servo |

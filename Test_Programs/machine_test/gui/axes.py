@@ -179,6 +179,16 @@ RODS = {
                 page="gantry", ext_ms=3000, ret_ms=3000, speed=100),
 }
 
+# Centrifuge lid (firmware: LID OPEN|CLOSE [ms], LID S, LID INV 0|1, LID ?). Open = press
+# the centrifuge's own Open button (unlock), then the lid motor until the "open" switch;
+# Close = motor until the "closed" switch. timeout_ms = stop if the switch isn't reached.
+# Which motor direction opens is NOT verified (PIN_MAP open question 5): "Swap direction".
+LIDS = {
+    "LID": dict(title="Centrifuge lid",
+                info="motor J2 (26/27) · switches J17 (open GPA1, closed GPA2) · Open button J5",
+                page="shakers", timeout_ms=5000),
+}
+
 DEFAULT_AXIS_SETTINGS = dict(speed="400", home_speed="100", steps="200",
                              invert=False, home_dir=-1,
                              pos_steps="0", pos_speed="100")    # Home + position

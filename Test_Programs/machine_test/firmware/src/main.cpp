@@ -62,6 +62,18 @@
 //   (extend = 90 + 90*pct/100 "degrees", retract = 90 - ..., like the previous group;
 //   the GUI can swap the two if the rod runs the wrong way)
 //
+// Centrifuge lid (like the previous group's Centrifuge.cpp):
+//   lid motor J2 (L293D 1A/2A = pins 26/27, 12 V: NOT cut by the E-stop),
+//   lid switches J17: "open" = GPA1, "closed" = GPA2 (NC + pull-up: HIGH = reached),
+//   the centrifuge's own Open button: pin 8 -> Q5 -> J5 pin 5 (HIGH = pressed).
+//   LID OPEN [ms]   press Open 150 ms (unlocks), wait 100 ms, then run the motor the open
+//                   way until the open switch (or ms, default 5000, max 20000)
+//   LID CLOSE [ms]  run the motor the close way until the closed switch (or ms)
+//   LID S           stop now          LID INV 0|1   swap the motor direction
+//   LID ?           report
+//   Replies: LID OK | LID ERR <why> | LID POS OPEN|CLOSED|MOVING|MID|? | LID SW <o> <c>
+//            | LID DONE (switch reached; also at once if already there)
+//
 // Replies:
 //   READY
 //   <axis> OK | ERR <why> | POS <n> | DONE | HOMED | SWITCH <s> [<s2>]
@@ -89,6 +101,14 @@ const uint32_t SERVO_SETTLE_PER_DEG_MS = 8;
 const uint8_t  PIN_ROD_SERVO = 29;
 const int      ROD_STOP_DEG  = 90;
 const uint32_t ROD_MAX_MS    = 20000;
+// Centrifuge lid
+const uint8_t  PIN_LID_A        = 26;    // L293D 1A -> J2 (HIGH with B LOW = "open" by default)
+const uint8_t  PIN_LID_B        = 27;    // L293D 2A -> J2
+const uint8_t  PIN_CENT_OPEN    = 8;     // Q5 -> J5 pin 5: HIGH = press the centrifuge's Open
+const uint32_t LID_PRESS_MS     = 150;   // like the previous group
+const uint32_t LID_RELEASE_MS   = 100;
+const uint32_t LID_TIMEOUT_MS   = 5000;  // default: stop if the switch isn't reached
+const uint32_t LID_TIMEOUT_MAX  = 20000;
 // Outputs this program doesn't use, held at their "off / not pressed" level so that a
 // floating Teensy pin can't run the lid motor or press a centrifuge button:
 const uint8_t IDLE_LOW_PINS[] = {26, 27,              // lid motor (L293D 1A/2A, J2)
@@ -206,6 +226,15 @@ Servo    rodServo;
 int8_t   rodDir    = 0;               // 0 = stopped, 1 = extending, -1 = retracting
 uint32_t rodDoneAt = 0;
 
+enum LidState { LID_IDLE, LID_PRESS, LID_RELEASE, LID_OPENING, LID_CLOSING };
+LidState lidState    = LID_IDLE;
+bool     lidInvert   = false;         // LID INV 1: swap the motor direction
+uint32_t lidPhaseEnd = 0;             // end of the Open-button press / release
+uint32_t lidDeadline = 0;             // motor timeout
+uint32_t lidTimeout  = LID_TIMEOUT_MS;
+bool     lidSwOpen = false, lidSwClosed = false;     // debounced lid switches
+uint8_t  lidCntOpen = 0,    lidCntClosed = 0;
+
 char    lineBuf[64];
 uint8_t lineLen = 0;
 
@@ -310,8 +339,11 @@ bool readMcp(uint16_t& bits) {
     return true;
 }
 
+void reportLidSw();
+void lidAbort(const char* why);
+
 void pollEndstops() {
-    bool fast = false;
+    bool fast = lidState == LID_OPENING || lidState == LID_CLOSING;
     for (auto& a : axes) if (a.mode != IDLE) fast = true;
     uint32_t now = micros();
     uint32_t interval = !mcpOk ? POLL_DEAD_US : (fast ? POLL_FAST_US : POLL_SLOW_US);
@@ -335,10 +367,23 @@ void pollEndstops() {
             for (auto& a : axes) {
                 if (a.mode == HOME) { stopAxis(a); reply(a, "ERR homing aborted: endstops unavailable"); }
             }
+            lidSwOpen = lidSwClosed = false;
+            lidCntOpen = lidCntClosed = 0;
+            if (lidState != LID_IDLE) lidAbort("ERR lid stopped: switches unavailable");
         }
         for (auto& a : axes) reportSwitch(a);
+        reportLidSw();
     }
     if (!ok) return;
+
+    // centrifuge lid switches (NC + pull-up: HIGH = reached), debounced like the endstops
+    bool lidChanged = false;
+    bool rawO = (bits >> GPA1) & 1, rawC = (bits >> GPA2) & 1;
+    if (rawO) { if (lidCntOpen < ENDSTOP_DEBOUNCE) lidCntOpen++; } else lidCntOpen = 0;
+    if (rawC) { if (lidCntClosed < ENDSTOP_DEBOUNCE) lidCntClosed++; } else lidCntClosed = 0;
+    bool o = lidCntOpen >= ENDSTOP_DEBOUNCE, c = lidCntClosed >= ENDSTOP_DEBOUNCE;
+    if (o != lidSwOpen || c != lidSwClosed) { lidSwOpen = o; lidSwClosed = c; lidChanged = true; }
+    if (lidChanged) reportLidSw();
 
     for (auto& a : axes) {
         bool changed = false;
@@ -476,6 +521,125 @@ void serviceRod() {
 }
 
 // ---------------------------------------------------------------------------
+// Centrifuge lid: Open button (unlock) + lid motor until a lid switch (or timeout)
+// ---------------------------------------------------------------------------
+void lidMotor(int8_t dir) {               // +1 open, -1 close, 0 stop
+    if (dir == 0) { digitalWrite(PIN_LID_A, LOW); digitalWrite(PIN_LID_B, LOW); return; }
+    bool aHigh = (dir > 0) != lidInvert;
+    digitalWrite(PIN_LID_A, aHigh ? HIGH : LOW);
+    digitalWrite(PIN_LID_B, aHigh ? LOW : HIGH);
+}
+
+void reportLidSw() {
+    Serial.print("LID SW ");
+    if (!mcpOk) { Serial.println("? ?"); return; }
+    Serial.print(lidSwOpen ? 1 : 0);
+    Serial.print(' ');
+    Serial.println(lidSwClosed ? 1 : 0);
+}
+
+void reportLid() {
+    Serial.print("LID POS ");
+    if (lidState != LID_IDLE) Serial.println("MOVING");
+    else if (!mcpOk)          Serial.println("?");
+    else if (lidSwOpen)       Serial.println("OPEN");
+    else if (lidSwClosed)     Serial.println("CLOSED");
+    else                      Serial.println("MID");
+}
+
+void lidStop() {
+    digitalWrite(PIN_CENT_OPEN, LOW);     // release the Open button
+    lidMotor(0);
+    lidState = LID_IDLE;
+}
+
+void lidAbort(const char* why) {
+    lidStop();
+    Serial.print("LID ");
+    Serial.println(why);
+    reportLid();
+}
+
+void handleLid(const char* arg, const char* val) {
+    if (!arg || strcmp(arg, "?") == 0) { reportLid(); reportLidSw(); return; }
+    if (strcmp(arg, "S") == 0) {
+        bool was = lidState != LID_IDLE;
+        lidStop();
+        Serial.println("LID OK");
+        if (was) reportLid();
+        return;
+    }
+    if (strcmp(arg, "INV") == 0) {
+        if (!val || (strcmp(val, "0") != 0 && strcmp(val, "1") != 0)) {
+            Serial.println("LID ERR INV needs 0 or 1"); return;
+        }
+        if (lidState != LID_IDLE) { Serial.println("LID ERR stop the lid first"); return; }
+        lidInvert = (val[0] == '1');
+        Serial.println("LID OK");
+        return;
+    }
+    bool open = strcmp(arg, "OPEN") == 0;
+    if (!open && strcmp(arg, "CLOSE") != 0) { Serial.println("LID ERR use OPEN, CLOSE, S, INV or ?"); return; }
+    long ms = val ? atol(val) : (long)LID_TIMEOUT_MS;
+    if (ms < 1 || ms > (long)LID_TIMEOUT_MAX) { Serial.println("LID ERR time must be 1-20000 ms"); return; }
+    if (!safetyOk) { Serial.println("LID ERR safety open"); return; }
+    if (!mcpOk) { Serial.println("LID ERR switches unavailable (MCP23017)"); return; }
+    if (lidState != LID_IDLE) { Serial.println("LID ERR lid is busy (LID S first)"); return; }
+    Serial.println("LID OK");
+    if (open ? lidSwOpen : lidSwClosed) {       // already there
+        reportLid();
+        Serial.println("LID DONE");
+        return;
+    }
+    lidTimeout = (uint32_t)ms;
+    if (open) {                                  // unlock first: press the centrifuge's Open
+        digitalWrite(PIN_CENT_OPEN, HIGH);
+        lidPhaseEnd = millis() + LID_PRESS_MS;
+        lidState = LID_PRESS;
+    } else {
+        lidMotor(-1);
+        lidDeadline = millis() + lidTimeout;
+        lidState = LID_CLOSING;
+    }
+    reportLid();
+}
+
+void serviceLid() {
+    uint32_t now = millis();
+    switch (lidState) {
+        case LID_IDLE:
+            break;
+        case LID_PRESS:
+            if ((int32_t)(now - lidPhaseEnd) >= 0) {
+                digitalWrite(PIN_CENT_OPEN, LOW);
+                lidPhaseEnd = now + LID_RELEASE_MS;
+                lidState = LID_RELEASE;
+            }
+            break;
+        case LID_RELEASE:
+            if ((int32_t)(now - lidPhaseEnd) >= 0) {
+                lidMotor(1);
+                lidDeadline = now + lidTimeout;
+                lidState = LID_OPENING;
+            }
+            break;
+        case LID_OPENING:
+        case LID_CLOSING: {
+            bool reached = (lidState == LID_OPENING) ? lidSwOpen : lidSwClosed;
+            if (reached) {
+                lidStop();
+                reportLid();
+                Serial.println("LID DONE");
+            } else if ((int32_t)(now - lidDeadline) >= 0) {
+                lidAbort(lidState == LID_OPENING ? "ERR timeout: open switch not reached"
+                                                 : "ERR timeout: closed switch not reached");
+            }
+            break;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Safety
 // ---------------------------------------------------------------------------
 void updateSafety() {
@@ -503,6 +667,8 @@ void updateSafety() {
             Serial.println("ROD ERR safety open: rod stopped");
             reportRod();
         }
+        // the lid motor runs on +12 V, which the E-stop does NOT cut: stop it here
+        if (lidState != LID_IDLE) lidAbort("ERR safety open: lid stopped");
     }
 }
 
@@ -708,6 +874,7 @@ void handleCommand(char* line) {
     AngleServo* sv = findServo(t0);
     if (sv) { handleServo(*sv, t1); return; }
     if (strcmp(t0, "ROD") == 0) { handleRod(t1, t2, t3); return; }
+    if (strcmp(t0, "LID") == 0) { handleLid(t1, t2); return; }
 
     Axis* a = findAxis(t0);
     if (a) {
@@ -730,6 +897,7 @@ void handleCommand(char* line) {
             if (s.busy) { servoOff(s); reportServo(s); }
         }
         if (rodDir != 0) { rodStop(); reportRod(); }
+        if (lidState != LID_IDLE) { lidStop(); reportLid(); }
         Serial.println("SYS OK");
     } else if (strcmp(t0, "SAFE?") == 0) {
         reportSafety();
@@ -743,6 +911,8 @@ void handleCommand(char* line) {
         for (auto& ax : axes) { reportPos(ax); reportSwitch(ax); }
         for (auto& s : servos) reportServo(s);
         reportRod();
+        reportLid();
+        reportLidSw();
         Serial.println("SYS OK");
     } else {
         Serial.println("SYS ERR unknown command");
@@ -792,6 +962,10 @@ void setup() {
             m.cnt = raw ? ENDSTOP_DEBOUNCE : 0;
             m.hit = raw;
         }
+        lidSwOpen = (bits >> GPA1) & 1;
+        lidSwClosed = (bits >> GPA2) & 1;
+        lidCntOpen = lidSwOpen ? ENDSTOP_DEBOUNCE : 0;
+        lidCntClosed = lidSwClosed ? ENDSTOP_DEBOUNCE : 0;
     }
 
     safetyOk = (digitalRead(PIN_SAFETY) == LOW);
@@ -806,5 +980,6 @@ void loop() {
     pollEndstops();
     serviceServos();
     serviceRod();
+    serviceLid();
     for (auto& a : axes) service(a);
 }

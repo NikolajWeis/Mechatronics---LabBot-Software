@@ -97,6 +97,8 @@ class SimLink:
         self.servo_angle = {n: None for n in SERVOS}
         self.servo_done_at = {n: None for n in SERVOS}
         self.rod_dir, self.rod_done_at = 0, None     # timed continuous servo (ROD)
+        self.lid_pos = "CLOSED"                      # centrifuge lid: OPEN / CLOSED / MID
+        self.lid_target, self.lid_done_at = None, None
         self._say("READY")
         self._say("SAFETY 1")
         threading.Thread(target=self._tick_loop, daemon=True).start()
@@ -157,6 +159,9 @@ class SimLink:
             return
         if tok[0] == "ROD":
             self._rod(tok[1:])
+            return
+        if tok[0] == "LID":
+            self._lid(tok[1:])
             return
         a = self.axes.get(tok[0])
         if a is None:
@@ -354,6 +359,41 @@ class SimLink:
         self._say("ROD OK")
         self._rod_pos()
 
+    # ---------------------------------------------------------------- centrifuge lid
+    def _lid_report(self):
+        self._say("LID POS " + ("MOVING" if self.lid_target else self.lid_pos))
+        self._say(f"LID SW {int(self.lid_pos == 'OPEN')} {int(self.lid_pos == 'CLOSED')}")
+
+    def _lid(self, args):
+        cmd = args[0] if args else "?"
+        if cmd == "?":
+            self._lid_report()
+        elif cmd == "S":
+            was = self.lid_target is not None
+            if was:
+                self.lid_pos, self.lid_target, self.lid_done_at = "MID", None, None
+            self._say("LID OK")
+            if was:
+                self._lid_report()
+        elif cmd == "INV":
+            self._say("LID OK")
+        elif cmd in ("OPEN", "CLOSE"):
+            if self.lid_target is not None:
+                self._say("LID ERR lid is busy (LID S first)")
+                return
+            self._say("LID OK")
+            want = "OPEN" if cmd == "OPEN" else "CLOSED"
+            if self.lid_pos == want:
+                self._lid_report()
+                self._say("LID DONE")
+                return
+            self.lid_target = want
+            self.lid_done_at = time.time() + (1.25 if cmd == "OPEN" else 1.0)
+            self.lid_pos = "MID"
+            self._lid_report()
+        else:
+            self._say("LID ERR use OPEN, CLOSE, S, INV or ?")
+
     def _global(self, tok):
         cmd = tok[0]
         if cmd == "E":
@@ -375,6 +415,9 @@ class SimLink:
             if self.rod_dir:
                 self.rod_dir, self.rod_done_at = 0, None
                 self._rod_pos()
+            if self.lid_target is not None:
+                self.lid_pos, self.lid_target, self.lid_done_at = "MID", None, None
+                self._lid_report()
             self._say("SYS OK")
         elif cmd == "SAFE?":
             self._say("SAFETY 1")
@@ -388,6 +431,7 @@ class SimLink:
             for n in SERVOS:
                 self._servo_pos(n)
             self._rod_pos()
+            self._lid_report()
             self._say("SYS OK")
         else:
             self._say("SYS ERR unknown command")
@@ -411,6 +455,10 @@ class SimLink:
                     self.rod_dir, self.rod_done_at = 0, None
                     self._rod_pos()
                     self._say("ROD DONE")
+                if self.lid_done_at is not None and now >= self.lid_done_at:
+                    self.lid_pos, self.lid_target, self.lid_done_at = self.lid_target, None, None
+                    self._lid_report()
+                    self._say("LID DONE")
 
     def _tick(self, a, dt, now):
         if a.mode == "IDLE":
