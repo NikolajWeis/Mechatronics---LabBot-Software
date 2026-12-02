@@ -99,6 +99,11 @@
         "name": "Centrifuge mounting position",
         "pos": null,
         "speed": null
+      },
+      {
+        "name": "Safe travel height",
+        "pos": null,
+        "speed": null
       }
     ],
     "Y": [
@@ -144,6 +149,11 @@
       },
       {
         "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Safe travel height",
         "pos": null,
         "speed": null
       }
@@ -193,6 +203,11 @@
         "name": "Centrifuge mounting position",
         "pos": null,
         "speed": null
+      },
+      {
+        "name": "Safe travel height",
+        "pos": null,
+        "speed": null
       }
     ],
     "Z2": [
@@ -238,6 +253,11 @@
       },
       {
         "name": "Centrifuge mounting position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Safe travel height",
         "pos": null,
         "speed": null
       }
@@ -353,10 +373,10 @@
       "count": 36,
       "per_row": 6,
       "p1": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
+        "X": 141.04,
+        "Y": 355.77,
+        "Z1": 12.473,
+        "Z2": 60.892
       },
       "p2": {
         "X": null,
@@ -443,7 +463,8 @@
       "Camera tube mounting position",
       "Camera pipetting position",
       "Camera pipette analysis position",
-      "Centrifuge mounting position"
+      "Centrifuge mounting position",
+      "Safe travel height"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -454,7 +475,8 @@
       "Camera tube mounting position",
       "Camera pipetting position",
       "Camera pipette analysis position",
-      "Centrifuge mounting position"
+      "Centrifuge mounting position",
+      "Safe travel height"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -465,7 +487,8 @@
       "Camera tube mounting position",
       "Camera pipetting position",
       "Camera pipette analysis position",
-      "Centrifuge mounting position"
+      "Centrifuge mounting position",
+      "Safe travel height"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -476,7 +499,8 @@
       "Camera tube mounting position",
       "Camera pipetting position",
       "Camera pipette analysis position",
-      "Centrifuge mounting position"
+      "Centrifuge mounting position",
+      "Safe travel height"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -499,5 +523,12 @@
       "Gripper Open",
       "Gripper Closed"
     ]
+  },
+  "units": {
+    "X": "mm",
+    "Y": "mm",
+    "Z1": "mm",
+    "Z2": "mm",
+    "PUMP": "mm"
   }
 }
