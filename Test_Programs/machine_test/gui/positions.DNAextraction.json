@@ -256,7 +256,7 @@
       },
       {
         "name": "Safe travel height",
-        "pos": 0.0,
+        "pos": 9.0,
         "speed": null
       },
       {
@@ -333,7 +333,7 @@
       },
       {
         "name": "Safe travel height",
-        "pos": 28.0,
+        "pos": 39.0,
         "speed": null
       },
       {
@@ -365,12 +365,17 @@
     "TUBESHAKER": [
       {
         "name": "TubeShaker Inner",
-        "pos": null,
+        "pos": 600,
         "speed": null
       },
       {
         "name": "TubeShaker Outer",
-        "pos": null,
+        "pos": 950,
+        "speed": null
+      },
+      {
+        "name": "TubeShaker tube in and out",
+        "pos": 70,
         "speed": null
       }
     ],
@@ -445,20 +450,20 @@
       "collect_speed": 4800
     },
     "X": {
-      "home_speed": null,
-      "move_speed": null
+      "home_speed": 20.0,
+      "move_speed": 20.0
     },
     "Y": {
-      "home_speed": null,
-      "move_speed": null
+      "home_speed": 20.0,
+      "move_speed": 20.0
     },
     "Z1": {
-      "home_speed": null,
-      "move_speed": null
+      "home_speed": 20.0,
+      "move_speed": 20.0
     },
     "Z2": {
-      "home_speed": null,
-      "move_speed": null
+      "home_speed": 20.0,
+      "move_speed": 20.0
     },
     "PUMP": {
       "home_speed": null,
@@ -466,7 +471,7 @@
     },
     "TUBESHAKER": {
       "home_speed": null,
-      "move_speed": null
+      "move_speed": 3200
     },
     "EXSHAKER": {
       "home_speed": null,
@@ -820,7 +825,8 @@
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
-      "TubeShaker Outer"
+      "TubeShaker Outer",
+      "TubeShaker tube in and out"
     ],
     "EXSHAKER": [
       "ExcenterShaker Inner",
