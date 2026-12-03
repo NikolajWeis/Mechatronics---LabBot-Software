@@ -62,7 +62,7 @@
       },
       {
         "name": "TubeOpener tube position",
-        "pos": 416.58,
+        "pos": 120.41,
         "speed": null
       },
       {
@@ -82,12 +82,12 @@
       },
       {
         "name": "Camera tube mounting position",
-        "pos": 528.0,
+        "pos": 416.99,
         "speed": null
       },
       {
         "name": "Camera pipetting position",
-        "pos": null,
+        "pos": 552.7,
         "speed": null
       },
       {
@@ -102,6 +102,11 @@
       },
       {
         "name": "Safe travel height",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener pipette position",
         "pos": null,
         "speed": null
       },
@@ -129,7 +134,7 @@
       },
       {
         "name": "TubeOpener tube position",
-        "pos": 322.42,
+        "pos": 145.29,
         "speed": null
       },
       {
@@ -149,12 +154,12 @@
       },
       {
         "name": "Camera tube mounting position",
-        "pos": 279.5,
+        "pos": 280.12,
         "speed": null
       },
       {
         "name": "Camera pipetting position",
-        "pos": null,
+        "pos": 279.68,
         "speed": null
       },
       {
@@ -169,6 +174,11 @@
       },
       {
         "name": "Safe travel height",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener pipette position",
         "pos": null,
         "speed": null
       },
@@ -216,12 +226,12 @@
       },
       {
         "name": "Camera tube mounting position",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
         "name": "Camera pipetting position",
-        "pos": null,
+        "pos": 98.882,
         "speed": null
       },
       {
@@ -237,6 +247,11 @@
       {
         "name": "Safe travel height",
         "pos": 9.0,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener pipette position",
+        "pos": null,
         "speed": null
       },
       {
@@ -263,7 +278,7 @@
       },
       {
         "name": "TubeOpener tube position",
-        "pos": 103.35,
+        "pos": 104.922,
         "speed": null
       },
       {
@@ -283,12 +298,12 @@
       },
       {
         "name": "Camera tube mounting position",
-        "pos": 95.0,
+        "pos": 95.375,
         "speed": null
       },
       {
         "name": "Camera pipetting position",
-        "pos": null,
+        "pos": 0.01,
         "speed": null
       },
       {
@@ -304,6 +319,11 @@
       {
         "name": "Safe travel height",
         "pos": 27.0,
+        "speed": null
+      },
+      {
+        "name": "TubeOpener pipette position",
+        "pos": null,
         "speed": null
       },
       {
@@ -335,7 +355,7 @@
       },
       {
         "name": "TubeShaker tube in and out",
-        "pos": 70,
+        "pos": 75,
         "speed": null
       }
     ],
@@ -359,6 +379,21 @@
       },
       {
         "name": "Pump fill 5 ml",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pump MagBeads volume",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pump buffer volume",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Pump tube liquid volume",
         "pos": null,
         "speed": null
       }
@@ -555,9 +590,9 @@
       "fix": {},
       "approach": {
         "entry": {
-          "X": null,
+          "X": -30.0,
           "Y": null,
-          "Z1": null,
+          "Z1": -30.0,
           "Z2": null
         },
         "leave": {
@@ -567,9 +602,9 @@
           "Z2": null
         },
         "release": {
-          "X": null,
+          "X": -10.0,
           "Y": null,
-          "Z1": null,
+          "Z1": -10.0,
           "Z2": null
         },
         "dismount": {
@@ -579,7 +614,10 @@
           "Z2": null
         }
       },
-      "kinds": []
+      "kinds": [
+        "entry",
+        "release"
+      ]
     },
     "Pipette tip tray 1": {
       "count": 96,
@@ -752,7 +790,9 @@
       "Centrifuge mounting position",
       "Safe travel height",
       "TubeOpener tube position",
-      "ExcenterShaker pipette position"
+      "ExcenterShaker pipette position",
+      "TubeOpener pipette position",
+      "Park"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -766,7 +806,9 @@
       "Centrifuge mounting position",
       "Safe travel height",
       "TubeOpener tube position",
-      "ExcenterShaker pipette position"
+      "ExcenterShaker pipette position",
+      "TubeOpener pipette position",
+      "Park"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -780,7 +822,9 @@
       "Centrifuge mounting position",
       "Safe travel height",
       "TubeOpener tube position",
-      "ExcenterShaker pipette position"
+      "ExcenterShaker pipette position",
+      "TubeOpener pipette position",
+      "Park"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -794,7 +838,9 @@
       "Centrifuge mounting position",
       "Safe travel height",
       "TubeOpener tube position",
-      "ExcenterShaker pipette position"
+      "ExcenterShaker pipette position",
+      "TubeOpener pipette position",
+      "Park"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -807,7 +853,10 @@
     ],
     "PUMP": [
       "Pump Neutral",
-      "Pump fill 5 ml"
+      "Pump fill 5 ml",
+      "Pump MagBeads volume",
+      "Pump buffer volume",
+      "Pump tube liquid volume"
     ],
     "TUBE": [
       "TubeOpener Open",
@@ -855,10 +904,10 @@
         "Z2": null
       },
       "leave": {
-        "X": null,
+        "X": 20.0,
         "Y": null,
         "Z1": null,
-        "Z2": null
+        "Z2": -20.0
       },
       "release": {
         "X": null,
@@ -890,7 +939,7 @@
         "X": null,
         "Y": null,
         "Z1": null,
-        "Z2": null
+        "Z2": -3.0
       },
       "dismount": {
         "X": null,
@@ -1002,6 +1051,32 @@
         "Z1": null,
         "Z2": null
       }
+    },
+    "TubeOpener pipette position": {
+      "entry": {
+        "X": -30.0,
+        "Y": null,
+        "Z1": -30.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": -15.0,
+        "Y": null,
+        "Z1": -15.0,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
     }
   },
   "point_kinds": {
@@ -1009,10 +1084,12 @@
       "entry"
     ],
     "TubeOpener tube position": [
-      "entry"
+      "entry",
+      "leave"
     ],
     "Camera tube mounting position": [
-      "entry"
+      "entry",
+      "release"
     ],
     "Centrifuge mounting position": [
       "entry",
@@ -1028,6 +1105,10 @@
     ],
     "Buffer (CD2) solution pipette position": [
       "entry"
+    ],
+    "TubeOpener pipette position": [
+      "entry",
+      "release"
     ]
   },
   "units": {
