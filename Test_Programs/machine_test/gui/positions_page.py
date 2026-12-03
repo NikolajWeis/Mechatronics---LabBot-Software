@@ -440,7 +440,7 @@ class PointsView(ttk.Frame):
             self.tree.heading(ax, text=f"{ax} (mm)")
             self.tree.column(ax, width=72, anchor="e", stretch=False)
         self.tree.heading("appr", text="In / out")
-        self.tree.column("appr", width=110, anchor="w", stretch=False)
+        self.tree.column("appr", width=150, anchor="w", stretch=False)
         self.tree.grid(row=0, column=0, sticky="nsew")
         sb = ttk.Scrollbar(lf, orient="vertical", command=self.tree.yview)
         sb.grid(row=0, column=1, sticky="ns")
@@ -486,7 +486,7 @@ class PointsView(ttk.Frame):
                              "Empty = not used.",
                   foreground="#777", wraplength=420).grid(row=r + 1, column=0, columnspan=5,
                                                          sticky="w", pady=(4, 0))
-        approach_box(self, self, "Entry / leave",
+        approach_box(self, self, "Calculated positions",
                      "Offset from the point (mm); empty = same").grid(
             row=0, column=2, sticky="nsew", padx=(8, 0))
         self.sel = None
@@ -709,17 +709,14 @@ def approach_box(view, parent, title, note):
             ttk.Entry(ap, textvariable=v, width=5, justify="right").grid(
                 row=r0, column=c, padx=2, pady=1)
             view.appr_vars[(kind, ax)] = v
+        ttk.Button(ap, text="▶", width=3, command=lambda k=kind: view.go_to(k)).grid(
+            row=r0, column=len(axes) + 1, padx=(4, 0))          # go to this one (ticked axes)
         val = tk.StringVar()
         ttk.Label(ap, textvariable=val, foreground="#2a6099").grid(
-            row=r0 + 1, column=0, columnspan=len(axes) + 1, sticky="w", pady=(0, 4))
+            row=r0 + 1, column=0, columnspan=len(axes) + 2, sticky="w", pady=(0, 2))
         view.appr_vals[kind] = val
-    abf = ttk.Frame(ap)
-    abf.grid(row=2 + 2 * len(APPROACH_KINDS), column=0, columnspan=len(axes) + 1, sticky="w",
-             pady=(4, 0))
-    ttk.Button(abf, text="Save offsets", command=view.save_approach).pack(side="left", padx=(0, 4))
-    for kind in APPROACH_KINDS:
-        ttk.Button(abf, text=f"Go to {kind}", command=lambda k=kind: view.go_to(k)).pack(
-            side="left", padx=(0, 4))
+    ttk.Button(ap, text="Save", width=6, command=view.save_approach).grid(
+        row=1, column=0, sticky="w")                 # top: always visible on a small screen
     return ap
 
 
@@ -750,9 +747,9 @@ def show_approach(view, offsets, value_of, label):
             view.appr_vars[(kind, ax)].set("" if o is None else units.fmt_signed(ax, o))
         if any(v is not None for v in offs.values()):
             vals = [f"{ax} {units.fmt(ax, value_of(kind, ax))}" for ax in view.axes]
-            view.appr_vals[kind].set(f"→ {label} {kind}:  " + "  ".join(vals))
+            view.appr_vals[kind].set("   → " + "  ".join(vals))
         else:
-            view.appr_vals[kind].set(f"no {kind} point (all empty)")
+            view.appr_vals[kind].set("   (none: all empty)")
 
 
 # ============================================================================ groups
@@ -841,7 +838,7 @@ class GroupsView(ttk.Frame):
 
         # --- entry / leave: offsets from each number's own (grip) position, for the whole group
         # (own column right of the card: below it, it doesn't fit on a laptop screen)
-        approach_box(self, body, "Entry / leave (whole group)",
+        approach_box(self, body, "Calculated positions (whole group)",
                      "Offset from each number (mm); empty = same").grid(
             row=0, column=2, sticky="nsew", padx=(8, 0))
         hl = ttk.Label(self, text="Teach the green numbers: select, jog there, Use current. "

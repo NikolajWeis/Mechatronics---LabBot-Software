@@ -185,6 +185,10 @@ away in the homing direction.
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
+**Start screen.** The GUI opens with a welcome screen ("WELCOME MR GEEK") and a big
+**Start the program** button (Enter works too); behind it the program is already
+loaded.
+
 **Home all** is at the top of **every page**. It homes that page's axes step by
 step, each at its panel's Home speed. Axes joined with **+** home **at the same
 time**; the next step starts when all of them are homed:
@@ -374,19 +378,23 @@ entries and values are never changed.
   others. **← now** next to an axis takes (and saves) just that axis. Or type the
   values and press **Save**. Leave a value empty if the point doesn't use that axis.
 
-  **Entry / leave of a point** (the box right of the card, and the *In / out*
-  column of the list): like the tray tubes (below), a point can have an **entry**
-  and a **leave** point = the point + an offset per axis. Defaults (user,
+  **Calculated positions of a point** (the box right of the card, and the *In / out*
+  column of the list): like the tray tubes (below), a point can have an **entry**,
+  **leave**, **release** and **dismount** point = the point + an offset per axis. Defaults (user,
   2026-12-03): the 45° approach, the gripper from the right, the pipette from the
   left:
   - **entry X +30, Z2 −30:** TubeShaker tube position, TubeOpener tube position,
     Camera tube mounting position, Centrifuge mounting position (that one also
-    has **leave X −30, Z2 −30**);
+    has **leave X −30, Z2 −30** and **release Z2 +0**);
   - **entry X −30, Z1 −30:** ExcenterShaker pipette position, Buffer (CD2)
-    solution pipette position.
+    solution pipette position, Pipette dismount position 1 / 2 (those two also
+    have **dismount Z1 +0**).
 
-  Change them and press **Save offsets**; empty all of them = no entry / leave.
-  Any point can get one. Names: `Centrifuge mounting position entry` / `... leave`.
+  **release** and **dismount** start at **+0** (= the point itself): no distance was
+  given yet, so set it. Change the values and press **Save** (top of the box);
+  ▶ next to a row goes there. Empty all of a row = that one doesn't exist. Any point
+  can get any of them. Names: `Centrifuge mounting position release`,
+  `Pipette dismount position 1 dismount`, ...
 - **Numbered groups:** **Tray tube position 1–36**, **Pipette tip tray 1**
   (tips **1–96**), **Pipette tip tray 2** (tips **97–192**; two 8 × 12 plates) and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a
@@ -421,18 +429,20 @@ entries and values are never changed.
   stored **per axis**: correcting only Z2 keeps X and Y calculated. The values in
   the card can also be typed and saved with **Save**. **Remove correction** goes
   back to the calculation.
-- **Entry / leave points** (box right of the card). A tube can only go into and out
+- **Calculated positions** (box right of the card: entry / leave / release /
+  dismount). A tube can only go into and out
   of the tray at **45°**, otherwise the toolhead hits something. So each group can
   have an **entry** and a **leave** point, calculated from every number's own
   position (the grip point) plus an **offset per axis**, the same for the whole
   group:
   - **Tray tube position** (default): **entry** = X **+30**, Z2 **−30** (30 mm to
-    the right and 30 mm up); **leave** = X **−30**, Z2 **−30** (left and up).
+    the right and 30 mm up); **leave** = X **−30**, Z2 **−30** (left and up);
+    **release** = Z2 **+0** (the grip point until you set it).
   - **Pipette tip tray 1 / 2** (default): **entry** = X **−30**, Z1 **−30** (the
     pipette's 45°, the other way).
-  - Change the offsets and press **Save offsets** (empty = the same as the
-    number). The line under each row shows the point of the selected number.
-  - **Go to entry / Go to leave** moves the ticked axes there, to check it.
+  - Change the offsets and press **Save** (empty = the same as the number). The
+    line under each row shows the point of the selected number.
+  - **▶** next to a row moves the ticked axes there, to check it.
   - The names are `Tray tube position 17 entry` and `Tray tube position 17 leave`.
     They follow the number: re-teach the tube and its entry / leave move with it.
   - Groups whose offsets are all empty (Final tray) have no entry / leave names.

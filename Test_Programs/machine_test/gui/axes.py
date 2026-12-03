@@ -221,18 +221,23 @@ PREVIOUS_GROUP_TEACH = {
 # A tube comes out of the tray only at 45° (else the toolhead hits something), so (user,
 # 2026-12-02): entry = 30 mm right (X +30) and 30 mm up (Z2 -30) of the grip point, leave =
 # 30 mm left (X -30) and 30 mm up. The offsets are edited in Positions -> Numbered groups.
-APPROACH_KINDS = ("entry", "leave")
+# release (tray tube, centrifuge) and dismount (pipette dismount) added 2026-12-03 (user)
+APPROACH_KINDS = ("entry", "leave", "release", "dismount")
 
 # The 45° offsets (user, 2026-12-03): the gripper (Z2) comes in from the right (X +30) and
 # above, and leaves to the left; the pipette (Z1) is 45° the other way (X -30 and above).
 GRIP_ENTRY_45 = {"X": 30.0, "Z2": -30.0}
 GRIP_LEAVE_45 = {"X": -30.0, "Z2": -30.0}
 PIPETTE_ENTRY_45 = {"X": -30.0, "Z1": -30.0}
+# release / dismount: no distance given yet -> +0 (= the position itself) until set in the GUI
+GRIP_RELEASE_0 = {"Z2": 0.0}
+PIPETTE_DISMOUNT_0 = {"Z1": 0.0}
 
 # start = the first number (Pipette tip tray 2 is numbered 97-192: two 8 x 12 plates)
 DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6,
-                               approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45}),
+                               approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
+                                         "release": GRIP_RELEASE_0}),
     "Pipette tip tray 1": dict(count=96, per_row=8, start=1,
                                approach={"entry": PIPETTE_ENTRY_45}),
     "Pipette tip tray 2": dict(count=96, per_row=8, start=97,
@@ -248,7 +253,10 @@ POINT_APPROACH = {
     "TubeShaker tube position": {"entry": GRIP_ENTRY_45},
     "TubeOpener tube position": {"entry": GRIP_ENTRY_45},
     "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
-    "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45},
+    "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
+                                     "release": GRIP_RELEASE_0},
+    "Pipette dismount position 1": {"entry": PIPETTE_ENTRY_45, "dismount": PIPETTE_DISMOUNT_0},
+    "Pipette dismount position 2": {"entry": PIPETTE_ENTRY_45, "dismount": PIPETTE_DISMOUNT_0},
     "ExcenterShaker pipette position": {"entry": PIPETTE_ENTRY_45},
     "Buffer (CD2) solution pipette position": {"entry": PIPETTE_ENTRY_45},
 }

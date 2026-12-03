@@ -138,10 +138,11 @@ class PositionStore:
                 del self.groups[name]
         # entry / leave offsets of points: the file's, else the defaults (a point whose
         # offsets were all cleared keeps them cleared)
-        for name, kinds in {**POINT_APPROACH, **file_pa}.items():
-            src_k = file_pa.get(name, kinds) if isinstance(file_pa.get(name, kinds), dict) else {}
-            self.point_approach[name] = {k: {ax: (src_k.get(k) or {}).get(ax) for ax in GANTRY_AXES}
-                                         for k in APPROACH_KINDS}
+        for name in {**POINT_APPROACH, **file_pa}:
+            f = file_pa.get(name) if isinstance(file_pa.get(name), dict) else {}
+            d = POINT_APPROACH.get(name, {})
+            self.point_approach[name] = {k: {ax: ((f[k] if k in f else d.get(k)) or {}).get(ax)
+                                             for ax in GANTRY_AXES} for k in APPROACH_KINDS}
 
     def _to_mm(self, file_units):
         """Gantry axes are stored in mm (and mm/s) since 2026-12-02. Values from a file that
@@ -174,9 +175,11 @@ class PositionStore:
         out["fix"] = {str(k): {ax: v.get(ax) for ax in GANTRY_AXES}
                       for k, v in g.get("fix", {}).items()}
         # entry / leave offsets (mm); a file without them gets the defaults of axes.py
-        appr = g.get("approach", dflt.get("approach", {}))
-        out["approach"] = {kind: {ax: appr.get(kind, {}).get(ax) for ax in GANTRY_AXES}
-                           for kind in APPROACH_KINDS}
+        # per kind: the file's if it has that kind, else the default (a new kind, e.g.
+        # "release", reaches an existing file; a kind cleared in the GUI stays cleared)
+        fa, da = g.get("approach") or {}, dflt.get("approach", {})
+        out["approach"] = {kind: {ax: (fa[kind] if kind in fa else da.get(kind, {}) or {}).get(ax)
+                                  for ax in GANTRY_AXES} for kind in APPROACH_KINDS}
         return out
 
     def save(self):
