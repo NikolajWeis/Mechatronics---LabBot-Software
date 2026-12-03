@@ -61,18 +61,18 @@
         "speed": null
       },
       {
-        "name": "ExcenterShaker tube position",
+        "name": "TubeOpener tube position",
+        "pos": 416.58,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker pipette position",
         "pos": 260.89,
         "speed": null
       },
       {
-        "name": "Pipette dismount position 1",
-        "pos": 92.0,
-        "speed": null
-      },
-      {
-        "name": "Pipette dismount position 2",
-        "pos": null,
+        "name": "Pipette dismount position",
+        "pos": 89.55,
         "speed": null
       },
       {
@@ -106,16 +106,6 @@
         "speed": null
       },
       {
-        "name": "TubeOpener tube position",
-        "pos": 416.58,
-        "speed": null
-      },
-      {
-        "name": "ExcenterShaker pipette position",
-        "pos": 260.89,
-        "speed": null
-      },
-      {
         "name": "Park",
         "pos": 300.0,
         "speed": null
@@ -138,18 +128,18 @@
         "speed": null
       },
       {
-        "name": "ExcenterShaker tube position",
+        "name": "TubeOpener tube position",
+        "pos": 322.42,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker pipette position",
         "pos": 42.93,
         "speed": null
       },
       {
-        "name": "Pipette dismount position 1",
-        "pos": 335.5,
-        "speed": null
-      },
-      {
-        "name": "Pipette dismount position 2",
-        "pos": null,
+        "name": "Pipette dismount position",
+        "pos": 337.0,
         "speed": null
       },
       {
@@ -183,16 +173,6 @@
         "speed": null
       },
       {
-        "name": "TubeOpener tube position",
-        "pos": 322.42,
-        "speed": null
-      },
-      {
-        "name": "ExcenterShaker pipette position",
-        "pos": 42.93,
-        "speed": null
-      },
-      {
         "name": "Park",
         "pos": 300.0,
         "speed": null
@@ -215,18 +195,18 @@
         "speed": null
       },
       {
-        "name": "ExcenterShaker tube position",
+        "name": "TubeOpener tube position",
+        "pos": 0.0,
+        "speed": null
+      },
+      {
+        "name": "ExcenterShaker pipette position",
         "pos": 146.873,
         "speed": null
       },
       {
-        "name": "Pipette dismount position 1",
-        "pos": 96.0,
-        "speed": null
-      },
-      {
-        "name": "Pipette dismount position 2",
-        "pos": null,
+        "name": "Pipette dismount position",
+        "pos": 95.487,
         "speed": null
       },
       {
@@ -260,16 +240,6 @@
         "speed": null
       },
       {
-        "name": "TubeOpener tube position",
-        "pos": 0.0,
-        "speed": null
-      },
-      {
-        "name": "ExcenterShaker pipette position",
-        "pos": 146.873,
-        "speed": null
-      },
-      {
         "name": "Park",
         "pos": null,
         "speed": null
@@ -292,17 +262,17 @@
         "speed": null
       },
       {
-        "name": "ExcenterShaker tube position",
-        "pos": 0.06,
+        "name": "TubeOpener tube position",
+        "pos": 103.35,
         "speed": null
       },
       {
-        "name": "Pipette dismount position 1",
-        "pos": null,
+        "name": "ExcenterShaker pipette position",
+        "pos": 0.0,
         "speed": null
       },
       {
-        "name": "Pipette dismount position 2",
+        "name": "Pipette dismount position",
         "pos": null,
         "speed": null
       },
@@ -334,16 +304,6 @@
       {
         "name": "Safe travel height",
         "pos": 27.0,
-        "speed": null
-      },
-      {
-        "name": "TubeOpener tube position",
-        "pos": 103.35,
-        "speed": null
-      },
-      {
-        "name": "ExcenterShaker pipette position",
-        "pos": 0.0,
         "speed": null
       },
       {
@@ -545,7 +505,12 @@
           "Z1": null,
           "Z2": null
         }
-      }
+      },
+      "kinds": [
+        "entry",
+        "leave",
+        "release"
+      ]
     },
     "Final tray position": {
       "count": 96,
@@ -613,7 +578,8 @@
           "Z1": null,
           "Z2": null
         }
-      }
+      },
+      "kinds": []
     },
     "Pipette tip tray 1": {
       "count": 96,
@@ -681,7 +647,10 @@
           "Z1": null,
           "Z2": null
         }
-      }
+      },
+      "kinds": [
+        "entry"
+      ]
     },
     "Pipette tip tray 2": {
       "count": 96,
@@ -749,7 +718,10 @@
           "Z1": null,
           "Z2": null
         }
-      }
+      },
+      "kinds": [
+        "entry"
+      ]
     }
   },
   "seeded": {
@@ -770,7 +742,7 @@
     "X": [
       "TubeShaker tube position",
       "ExcenterShaker tube position",
-      "Pipette dismount position 1",
+      "Pipette dismount position",
       "Pipette dismount position 2",
       "Buffer (CD2) solution pipette position",
       "Camera tube mounting position",
@@ -784,7 +756,7 @@
     "Y": [
       "TubeShaker tube position",
       "ExcenterShaker tube position",
-      "Pipette dismount position 1",
+      "Pipette dismount position",
       "Pipette dismount position 2",
       "Buffer (CD2) solution pipette position",
       "Camera tube mounting position",
@@ -798,7 +770,7 @@
     "Z1": [
       "TubeShaker tube position",
       "ExcenterShaker tube position",
-      "Pipette dismount position 1",
+      "Pipette dismount position",
       "Pipette dismount position 2",
       "Buffer (CD2) solution pipette position",
       "Camera tube mounting position",
@@ -812,7 +784,7 @@
     "Z2": [
       "TubeShaker tube position",
       "ExcenterShaker tube position",
-      "Pipette dismount position 1",
+      "Pipette dismount position",
       "Pipette dismount position 2",
       "Buffer (CD2) solution pipette position",
       "Camera tube mounting position",
@@ -952,11 +924,11 @@
         "Z2": null
       }
     },
-    "Pipette dismount position 1": {
+    "Pipette dismount position": {
       "entry": {
-        "X": -30.0,
+        "X": 50.0,
         "Y": null,
-        "Z1": -30.0,
+        "Z1": -50.0,
         "Z2": null
       },
       "leave": {
@@ -972,35 +944,9 @@
         "Z2": null
       },
       "dismount": {
-        "X": null,
-        "Y": null,
-        "Z1": 0.0,
-        "Z2": null
-      }
-    },
-    "Pipette dismount position 2": {
-      "entry": {
         "X": -30.0,
         "Y": null,
-        "Z1": -30.0,
-        "Z2": null
-      },
-      "leave": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
-      },
-      "release": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
-      },
-      "dismount": {
-        "X": null,
-        "Y": null,
-        "Z1": 0.0,
+        "Z1": 30.0,
         "Z2": null
       }
     },
@@ -1055,33 +1001,33 @@
         "Z1": null,
         "Z2": null
       }
-    },
-    "ExcenterShaker tube position": {
-      "entry": {
-        "X": -50.0,
-        "Y": 0.0,
-        "Z1": -50.0,
-        "Z2": 0.0
-      },
-      "leave": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
-      },
-      "release": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
-      },
-      "dismount": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
-      }
     }
+  },
+  "point_kinds": {
+    "TubeShaker tube position": [
+      "entry"
+    ],
+    "TubeOpener tube position": [
+      "entry"
+    ],
+    "Camera tube mounting position": [
+      "entry"
+    ],
+    "Centrifuge mounting position": [
+      "entry",
+      "leave",
+      "release"
+    ],
+    "Pipette dismount position": [
+      "entry",
+      "dismount"
+    ],
+    "ExcenterShaker pipette position": [
+      "entry"
+    ],
+    "Buffer (CD2) solution pipette position": [
+      "entry"
+    ]
   },
   "units": {
     "X": "mm",
