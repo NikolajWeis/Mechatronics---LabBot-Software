@@ -404,6 +404,20 @@ entries and values are never changed.
   stored **per axis**: correcting only Z2 keeps X and Y calculated. The values in
   the card can also be typed and saved with **Save**. **Remove correction** goes
   back to the calculation.
+- **Entry / leave points** (box under the card). A tube can only go into and out
+  of the tray at **45°**, otherwise the toolhead hits something. So each group can
+  have an **entry** and a **leave** point, calculated from every number's own
+  position (the grip point) plus an **offset per axis**, the same for the whole
+  group:
+  - **Tray tube position** (default): **entry** = X **+30**, Z2 **−30** (30 mm to
+    the right and 30 mm up); **leave** = X **−30**, Z2 **−30** (left and up).
+  - Change the offsets and press **Save offsets** (empty = the same as the
+    number). The line under each row shows the point of the selected number.
+  - **Go to entry / Go to leave** moves the ticked axes there, to check it.
+  - The names are `Tray tube position 17 entry` and `Tray tube position 17 leave`.
+    They follow the number: re-teach the tube and its entry / leave move with it.
+  - Groups whose offsets are all empty (Pipette tip, Final tray) have no entry /
+    leave names.
 - **Ticked axes:** *Go to (ticked)* moves only the ticked axes, and *Use current*
   takes only the ticked axes. By default that's X and Y only, so lower Z yourself.
   **← now** next to an axis takes just that axis.
@@ -412,12 +426,18 @@ entries and values are never changed.
 
 **In the sequence editor (Gantry page):**
 1. Choose `GOTO`, then a point or a group in **Position**. Groups show as
-   `Pipette tip #`, with the number in **No.**
+   `Pipette tip #`, with the number in **No.** (and `Tray tube position # entry` /
+   `# leave` for the entry / leave points)
 2. **Tick the axes** (for example X and Y).
 3. **Add to step** adds one `GOTO` row **per ticked axis** in the same step, so
    they move together. Lower Z in the next step with another row.
 
 In the CSV the position is the full name, for example `Pipette tip 17`.
+
+**Picking a tube** (`gantry_toolhead/pick_tube_1_test_v3.csv`): home Z1+Z2 and
+open the gripper → home X+Y → X+Y to *tube 1 entry* (`sync 16`) → Z2 down to
+*tube 1 entry* → X+Z2 to *tube 1* (`sync 6`, 45°) → close the gripper → X+Z2 to
+*tube 1 leave* (`sync 6`, 45° up). For another tube, change the number.
 
 A `GOTO` row can pick one of these in the **Position (GOTO)** dropdown instead
 of a number. Choose **Manual** to type a number as before.
@@ -457,6 +477,10 @@ makes all `sync` rows of one step **start and finish at the same moment**:
   together). This is how the previous group's coordinated `MOVE` worked.
 - Our firmware runs at constant speed, so it's exact.
 - CSV speed: `sync`.
+- **With your own speed:** untick **auto** and type `sync 16` in the Speed field
+  (CSV speed `sync 16`). Then the axis with the longest move runs at 16 (mm/s on
+  the gantry) and the others are slowed down so all arrive together. Example:
+  `gantry_toolhead/pick_tube_1_test_v2.csv`.
 
 **Offset on a named position.** For a `GOTO` to a named position, the value box
 is an **offset**, e.g. *Tray tube position 1* **+14.142** mm.

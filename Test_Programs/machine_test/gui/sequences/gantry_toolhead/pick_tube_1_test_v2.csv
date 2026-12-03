@@ -1,0 +1,14 @@
+step,action,axis,steps,speed,position
+1,HOME,Z1,,default,
+1,HOME,Z2,,default,
+1,SERVO,GRIP,,,Gripper Open
+2,HOME,X,,default,
+2,HOME,Y,,default,
+3,GOTO,X,30,sync 16,Tray tube position 1
+3,GOTO,Y,,sync 16,Tray tube position 1
+4,GOTO,Z2,-30,6,Tray tube position 1
+5,GOTO,X,,sync 6,Tray tube position 1
+5,GOTO,Z2,,sync 6,Tray tube position 1
+6,SERVO,GRIP,,,Gripper Closed
+7,MOVE,X,-30,sync 6,
+7,MOVE,Z2,-30,sync 6,

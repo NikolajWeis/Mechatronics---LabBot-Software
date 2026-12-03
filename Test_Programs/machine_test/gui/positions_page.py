@@ -16,7 +16,8 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import units
-from axes import AXES, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS, PAGES, RODS, SERVOS
+from axes import (AXES, APPROACH_KINDS, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS, PAGES, RODS,
+                  SERVOS)
 from positions import SpeedsPanel, _limits, _num, _title, current_value, send_goto
 from ui import ScrollColumn, autowrap, row_height
 
@@ -617,7 +618,7 @@ class PointsView(ttk.Frame):
         if not name or not name.strip():
             return
         name = name.strip()
-        if name in self._names() or self.store.split_group(name) or name in self.store.groups:
+        if name in self._names() or self.store.split_name(name) or name in self.store.groups:
             messagebox.showwarning("Positions", f"'{name}' already exists.")
             return
         self._write(name, {})
@@ -688,8 +689,9 @@ class GroupsView(ttk.Frame):
 
         body = ttk.Frame(self)
         body.pack(fill="both", expand=True, pady=(8, 0))
-        body.columnconfigure(0, weight=3)
+        body.columnconfigure(0, weight=1)
         body.columnconfigure(1, weight=2)
+        body.columnconfigure(2, weight=1)
         body.rowconfigure(0, weight=1)
         self.grid_scroll = ScrollColumn(body)          # 96 numbers don't fit: it scrolls
         self.grid_scroll.grid(row=0, column=0, sticky="nsw", padx=(0, 8))
@@ -732,6 +734,36 @@ class GroupsView(ttk.Frame):
         self.status_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.status_var, foreground="#555", wraplength=380).grid(
             row=r + 1, column=0, columnspan=5, sticky="w", pady=(10, 0))
+
+        # --- entry / leave: offsets from each number's own (grip) position, for the whole group
+        # (own column right of the card: below it, it doesn't fit on a laptop screen)
+        ap = ttk.LabelFrame(body, text="Entry / leave (whole group)", style="Card.TLabelframe",
+                            padding=10)
+        ap.grid(row=0, column=2, sticky="nsew", padx=(8, 0))
+        ttk.Label(ap, text="Offset from each number (mm); empty = same",
+                  foreground="#666").grid(row=0, column=0, columnspan=len(axes) + 1, sticky="w")
+        for c, ax in enumerate(axes, start=1):
+            ttk.Label(ap, text=ax, font=FONT_B).grid(row=1, column=c)
+        self.appr_vars, self.appr_vals = {}, {}
+        for i, kind in enumerate(APPROACH_KINDS):
+            r0 = 2 + 2 * i
+            ttk.Label(ap, text=kind, font=FONT_B).grid(row=r0, column=0, sticky="w", padx=(0, 6))
+            for c, ax in enumerate(axes, start=1):
+                v = tk.StringVar()
+                ttk.Entry(ap, textvariable=v, width=6, justify="right").grid(
+                    row=r0, column=c, padx=2, pady=1)
+                self.appr_vars[(kind, ax)] = v
+            val = tk.StringVar()
+            ttk.Label(ap, textvariable=val, foreground="#2a6099").grid(
+                row=r0 + 1, column=0, columnspan=len(axes) + 1, sticky="w", pady=(0, 4))
+            self.appr_vals[kind] = val
+        abf = ttk.Frame(ap)
+        abf.grid(row=2 + 2 * len(APPROACH_KINDS), column=0, columnspan=len(axes) + 1, sticky="w",
+                 pady=(4, 0))
+        ttk.Button(abf, text="Save offsets", command=self.save_approach).pack(side="left", padx=(0, 4))
+        for kind in APPROACH_KINDS:
+            ttk.Button(abf, text=f"Go to {kind}", command=lambda k=kind: self.go_to(k)).pack(
+                side="left", padx=(0, 4))
         hl = ttk.Label(self, text="Teach the green numbers: select, jog there, Use current. "
                              "Corner 1 (1, 2, first of row 2) is enough; also teaching the "
                              "opposite corner makes every number a best fit through all six. "
@@ -831,6 +863,17 @@ class GroupsView(ttk.Frame):
                            "none": "not known yet: teach the green numbers first"}[kind])
         for ax in self.axes:
             self.vals[ax].set(units.fmt(ax, self.store.group_value(g, n, ax)))
+        for kind in APPROACH_KINDS:
+            offs = self.store.groups[g]["approach"][kind]
+            for ax in self.axes:
+                o = offs.get(ax)
+                self.appr_vars[(kind, ax)].set("" if o is None else units.fmt_signed(ax, o))
+            if self.store.has_approach(g, kind):
+                vals = [f"{ax} {units.fmt(ax, self.store.approach_value(g, n, kind, ax))}"
+                        for ax in self.axes]
+                self.appr_vals[kind].set(f"→ {n} {kind}:  " + "  ".join(vals))
+            else:
+                self.appr_vals[kind].set(f"no {kind} point (all empty)")
         self.b_use.configure(text="Use current (teach)" if kind == "taught" else "Use current (correct)")
         self.b_clear.configure(state="normal" if kind in ("fix", "taught") else "disabled",
                                text="Clear taught" if kind == "taught" else "Remove correction")
@@ -911,12 +954,41 @@ class GroupsView(ttk.Frame):
             self.store.set_fix(g, self.num, None)
         self.status_var.set(f"Number {self.num} cleared")
 
-    def go_to(self):
+    def save_approach(self):
+        """The typed entry / leave offsets of the whole group."""
         g = self._group()
         if not g:
             return
+        new = {}
+        for kind in APPROACH_KINDS:
+            new[kind] = {}
+            for ax in self.axes:
+                txt = self.appr_vars[(kind, ax)].get().strip()
+                if txt in ("", "–"):
+                    new[kind][ax] = None
+                    continue
+                v = _num(ax, txt, -units.pos_limit(ax), units.pos_limit(ax))
+                if v is None:
+                    messagebox.showwarning("Positions", f"{kind} {ax} must be a number (mm), "
+                                                        "or empty.")
+                    return
+                new[kind][ax] = v
+        for kind in APPROACH_KINDS:
+            self.store.set_approach(g, kind, new[kind])
+        self.select(self.num, redraw=False)
+        self.status_var.set(f"Entry / leave offsets of {g} saved ✔ (all {g} numbers use them)")
+
+    def go_to(self, kind=None):
+        """Go to the selected number (or its entry / leave point): the TICKED axes."""
+        g = self._group()
+        if not g:
+            return
+        if kind and not self.store.has_approach(g, kind):
+            messagebox.showwarning("Go to", f"{g} has no {kind} offsets.")
+            return
         axes = [ax for ax in self.axes if self.go[ax].get()]
-        vals = {ax: self.store.group_value(g, self.num, ax) for ax in axes}
+        vals = {ax: (self.store.approach_value(g, self.num, kind, ax) if kind
+                     else self.store.group_value(g, self.num, ax)) for ax in axes}
         missing = [ax for ax in axes if vals[ax] is None]
         if not axes or missing:
             messagebox.showwarning("Go to", "Tick 'go' on at least one axis"
@@ -924,4 +996,5 @@ class GroupsView(ttk.Frame):
             return
         for ax in axes:
             send_goto(self.app, ax, vals[ax])
-        self.status_var.set(f"Going to {g} {self.num} ({', '.join(axes)})…")
+        self.status_var.set(f"Going to {g} {self.num}{' ' + kind if kind else ''} "
+                            f"({', '.join(axes)})…")

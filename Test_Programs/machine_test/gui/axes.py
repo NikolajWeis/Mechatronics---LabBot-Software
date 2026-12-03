@@ -215,8 +215,17 @@ PREVIOUS_GROUP_TEACH = {
                     "row2": {"X": 59.64, "Y": 184.5, "Z1": 117.64}},
 }
 
+# approach: points calculated from each number's own position (= where the gripper grips),
+# as an OFFSET per axis in mm. Their names: "Tray tube position 17 entry" / "... leave".
+# A tube comes out of the tray only at 45° (else the toolhead hits something), so (user,
+# 2026-12-02): entry = 30 mm right (X +30) and 30 mm up (Z2 -30) of the grip point, leave =
+# 30 mm left (X -30) and 30 mm up. The offsets are edited in Positions -> Numbered groups.
+APPROACH_KINDS = ("entry", "leave")
+
 DEFAULT_GROUPS = {
-    "Tray tube position": dict(count=36, per_row=6),
+    "Tray tube position": dict(count=36, per_row=6,
+                               approach={"entry": {"X": 30.0, "Z2": -30.0},
+                                         "leave": {"X": -30.0, "Z2": -30.0}}),
     "Pipette tip": dict(count=96, per_row=8),
     "Final tray position": dict(count=96, per_row=8),
 }

@@ -27,7 +27,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 import units
-from axes import (AXES, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
+from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -153,6 +153,10 @@ class PositionStore:
             out[key] = {ax: g.get(key, {}).get(ax) for ax in GANTRY_AXES}
         out["fix"] = {str(k): {ax: v.get(ax) for ax in GANTRY_AXES}
                       for k, v in g.get("fix", {}).items()}
+        # entry / leave offsets (mm); a file without them gets the defaults of axes.py
+        appr = g.get("approach", dflt.get("approach", {}))
+        out["approach"] = {kind: {ax: appr.get(kind, {}).get(ax) for ax in GANTRY_AXES}
+                           for kind in APPROACH_KINDS}
         return out
 
     def save(self):
@@ -192,10 +196,43 @@ class PositionStore:
             return head, int(num)
         return None
 
+    def split_name(self, name):
+        """'Tray tube position 17 entry' -> ('Tray tube position', 17, 'entry'); a plain
+        group number -> (group, n, None); not a group name (or an approach the group doesn't
+        have) -> None."""
+        head, _, last = str(name).rpartition(" ")
+        if last in APPROACH_KINDS:
+            sg = self.split_group(head)
+            return (sg[0], sg[1], last) if sg and self.has_approach(sg[0], last) else None
+        sg = self.split_group(name)
+        return (sg[0], sg[1], None) if sg else None
+
+    def has_approach(self, group, kind):
+        """True if the group has an entry / leave offset (at least one axis set)."""
+        a = self.groups.get(group, {}).get("approach", {}).get(kind, {})
+        return any(v is not None for v in a.values())
+
+    def approach_kinds(self, group):
+        return [k for k in APPROACH_KINDS if self.has_approach(group, k)]
+
+    def set_approach(self, group, kind, values: dict):
+        """values: {axis: offset mm or None}."""
+        self.groups[group]["approach"][kind] = {ax: values.get(ax) for ax in GANTRY_AXES}
+        self.changed()
+
+    def approach_value(self, group, n, kind, axis):
+        """Number n's entry / leave point for one axis: its own value + the offset (none =
+        the same as the number). None if the number isn't known yet."""
+        base = self.group_value(group, n, axis)
+        if base is None:
+            return None
+        off = self.groups[group]["approach"][kind].get(axis)
+        return base if off is None else round(base + off, 3)
+
     def has(self, axis, name):
         if self.has_simple(axis, name):
             return True
-        return axis in GANTRY_AXES and self.split_group(name) is not None
+        return axis in GANTRY_AXES and self.split_name(name) is not None
 
     def _entry(self, axis, name):
         for e in self.data.get(axis, []):
@@ -208,8 +245,11 @@ class PositionStore:
         e = self._entry(axis, name)
         if e:
             return e[1]
-        sg = self.split_group(name) if axis in GANTRY_AXES else None
-        return self.group_value(sg[0], sg[1], axis) if sg else None
+        sg = self.split_name(name) if axis in GANTRY_AXES else None
+        if not sg:
+            return None
+        g, n, kind = sg
+        return self.approach_value(g, n, kind, axis) if kind else self.group_value(g, n, axis)
 
     def get_speed(self, axis, name):
         e = self._entry(axis, name)
@@ -227,7 +267,7 @@ class PositionStore:
     def add(self, axis, name, pos, speed=None):
         if self.has(axis, name):
             raise ValueError(f"'{name}' already exists for {axis}")
-        if self.split_group(name) or name in self.groups:
+        if self.split_name(name) or name in self.groups:
             raise ValueError(f"'{name}' clashes with a numbered group name")
         self.data.setdefault(axis, []).append([name, pos, speed])
         self.changed()

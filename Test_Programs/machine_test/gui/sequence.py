@@ -46,7 +46,8 @@ from tkinter import filedialog, messagebox, ttk
 
 import units
 
-from axes import AXES, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED, RODS, SERVOS
+from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED, RODS,
+                  SERVOS)
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
@@ -56,6 +57,23 @@ SYNC = "sync"                # row speed = calculated: all sync rows of the step
 AUTO_KINDS = {"default speed": DEFAULT, "arrive together": SYNC, "position speed": "",
               "wait→collect": COLLECT}
 AUTO_LABELS = {DEFAULT: "dflt", "": "auto", COLLECT: "w→c", SYNC: "sync"}   # table labels
+
+
+# "sync <speed>" (typed in the Speed field, e.g. "sync 16"): arrive together like "sync", but
+# with that speed instead of the default: the axis with the longest move runs at it, the
+# others are slowed down to arrive at the same moment.
+def sync_number(speed):
+    """'sync 16' -> 16.0; anything else (also plain 'sync') -> None."""
+    if isinstance(speed, str) and speed.lower().startswith(SYNC + " "):
+        try:
+            return float(speed.split()[1])
+        except (IndexError, ValueError):
+            return None
+    return None
+
+
+def is_sync(speed):
+    return speed == SYNC or sync_number(speed) is not None
 
 ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID"]
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
@@ -174,6 +192,15 @@ def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()
                 raise ValueError("speed 'collect' (wait → collect) is only for MOVE / GOTO rows of "
                                  f"{', '.join(COLLECT_SPEED_AXES)}")
             speed = COLLECT                 # the axis' "Wait -> collect" default, at run time
+        elif speed_s.lower().startswith(SYNC) and speed_s.lower() != SYNC:
+            if action not in ("MOVE", "GOTO"):
+                raise ValueError("speed 'sync' (arrive together) is only for MOVE / GOTO rows")
+            v = units.number(axis, speed_s[len(SYNC):].strip(" :"))
+            if v is None or not units.speed_ok(axis, v):
+                lo, hi = units.speed_limits(axis)
+                raise ValueError(f"'sync <speed>': the speed must be {units.fmt(axis, lo)}-"
+                                 f"{units.fmt(axis, hi)} {units.speed_unit(axis)}, e.g. 'sync 16'")
+            speed = f"{SYNC} {units.fmt(axis, v)}"   # arrive together, longest move at v
         elif speed_s.lower() == SYNC:
             if action not in ("MOVE", "GOTO"):
                 raise ValueError("speed 'sync' (arrive together) is only for MOVE / GOTO rows")
@@ -216,6 +243,8 @@ def resolve_speed(app, row):
     shorter moves down so that all sync rows of the step arrive together."""
     ax, store = row["axis"], getattr(app, "positions", None)
     speed = row.get("speed")
+    if sync_number(speed) is not None:      # "sync 16": that speed (the runner syncs it)
+        return sync_number(speed), "row"
     if speed == SYNC:
         speed = DEFAULT
     if speed == COLLECT:                    # "wait -> collect": its own default, else default
@@ -390,7 +419,7 @@ class SequenceRunner:
                 row["_goto"] = units.to_steps(ax, base + off)
             elif row["action"] == "MOVE":
                 row["_move"] = units.to_steps(ax, row["steps"]) or (1 if row["steps"] > 0 else -1)
-        self._arrive_together([r for r in rows if r.get("speed") == SYNC])
+        self._arrive_together([r for r in rows if is_sync(r.get("speed"))])
         for k, row in enumerate(rows):                    # everything in this step starts now
             if row["action"] == "WAIT":
                 self.waits[k] = self.app.root.after(int(row["steps"]),
@@ -429,8 +458,8 @@ class SequenceRunner:
     def _arrive_together(self, rows):
         """'sync' rows of one step: every axis starts now and ARRIVES at the same moment, so
         the tool moves in a straight line (e.g. the 45° tube approach in X + Z2). The axis
-        that needs longest at its own (default) speed sets the time; the others are slowed
-        down to match. Our firmware runs at constant speed, so this is exact."""
+        that needs longest at its own speed (the default, or N for 'sync N') sets the time;
+        the others are slowed down to match. Our firmware runs at constant speed, so this is exact."""
         dist = {}
         for r in rows:
             panel = self.app.panels.get(r["axis"])
@@ -754,27 +783,40 @@ class SequencePanel(ttk.LabelFrame):
         store = getattr(self.app, "positions", None)
         if not store:
             return []
-        return store.names(axis) + [f"{g} #" for g in store.group_names(axis)]
+        out = store.names(axis)
+        for g in store.group_names(axis):
+            out.append(f"{g} #")
+            out += [f"{g} # {k}" for k in store.approach_kinds(g)]   # "Tray tube position # entry"
+        return out
 
-    def _group_of_box(self):
-        """'Pipette tip #' in the Position box -> 'Pipette tip', else None."""
+    def _group_kind_of_box(self):
+        """'Pipette tip #' -> ('Pipette tip', None); 'Tray tube position # entry' ->
+        ('Tray tube position', 'entry'); else (None, None)."""
         txt = self.pos_name_var.get()
         store = getattr(self.app, "positions", None)
-        if txt.endswith(" #") and store and txt[:-2] in store.groups:
-            return txt[:-2]
-        return None
+        head, kind = txt, None
+        for k in APPROACH_KINDS:
+            if txt.endswith(f" # {k}"):
+                head, kind = txt[:-len(k) - 1], k
+        if head.endswith(" #") and store and head[:-2] in store.groups:
+            return head[:-2], kind
+        return None, None
+
+    def _group_of_box(self):
+        """'Pipette tip #' (or '... # entry') in the Position box -> 'Pipette tip', else None."""
+        return self._group_kind_of_box()[0]
 
     def _position_from_editor(self):
         """The position name a row gets ('Pipette tip 17'), or '' for Manual / no position."""
         if self.action_var.get() not in ("GOTO", "SERVO") or self.pos_name_var.get() == MANUAL:
             return ""
-        group = self._group_of_box()
+        group, kind = self._group_kind_of_box()
         if group:
             try:
                 n = int(float(self.num_var.get()))
             except ValueError:
                 n = 1
-            return f"{group} {n}"
+            return f"{group} {n}" + (f" {kind}" if kind else "")
         return self.pos_name_var.get()
 
     def _ticked_axes(self):
@@ -844,13 +886,13 @@ class SequencePanel(ttk.LabelFrame):
             self.axis_var.set(r["axis"])
         pos = r.get("position") or ""
         store = getattr(self.app, "positions", None)
-        sg = store.split_group(pos) if (pos and store and not store.has_simple(r["axis"], pos)) \
+        sg = store.split_name(pos) if (pos and store and not store.has_simple(r["axis"], pos)) \
             else None
         if r["action"] in WAYS:
             self.pos_name_var.set(WAYS[r["action"]].get(r["steps"],
                                                         next(iter(WAYS[r["action"]].values()))))
         elif sg:
-            self.pos_name_var.set(f"{sg[0]} #")
+            self.pos_name_var.set(f"{sg[0]} #" + (f" {sg[2]}" if sg[2] else ""))
             self.num_var.set(str(sg[1]))
         else:
             self.pos_name_var.set(pos or MANUAL)
@@ -862,7 +904,9 @@ class SequencePanel(ttk.LabelFrame):
             if r["speed"] in AUTO_LABELS:
                 self.auto_kind_var.set(next(k for k, v in AUTO_KINDS.items() if v == r["speed"]))
         self._fill_default_speed()
-        if r["speed"] not in AUTO_LABELS:
+        if sync_number(r["speed"]) is not None:
+            self.speed_var.set(r["speed"])                # "sync 16": edit it as typed
+        elif r["speed"] not in AUTO_LABELS:
             self.speed_var.set(units.fmt(r["axis"], r["speed"]) if r["axis"] in AXES
                                else str(r["speed"]))
 
@@ -903,6 +947,8 @@ class SequencePanel(ttk.LabelFrame):
                 sp, _ = resolve_speed(self.app, r)
                 label = AUTO_LABELS[speed]
                 speed = f"{label} {units.fmt(r['axis'], sp) if sp is not None else '?'}"
+            elif r["action"] in SPEED_ACTIONS and sync_number(speed) is not None:
+                pass                                       # "sync 16" as it is
             elif r["action"] in SPEED_ACTIONS and speed not in ("", None):
                 speed = units.fmt(r["axis"], speed)
             tag = "active" if r["step"] == active_step else ("odd" if shade else "even")
