@@ -231,6 +231,12 @@ class PositionStore:
         # per kind: the file's if it has that kind, else the default (a new kind, e.g.
         # "release", reaches an existing file; a kind cleared in the GUI stays cleared)
         fa, da = g.get("approach") or {}, dflt.get("approach", {})
+        # a group that never had any calculated position (nothing ticked, no offset) gets the
+        # defaults of axes.py, e.g. the final tray's entry / release (2026-12-03)
+        if (da and not g.get("kinds") and
+                not any(v is not None for d in fa.values() if isinstance(d, dict)
+                        for v in d.values())):
+            fa, g = {}, {k: v for k, v in g.items() if k != "kinds"}
         out["approach"] = {kind: {ax: (fa[kind] if kind in fa else da.get(kind, {}) or {}).get(ax)
                                   for ax in GANTRY_AXES} for kind in APPROACH_KINDS}
         # the kinds the group HAS (ticked); old files: the ones with an offset

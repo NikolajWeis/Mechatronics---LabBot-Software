@@ -1,0 +1,9 @@
+step,action,file,value,message
+1,HOME_ALL,,,
+2,RUN,building_blocks/tray/collect_tray_1.csv,1,
+3,RUN,building_blocks/gripper/pick_tube_1_from_tray.csv,1,
+4,RUN,building_blocks/gripper/place_tube_in_tubeshaker.csv,1,
+5,RUN,building_blocks/stations/shake_tube.csv,10,
+6,RUN,building_blocks/stations/tubeshaker_ready.csv,1,
+7,RUN,building_blocks/gripper/pick_tube_from_tubeshaker.csv,1,
+8,RUN,building_blocks/gripper/place_tube_1_in_tray.csv,1,

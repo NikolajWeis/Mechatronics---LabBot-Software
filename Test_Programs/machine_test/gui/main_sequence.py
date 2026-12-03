@@ -29,7 +29,8 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS, SERVOS, home_rows
+from axes import (AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
+                  SERVOS, home_rows)
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
@@ -178,6 +179,7 @@ class SequenceLibrary(ttk.LabelFrame):
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
         self.trees = {}                            # tab key -> Treeview
+        self._tab("blocks", "Building Blocks")     # first: the blocks are what Main Control uses
         for key, title, axes, _ in PAGES:
             if axes and key in SEQ_FOLDERS:
                 self._tab(key, title)
@@ -329,6 +331,7 @@ class MasterRunner:
         self.waits = {}          # row index -> after() id
         self.dialog = None       # PAUSE window
         self.paused_k = None
+        self.pause_then = None   # what Continue starts (HOME_ALL: the homing after its check)
         self.gi, self.rep = 0, 1
 
     # ------------------------------------------------------------- flow
@@ -370,7 +373,10 @@ class MasterRunner:
                     self._finish(f"Stopped: HOME_ALL needs a valid Home speed for {bad} "
                                  "(its panel)", False)
                     return
-                self._start_child(k, hrows, 1, "HOME_ALL")
+                # first the check (a PAUSE), then the homing (job 1 of the block plan)
+                self._open_pause(k, HOME_ALL_CHECK,
+                                 then=lambda k=k, hrows=hrows: self._start_child(
+                                     k, hrows, 1, "HOME_ALL"))
         self.starting = False
         self._check_group_done()
 
@@ -405,7 +411,7 @@ class MasterRunner:
             self._start_group()
 
     # ------------------------------------------------------------- PAUSE
-    def _open_pause(self, k, message):
+    def _open_pause(self, k, message, then=None):
         d = tk.Toplevel(self.app.root)
         d.title("Main Control: paused")
         d.transient(self.app.root)
@@ -419,7 +425,7 @@ class MasterRunner:
         tk.Button(bf, text="■ Stop", bg="#d9534f", fg="white", font=("Segoe UI", 12, "bold"),
                   command=lambda: self.app.stop_all(), padx=12).pack(side="left", padx=6)
         d.protocol("WM_DELETE_WINDOW", lambda: self.app.stop_all())
-        self.dialog, self.paused_k = d, k
+        self.dialog, self.paused_k, self.pause_then = d, k, then
         self.on_child(k, f"PAUSE: waiting for Continue  ({message})")
         self.app.root.bell()
 
@@ -432,10 +438,14 @@ class MasterRunner:
         self.dialog, self.paused_k = None, None
 
     def _pause_continue(self):
-        k = self.paused_k
+        k, then = self.paused_k, getattr(self, "pause_then", None)
         self._close_pause()
+        self.pause_then = None
         if k is not None:
             self.on_child(k, "PAUSE: continued ✔")
+        if then is not None:                 # e.g. HOME_ALL: the homing starts now
+            then()
+            return
         self._check_group_done()
 
     # ------------------------------------------------------------- stop

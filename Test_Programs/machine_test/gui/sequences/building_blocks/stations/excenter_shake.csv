@@ -1,0 +1,4 @@
+step,action,axis,steps,speed,position
+1,GOTO,EXSHAKER,,default,ExcenterShaker Inner
+2,GOTO,EXSHAKER,,default,ExcenterShaker Outer
+3,GOTO,EXSHAKER,0,default,

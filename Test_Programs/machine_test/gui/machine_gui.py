@@ -38,7 +38,8 @@ import serial
 import serial.tools.list_ports
 
 from axes import (AXES, DEFAULT_AXIS_SETTINGS, GANTRY_AXES, OLD_PAGE_KEYS, OLD_SERVO_PRESETS,
-                  KEY_ACTIONS, LIDS, PAGE_HOME_ORDER, PAGES, RODS, SEQ_FOLDERS, SERVOS,
+                  HOME_ALL_CHECK, KEY_ACTIONS, LIDS, PAGE_HOME_ORDER, PAGES, RODS,
+                  SEQ_FOLDERS, SERVOS,
                   home_order_text, home_rows)
 import units
 from lid_panel import LidPanel
@@ -46,6 +47,7 @@ from rod_panel import RodPanel
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
 from main_sequence import MainSequencePanel, SequenceLibrary
+from blocks_page import BlocksPage
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
 from positions import PositionStore, replace_file
@@ -227,6 +229,11 @@ class MachineGUI:
                 self.seq_library.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=4, pady=4)
                 page.columnconfigure((0, 1), weight=1, uniform="half")
                 page.rowconfigure(1, weight=1)
+                # the Building Blocks page, right after Main Control (user, 2026-12-03)
+                self.blocks_page = BlocksPage(self.nb, self)
+                self.nb.add(self.blocks_page, text="  Building Blocks  ")
+                self.page_keys.append("blocks")
+                self.seq_panels["blocks"] = self.blocks_page.sp      # remembered like a page's
                 continue
             # three equal columns: controls | sequence | positions (1/3 of the width each)
             page.columnconfigure((0, 1), weight=1, uniform="half")    # controls | sequence
@@ -663,9 +670,11 @@ class MachineGUI:
         order = PAGE_HOME_ORDER.get(key, [])
         if not order:
             return
-        text = "⌂ Home all axes" if key == "main" else "⌂ Home all"
-        b = ttk.Button(parent, text=f"{text}  ({home_order_text(order)})",
-                       command=lambda k=key: self.home_all(k))
+        if key == "main":                      # the whole machine: too long to list it all
+            label = "⌂ Home ALL  (Z + collector first, then everything else)"
+        else:
+            label = f"⌂ Home all  ({home_order_text(order)})"
+        b = ttk.Button(parent, text=label, command=lambda k=key: self.home_all(k))
         b.pack(side="left", padx=(20 if key == "gantry" else 0, 10))
         var = tk.StringVar(value="")
         ttk.Label(parent, textvariable=var, foreground="#555").pack(side="left")
@@ -686,6 +695,8 @@ class MachineGUI:
         if bad:
             messagebox.showwarning("Home all", f"Check the Home speed of {bad} (its panel).")
             return
+        if key == "main" and not messagebox.askokcancel("Home ALL", HOME_ALL_CHECK):
+            return                                   # the same check as Main Control's PAUSE
         var = self.home_all_vars[key]
         self.home_runner = SequenceRunner(       # same step = home together
             self, rows,

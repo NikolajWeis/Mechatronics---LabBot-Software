@@ -203,7 +203,7 @@ time**; the next step starts when all of them are homed:
 
 | Page | Order |
 |---|---|
-| Main Control | **every axis**: Z1+Z2 → X+Y → pump → carrier → collector → tube shaker → excenter shaker (the same as the `HOME_ALL` action) |
+| Main Control (**Home ALL**) | asks the check first (toolhead empty, no tubes in the stations), then **step 1:** Z1+Z2, tray collector, gripper → Open, gripper rod → retract; **step 2:** X+Y, pump, tube shaker **Home + position** (straight), excenter shaker, tray carrier. The collector is always home before the carrier moves (the same as the `HOME_ALL` action) |
 | Gantry & toolhead | Z1+Z2 → X+Y (both Z up first, then X and Y together) |
 | Tray carrier & collector | carrier → collector |
 | Shakers, Pump & TubeOpener | tube shaker → excenter shaker → pump |
@@ -708,6 +708,44 @@ run:**
 
 Later, `{n}` will replace the "1" so one file works for every tube.
 
+## Building Blocks page (2026-12-03)
+
+The second tab. A **building block** is a small sequence that does ONE job ("pick tube 1
+from the tray", "collect MagBeads solution", "tube opener: place & open", ...); Main Control
+strings them together. They are ordinary sequence CSVs in
+`gui/sequences/building_blocks/` (sub-folders `tray/`, `gripper/`, `stations/`,
+`pipette/`) and are sent to GitHub with the other sequences.
+
+- **Left:** the blocks (a tree), what the selected one does (rows, steps, axes) and its
+  **description** (what it expects, what it leaves, what to teach first; **Save
+  description** keeps it in `building_blocks/descriptions.json`). **Open in editor** (or
+  double-click), **New block**, **Refresh**.
+- **Right:** the normal sequence editor, but with **every** axis, servo, rod and the lid, so a
+  block can e.g. move Z1 and the pump together. **Save CSV / Load CSV** work in the blocks
+  folder; a saved block shows up in the list at once. **Run sequence** tries a block alone.
+- Main Control's sequence selection has a **Building Blocks** tab (first).
+
+**The rules every block follows** (agreed job by job; the plan is in the project notes):
+1. no homing inside a block (Home ALL does it, once, at the start);
+2. gantry blocks start AND end at **Safe travel height** (Z1 + Z2 up together), and move X + Y
+   (arriving together) only up there;
+3. then: entry → the position (45°, arrive together, slow: 6 mm/s gripper, 5 mm/s pipette)
+   → the action (grip, release, pump, ...) → leave / back to the entry;
+4. exception, **station hand-off**: *place tube in the tube shaker / at the camera* ends with
+   the gripper waiting at that station's entry, and the next gantry block is *pick tube from
+   the same station*, which starts there;
+5. positions are named (they follow the Positions tab), speeds follow the defaults unless the
+   job needs a slow approach.
+
+The first 29 blocks (one tube): collect / switch / give back trays, pick / place tube 1 in
+the tray, tube shaker (place, shake, ready, pick), excenter shake, tube opener (place & open,
+close & take out, place-close-take out), camera (place, simulated look, pick; pipette tip
+look), pick tip 8, dismount tip, collect MagBeads / buffer / from the tube opener, eject into
+the tube opener / final tray well 1. The centrifuge (load, index, spin, unload) comes later.
+`main_sequences/tubeshake_test_blocks_v1.csv` is the tube-shaker test rebuilt from blocks.
+Blocks whose positions aren't taught yet load fine but stop at that row with "not set";
+their description says what to teach.
+
 ## Main Control: a sequence of sequences
 
 The **Main Control** page builds the full run from the sequences you saved on
@@ -739,7 +777,7 @@ step rules:
 | `RUN` | a file from `gui/sequences/` or one of its folders (picked on the right) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
 | `WAIT` | – | ms | pause |
 | `PAUSE` | the message, e.g. *Load the tubes* | – | shows the message with **▶ Continue** and **■ Stop**, and waits for a person |
-| `HOME_ALL` | – | – | homes **every** axis (Z1+Z2 together, then X+Y together, then pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
+| `HOME_ALL` | – | – | first a PAUSE with the check (toolhead empty, no tubes in the stations), then the whole machine in two steps: Z1+Z2, collector, gripper Open, rod retract; then X+Y, pump, tube shaker Home + position, excenter shaker, carrier (2026-12-03, building-block plan job 1). Home speeds from the panels. It must be **alone in its step** |
 
 **Rules and checks**
 - **Parallel `RUN` rows must use different axes.** For example, a tray sequence

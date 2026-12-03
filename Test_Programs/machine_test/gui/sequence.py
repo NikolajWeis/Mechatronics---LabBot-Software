@@ -568,6 +568,7 @@ class SequencePanel(ttk.LabelFrame):
         # it this session, e.g. a sub-folder such as subsequences_for_tray_1-4/)
         self.seq_folder = os.path.join(SEQ_DIR, folder) if folder else SEQ_DIR
         self.last_dir = self.seq_folder
+        self.on_saved = None             # called after Save CSV (the Building Blocks list)
         self.actions = page_actions(axes, self.servos)
         self.runner = None
         pad = {"padx": 3, "pady": 2}
@@ -647,7 +648,7 @@ class SequencePanel(ttk.LabelFrame):
         self.sync_chk = None
         if any(a in GANTRY_AXES for a in axes):
             sf = ttk.Frame(ed)
-            sf.grid(row=3, column=4, columnspan=3, sticky="w")
+            sf.grid(row=6, column=0, columnspan=8, sticky="w")   # own line under the buttons: fits half a screen
             self.sync_chk = ttk.Checkbutton(sf, text="arrive together", variable=self.sync_var,
                                             command=self._sync_toggled)
             self.sync_chk.pack(side="left")
@@ -1313,6 +1314,8 @@ class SequencePanel(ttk.LabelFrame):
         save_rows(path, self.rows)
         self.status_var.set(f"Saved {len(self.rows)} rows to {os.path.basename(path)}")
         self.app.log(f"Sequence saved: {path}")
+        if self.on_saved:
+            self.on_saved()
 
     def load_csv(self, path=None):
         if path is None:

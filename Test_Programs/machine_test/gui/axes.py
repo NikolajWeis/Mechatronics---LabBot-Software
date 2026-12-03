@@ -96,6 +96,7 @@ GANTRY_AXES = ["X", "Y", "Z1", "Z2"]
 # Sub-folder of gui/sequences/ that each page's Save CSV / Load CSV opens by default
 SEQ_FOLDERS = {
     "main": "main_sequences",
+    "blocks": "building_blocks",          # the Building Blocks page (one job per block)
     "gantry": "gantry_toolhead",
     "tray": "tray_carrier_collector",
     "shakers": "shakers_pump_tubeopener",
@@ -120,10 +121,21 @@ KEY_HINTS = {
 # (together) (user, 2026-12-02).
 HOME_ALL_ORDER = [["Z1", "Z2"], ["X", "Y"]]
 
-# HOME_ALL action on the Main Control page: every axis; the gantry as above, then the rest
-# one at a time
-HOME_EVERYTHING_ORDER = HOME_ALL_ORDER + [["PUMP"], ["CARRIER"], ["COLLECTOR"],
-                                          ["TUBESHAKER"], ["EXSHAKER"]]
+# HOME_ALL action on the Main Control page (and its "Home ALL" button): the whole machine
+# in two steps (user, 2026-12-03, building-block plan job 1). An item is an axis to home, or
+# ("HOMEPOS", axis) = Home + position, ("SERVO", servo, position name), ("ROD", rod, way).
+#   step 1: Z1 + Z2 up, the tray collector home (it must be out of the chain's way before the
+#           carrier moves), the gripper Open and the gripper rod retracted (it is timed, so
+#           this gives it a known state);
+#   step 2: X + Y, pump, tube shaker Home + position (straight, ready to load), excenter
+#           shaker, tray carrier.
+# Before it, Main Control asks for the check in HOME_ALL_CHECK.
+HOME_EVERYTHING_ORDER = [
+    ["Z1", "Z2", "COLLECTOR", ("SERVO", "GRIP", "Open"), ("ROD", "ROD", "RET")],
+    ["X", "Y", "PUMP", ("HOMEPOS", "TUBESHAKER"), "EXSHAKER", "CARRIER"],
+]
+HOME_ALL_CHECK = ("Before homing, check: the toolhead is empty (no tube in the gripper, no "
+                  "tip on the pipette) and there are no tubes left in the stations.")
 
 # "Home all" button on each page
 PAGE_HOME_ORDER = {
@@ -135,21 +147,43 @@ PAGE_HOME_ORDER = {
 
 
 def home_rows(order, speed_of):
-    """HOME rows for a home order (step = its step number), or (None, axis) if speed_of(axis)
-    gives None (an invalid Home speed). Returns (rows, None) when all is well."""
+    """Sequence rows for a home order (step = its step number), or (None, axis) if
+    speed_of(axis) gives None for an axis to home (an invalid Home speed). Items: an axis
+    (HOME at its panel's Home speed), ("HOMEPOS", axis) (its panel's Home + position),
+    ("SERVO", servo, position name), ("ROD", rod, "EXT"/"RET") (its panel's time / speed).
+    Returns (rows, None) when all is well."""
     rows = []
     for i, step in enumerate(order, 1):
-        for ax in step:
-            sp = speed_of(ax)
+        for item in step:
+            if isinstance(item, tuple):
+                kind, name = item[0], item[1]
+                if kind == "HOMEPOS":
+                    rows.append(dict(step=i, action="HOMEPOS", axis=name, steps="", speed="",
+                                     position=""))
+                elif kind == "SERVO":
+                    rows.append(dict(step=i, action="SERVO", axis=name, steps="", speed="",
+                                     position=item[2]))
+                elif kind == "ROD":
+                    rows.append(dict(step=i, action="ROD", axis=name, steps=item[2], speed="",
+                                     position=""))
+                continue
+            sp = speed_of(item)
             if sp is None:
-                return None, ax
-            rows.append(dict(step=i, action="HOME", axis=ax, steps="", speed=sp))
+                return None, item
+            rows.append(dict(step=i, action="HOME", axis=item, steps="", speed=sp, position=""))
     return rows, None
+
+
+def home_item_text(item):
+    if isinstance(item, tuple):
+        return {"HOMEPOS": f"{item[1]} (home + pos.)", "SERVO": f"{item[1]} {item[2]}",
+                "ROD": f"rod {'in' if item[2] == 'RET' else 'out'}"}.get(item[0], str(item))
+    return item
 
 
 def home_order_text(order):
     """[["Z1", "Z2"], ["X", "Y"]] -> "Z1+Z2, X+Y"."""
-    return ", ".join("+".join(step) for step in order)
+    return ", ".join("+".join(home_item_text(i) for i in step) for step in order)
 
 # Named positions (absolute steps from home) that GOTO rows can pick instead of a number.
 # These are only the DEFAULTS for gui/positions.json; edit them in the GUI (Positions on
@@ -167,6 +201,9 @@ GANTRY_POINTS = [
     "Camera tube mounting position", "Camera pipetting position",
     "Camera pipette analysis position", "Centrifuge mounting position",
     "Safe travel height",          # Z1 / Z2 while X / Y travel (previous group: Z1 0, Z2 28 mm)
+    # building-block plan (2026-12-03): the pipette in the open tube in the tube opener
+    # (jobs 13 / 14), and a place away from the centrifuge lid (jobs 16 / 17)
+    "TubeOpener pipette position", "Park",
 ]
 DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
@@ -178,7 +215,10 @@ DEFAULT_POSITIONS = {
     "TUBESHAKER": [("TubeShaker tube in and out", None, None),
                    ("TubeShaker Inner", None, None), ("TubeShaker Outer", None, None)],
     "EXSHAKER": [("ExcenterShaker Inner", None, None), ("ExcenterShaker Outer", None, None)],
-    "PUMP": [("Pump Neutral", None, None), ("Pump fill 5 ml", None, None)],
+    "PUMP": [("Pump Neutral", None, None), ("Pump fill 5 ml", None, None),
+             # amounts for the building blocks (plunger positions measured like Neutral)
+             ("Pump MagBeads volume", None, None), ("Pump buffer volume", None, None),
+             ("Pump tube liquid volume", None, None)],
     # servo positions are ANGLES; they are also the buttons on the tube-opener panel
     "TUBE": [("TubeOpener Open", 120, None), ("TubeOpener Closed", 5, None),
              ("TubeOpener Load / unload", 15, None)],
@@ -273,7 +313,10 @@ DEFAULT_GROUPS = {
                                approach={"entry": PIPETTE_ENTRY_45}),
     "Pipette tip tray 2": dict(count=96, per_row=8, start=97,
                                approach={"entry": PIPETTE_ENTRY_45}),
-    "Final tray position": dict(count=96, per_row=8),
+    # entry + release (the dispense point above the well) for job 20, fill final tray
+    "Final tray position": dict(count=96, per_row=8,
+                                approach={"entry": PIPETTE_ENTRY_45,
+                                          "release": {"X": -10.0, "Z1": -10.0}}),
 }
 # replaced groups: dropped from positions.json when nothing in them was taught
 OLD_GROUPS = ["Pipette tip"]
@@ -289,6 +332,9 @@ POINT_APPROACH = {
     "Pipette dismount position": {"dismount": PIPETTE_DISMOUNT_0},    # only dismount (user)
     "ExcenterShaker pipette position": {"entry": PIPETTE_ENTRY_45},
     "Buffer (CD2) solution pipette position": {"entry": PIPETTE_ENTRY_45},
+    # jobs 13 / 14: in at 45°; release = the dispense point above the liquid
+    "TubeOpener pipette position": {"entry": PIPETTE_ENTRY_45,
+                                    "release": {"X": -15.0, "Z1": -15.0}},
 }
 
 # Default speeds for sequence rows whose speed is "auto" (empty). None = the axis panel's
