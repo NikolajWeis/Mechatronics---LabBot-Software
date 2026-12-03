@@ -31,7 +31,7 @@ from tkinter import messagebox, ttk
 
 import units
 from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
-                  OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
+                  DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -81,6 +81,7 @@ class PositionStore:
         self.groups: dict[str, dict] = {}              # gantry grids, see DEFAULT_GROUPS
         self.seeded: dict[str, list] = {}              # default names already offered per axis
         self.point_approach: dict[str, dict] = {}      # gantry point -> entry / leave offsets
+        self.point_on: dict[str, list] = {}            # gantry point -> the kinds it HAS (ticked)
         self.newly_seeded: set = set()                 # (axis, name) added in this load
         self.listeners = []
         self.load()
@@ -92,7 +93,8 @@ class PositionStore:
         self.groups = {}
         self.seeded = {}
         self.point_approach = {}
-        file_pa = {}
+        self.point_on = {}
+        file_pa, file_pk = {}, {}
         src = self.path if os.path.exists(self.path) else self.example
         raw = None
         try:
@@ -116,6 +118,7 @@ class PositionStore:
                 for name, g in raw.get("groups", {}).items():
                     self.groups[name] = self._clean_group(name, g)
                 file_pa = raw.get("point_approach", {}) or {}
+                file_pk = raw.get("point_kinds", {}) or {}
                 # old file without "seeded": the names it has count as offered already
                 self.seeded = {ax: list(v) for ax, v in raw.get("seeded", {}).items()}
                 if "seeded" not in raw:
@@ -132,6 +135,30 @@ class PositionStore:
                     self.renamed = True
             if ax in self.seeded:
                 self.seeded[ax] = [ren.get(n, n) for n in self.seeded[ax]]
+        # dropped gantry points: removed when empty on every axis (a taught one stays)
+        for name in DROPPED_POINTS:
+            if all(e[1] is None for ax in GANTRY_AXES for e in self.data.get(ax, [])
+                   if e[0] == name):
+                for ax in GANTRY_AXES:
+                    if any(e[0] == name for e in self.data.get(ax, [])):
+                        self.data[ax] = [e for e in self.data[ax] if e[0] != name]
+                        self.renamed = True
+                file_pa.pop(name, None)
+                file_pk.pop(name, None)
+        # the renamed points' entry / leave offsets go with them; the merged pipette
+        # dismount point keeps only its "dismount" (user, 2026-12-03)
+        point_ren = {o: n for ren in POSITION_RENAMES.values() for o, n in ren.items()}
+        for old, new in point_ren.items():
+            if old in file_pa and new not in file_pa:
+                pa = dict(file_pa.pop(old))
+                if new == "Pipette dismount position":
+                    pa = {k: (v if k == "dismount" else {}) for k, v in pa.items()}
+                file_pa[new] = pa
+                self.renamed = True
+            if old in file_pk and new not in file_pk:
+                file_pk[new] = (["dismount"] if new == "Pipette dismount position"
+                                else file_pk.pop(old))
+                file_pk.pop(old, None)
         # default names this file has never offered are added once (a removed one stays gone)
         self.newly_seeded = set()
         for ax, lst in DEFAULT_POSITIONS.items():
@@ -161,6 +188,14 @@ class PositionStore:
             d = POINT_APPROACH.get(name, {})
             self.point_approach[name] = {k: {ax: ((f[k] if k in f else d.get(k)) or {}).get(ax)
                                              for ax in GANTRY_AXES} for k in APPROACH_KINDS}
+        # which kinds each point HAS (ticked in the GUI). A file from before the tick boxes:
+        # the kinds that have an offset (+0 counts), i.e. what it had then
+        for name, pa in self.point_approach.items():
+            if isinstance(file_pk.get(name), list):
+                self.point_on[name] = [k for k in APPROACH_KINDS if k in file_pk[name]]
+            else:
+                self.point_on[name] = [k for k in APPROACH_KINDS
+                                       if any(v is not None for v in pa[k].values())]
 
     def _to_mm(self, file_units):
         """Gantry axes are stored in mm (and mm/s) since 2026-12-02. Values from a file that
@@ -198,6 +233,12 @@ class PositionStore:
         fa, da = g.get("approach") or {}, dflt.get("approach", {})
         out["approach"] = {kind: {ax: (fa[kind] if kind in fa else da.get(kind, {}) or {}).get(ax)
                                   for ax in GANTRY_AXES} for kind in APPROACH_KINDS}
+        # the kinds the group HAS (ticked); old files: the ones with an offset
+        if isinstance(g.get("kinds"), list):
+            out["kinds"] = [k for k in APPROACH_KINDS if k in g["kinds"]]
+        else:
+            out["kinds"] = [k for k in APPROACH_KINDS
+                            if any(v is not None for v in out["approach"][k].values())]
         return out
 
     def save(self):
@@ -207,6 +248,7 @@ class PositionStore:
                "groups": self.groups,
                "seeded": self.seeded,
                "point_approach": self.point_approach,
+               "point_kinds": self.point_on,
                "units": {ax: "mm" for ax in STEPS_PER_MM}}      # gantry values are mm(/s)
         self._write_text(json.dumps(out, indent=2))
 
@@ -336,9 +378,15 @@ class PositionStore:
 
     # ---- entry / leave of gantry POINTS
     def point_kinds(self, name):
-        """The entry / leave kinds a gantry point has (any offset set)."""
-        pa = self.point_approach.get(name, {})
-        return [k for k in APPROACH_KINDS if any(v is not None for v in pa.get(k, {}).values())]
+        """The calculated positions (entry / leave / release / dismount) a point HAS."""
+        return list(self.point_on.get(name, []))
+
+    def set_point_kinds(self, name, kinds):
+        """Tick a point's kinds on / off (their offsets are kept for when it's on again)."""
+        self.point_approach.setdefault(name, {k: {ax: None for ax in GANTRY_AXES}
+                                              for k in APPROACH_KINDS})
+        self.point_on[name] = [k for k in APPROACH_KINDS if k in kinds]
+        self.changed()
 
     def set_point_approach(self, name, kind, values: dict):
         self.point_approach.setdefault(name, {k: {ax: None for ax in GANTRY_AXES}
@@ -367,9 +415,12 @@ class PositionStore:
         return (sg[0], sg[1], None) if sg else None
 
     def has_approach(self, group, kind):
-        """True if the group has an entry / leave offset (at least one axis set)."""
-        a = self.groups.get(group, {}).get("approach", {}).get(kind, {})
-        return any(v is not None for v in a.values())
+        """True if the group HAS that calculated position (ticked)."""
+        return kind in self.groups.get(group, {}).get("kinds", [])
+
+    def set_group_kinds(self, group, kinds):
+        self.groups[group]["kinds"] = [k for k in APPROACH_KINDS if k in kinds]
+        self.changed()
 
     def approach_kinds(self, group):
         return [k for k in APPROACH_KINDS if self.has_approach(group, k)]
@@ -391,7 +442,7 @@ class PositionStore:
     @staticmethod
     def canonical(axis, name):
         """An old (renamed) position name -> its new name ("Gripper Open" -> "Open")."""
-        return POSITION_RENAMES.get(axis, {}).get(name, name)
+        return canonical_name(axis, name)
 
     def has(self, axis, name):
         name = self.canonical(axis, name)
@@ -623,6 +674,11 @@ def _flatten(d):
         for kind, offs in (gd.get("approach") or {}).items():
             for ax, v in (offs or {}).items():
                 out[f"{g}: {kind} offset ({ax})"] = v
+    for g, gd in (d.get("groups") or {}).items():
+        if isinstance(gd.get("kinds"), list):
+            out[f"{g}: has"] = " + ".join(gd["kinds"]) or "nothing"
+    for name, kinds in (d.get("point_kinds") or {}).items():
+        out[f"{name}: has"] = " + ".join(kinds) or "nothing"
     for name, kinds in (d.get("point_approach") or {}).items():
         for kind, offs in (kinds or {}).items():
             for ax, v in (offs or {}).items():

@@ -399,7 +399,7 @@ entries and values are never changed.
   (mm). The defaults are:
   - TubeShaker tube position, TubeOpener tube position;
   - ExcenterShaker tube position, ExcenterShaker pipette position;
-  - Pipette dismount position 1/2;
+  - Pipette dismount position (one point; it was 1 and 2 until 2026-12-03);
   - Buffer (CD2) solution pipette position;
   - Camera tube mounting position, Camera pipetting position, Camera pipette
     analysis position;
@@ -419,14 +419,23 @@ entries and values are never changed.
     Camera tube mounting position, Centrifuge mounting position (that one also
     has **leave X −30, Z2 −30** and **release Z2 +0**);
   - **entry X −30, Z1 −30:** ExcenterShaker pipette position, Buffer (CD2)
-    solution pipette position, Pipette dismount position 1 / 2 (those two also
-    have **dismount Z1 +0**).
+    solution pipette position;
+  - **Pipette dismount position** (ONE point, user 2026-12-03): only **dismount**
+    (Z1 +0 at the start), no entry. The old "Pipette dismount position 1" became
+    this point (its values kept; old names in sequences still work); an empty
+    "position 2" is removed (a taught one would stay).
+
+  **Has: entry / leave / release / dismount** (tick boxes at the top of the box,
+  2026-12-03): only the ticked ones have input boxes and exist as names in
+  sequences. Unticking one keeps its numbers, so ticking it again brings them
+  back. They start ticked as listed above (groups: Tray tube = entry + leave +
+  release, pipette tip trays = entry, Final tray = none).
 
   **release** and **dismount** start at **+0** (= the point itself): no distance was
   given yet, so set it. Change the values and press **Save** (top of the box);
   ▶ next to a row goes there. Empty all of a row = that one doesn't exist. Any point
   can get any of them. Names: `Centrifuge mounting position release`,
-  `Pipette dismount position 1 dismount`, ...
+  `Pipette dismount position dismount`, ...
 - **Numbered groups:** **Tray tube position 1–36**, **Pipette tip tray 1**
   (tips **1–96**), **Pipette tip tray 2** (tips **97–192**; two 8 × 12 plates) and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a

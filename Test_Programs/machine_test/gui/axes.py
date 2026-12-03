@@ -162,7 +162,7 @@ def home_order_text(order):
 GANTRY_POINTS = [
     "TubeShaker tube position", "TubeOpener tube position",
     "ExcenterShaker tube position", "ExcenterShaker pipette position",
-    "Pipette dismount position 1", "Pipette dismount position 2",
+    "Pipette dismount position",   # ONE point + its relative "dismount" (user, 2026-12-03)
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
     "Camera pipette analysis position", "Centrifuge mounting position",
@@ -189,7 +189,25 @@ DEFAULT_POSITIONS = {
 }
 # renamed positions: old name -> new. positions.json entries are renamed once (keeping their
 # values), and sequences that still use an old name keep working (it's read as the new one)
-POSITION_RENAMES = {"GRIP": {"Gripper Open": "Open", "Gripper Closed": "Closed"}}
+POSITION_RENAMES = {"GRIP": {"Gripper Open": "Open", "Gripper Closed": "Closed"},
+                    # the two pipette dismount points became one (2026-12-03): 1 is kept
+                    **{ax: {"Pipette dismount position 1": "Pipette dismount position"}
+                       for ax in GANTRY_AXES}}
+# gantry points that were dropped: removed from positions.json once, but only when they
+# have no value on any axis (a taught one stays)
+DROPPED_POINTS = ["Pipette dismount position 2"]
+
+
+def canonical_name(axis, name):
+    """An old (renamed) position name -> its new name, also with an entry / leave / ...
+    suffix ("Pipette dismount position 1 dismount" -> "Pipette dismount position dismount")."""
+    ren = POSITION_RENAMES.get(axis, {})
+    if name in ren:
+        return ren[name]
+    head, _, last = str(name).rpartition(" ")
+    if last in APPROACH_KINDS and head in ren:
+        return f"{ren[head]} {last}"
+    return name
 # The first time TUBE positions are created, the angles come from the old preset
 # boxes in settings.json (servos.TUBE.open / close / load) if they exist.
 OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Closed",
@@ -206,7 +224,7 @@ OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Cl
 PREVIOUS_GROUP_POINTS = {
     "Centrifuge mounting position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},
     "Camera tube mounting position": {"X": 528.0, "Y": 279.5, "Z2": 95.0},
-    "Pipette dismount position 1": {"X": 92.0, "Y": 335.5, "Z1": 96.0},
+    "Pipette dismount position": {"X": 92.0, "Y": 335.5, "Z1": 96.0},
     "Buffer (CD2) solution pipette position": {"X": 576.0, "Y": 228.0, "Z1": 129.0},
     "Safe travel height": {"Z1": 0.0, "Z2": 28.0},        # their z1/z2_safe_travel_mm
     "Park": {"X": 300.0, "Y": 300.0},
@@ -267,8 +285,7 @@ POINT_APPROACH = {
     "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
     "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                      "release": GRIP_RELEASE_0},
-    "Pipette dismount position 1": {"entry": PIPETTE_ENTRY_45, "dismount": PIPETTE_DISMOUNT_0},
-    "Pipette dismount position 2": {"entry": PIPETTE_ENTRY_45, "dismount": PIPETTE_DISMOUNT_0},
+    "Pipette dismount position": {"dismount": PIPETTE_DISMOUNT_0},    # only dismount (user)
     "ExcenterShaker pipette position": {"entry": PIPETTE_ENTRY_45},
     "Buffer (CD2) solution pipette position": {"entry": PIPETTE_ENTRY_45},
 }

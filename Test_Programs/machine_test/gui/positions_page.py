@@ -642,7 +642,17 @@ class PointsView(ttk.Frame):
         name = self.sel
         show_approach(self, self.store.point_approach.get(name, {}),
                       lambda k, ax: self.store.get(ax, f"{name} {k}")
-                      if k in self.store.point_kinds(name) else None, "")
+                      if k in self.store.point_kinds(name) else None, "",
+                      on=self.store.point_kinds(name))
+
+    def toggle_kinds(self):
+        """A 'Has:' tick box: store which calculated positions this point has."""
+        if not self.sel:
+            show_kinds(self, [])
+            return
+        self.store.set_point_kinds(self.sel, ticked_kinds(self))
+        self._show_approach()
+        self.app.root.after_idle(self.app._focus_window)
 
     def save_approach(self):
         if not self._need():
@@ -650,7 +660,7 @@ class PointsView(ttk.Frame):
         new = read_approach(self)
         if new is None:
             return
-        for kind in APPROACH_KINDS:
+        for kind in new:
             self.store.set_point_approach(self.sel, kind, new[kind])
         self._show_approach()
         self.status_var.set(f"Entry / leave offsets of {self.sel} saved ✔")
@@ -815,6 +825,7 @@ class PointsView(ttk.Frame):
             for ax in self.axes:
                 self.store.data[ax] = [e for e in self.store.data.get(ax, []) if e[0] != self.sel]
             self.store.point_approach.pop(self.sel, None)
+            self.store.point_on.pop(self.sel, None)
             self.sel = None
             self.title_var.set("Select a point")
             self.store.changed()
@@ -839,34 +850,65 @@ def approach_box(view, parent, title, note):
     entry / leave (they call view.save_approach / view.go_to(kind))."""
     axes = view.axes
     ap = ttk.LabelFrame(parent, text=title, style="Card.TLabelframe", padding=10)
-    ttk.Label(ap, text=note, foreground="#666").grid(row=0, column=0, columnspan=len(axes) + 1,
+    # which calculated positions it HAS: tick on / off (off = its row is hidden and the name
+    # doesn't exist in sequences; the offsets are kept for when it's ticked on again)
+    tf = ttk.Frame(ap)
+    tf.grid(row=0, column=0, columnspan=len(axes) + 2, sticky="w")
+    ttk.Label(tf, text="Has:", font=FONT_B).pack(side="left", padx=(0, 4))
+    view.appr_on = {}
+    for kind in APPROACH_KINDS:
+        v = tk.BooleanVar(value=False)
+        ttk.Checkbutton(tf, text=kind, variable=v,
+                        command=lambda: view.toggle_kinds()).pack(side="left", padx=(0, 6))
+        view.appr_on[kind] = v
+    ttk.Label(ap, text=note, foreground="#666").grid(row=1, column=0, columnspan=len(axes) + 2,
                                                      sticky="w")
+    view.appr_head = []
     for c, ax in enumerate(axes, start=1):
-        ttk.Label(ap, text=ax, font=FONT_B).grid(row=1, column=c)
-    view.appr_vars, view.appr_vals = {}, {}
+        lbl = ttk.Label(ap, text=ax, font=FONT_B)
+        lbl.grid(row=2, column=c)
+        view.appr_head.append(lbl)
+    view.appr_vars, view.appr_vals, view.appr_rows = {}, {}, {}
     for i, kind in enumerate(APPROACH_KINDS):
-        r0 = 2 + 2 * i
-        ttk.Label(ap, text=kind, font=FONT_B).grid(row=r0, column=0, sticky="w", padx=(0, 6))
+        r0 = 3 + 2 * i
+        ws = [ttk.Label(ap, text=kind, font=FONT_B)]
+        ws[0].grid(row=r0, column=0, sticky="w", padx=(0, 6))
         for c, ax in enumerate(axes, start=1):
             v = tk.StringVar()
-            ttk.Entry(ap, textvariable=v, width=5, justify="right").grid(
-                row=r0, column=c, padx=2, pady=1)
+            e = ttk.Entry(ap, textvariable=v, width=5, justify="right")
+            e.grid(row=r0, column=c, padx=2, pady=1)
             view.appr_vars[(kind, ax)] = v
-        ttk.Button(ap, text="▶", width=3, command=lambda k=kind: view.go_to(k)).grid(
-            row=r0, column=len(axes) + 1, padx=(4, 0))          # go to this one (ticked axes)
+            ws.append(e)
+        b = ttk.Button(ap, text="▶", width=3, command=lambda k=kind: view.go_to(k))
+        b.grid(row=r0, column=len(axes) + 1, padx=(4, 0))       # go to this one (ticked axes)
         val = tk.StringVar()
-        ttk.Label(ap, textvariable=val, foreground="#2a6099").grid(
-            row=r0 + 1, column=0, columnspan=len(axes) + 2, sticky="w", pady=(0, 2))
+        vl = ttk.Label(ap, textvariable=val, foreground="#2a6099")
+        vl.grid(row=r0 + 1, column=0, columnspan=len(axes) + 2, sticky="w", pady=(0, 2))
         view.appr_vals[kind] = val
-    ttk.Button(ap, text="Save", width=6, command=view.save_approach).grid(
-        row=1, column=0, sticky="w")                 # top: always visible on a small screen
+        view.appr_rows[kind] = ws + [b, vl]
+    view.appr_save = ttk.Button(ap, text="Save", width=6, command=view.save_approach)
+    view.appr_save.grid(row=2, column=0, sticky="w")    # top: always visible on a small screen
     return ap
+
+
+def show_kinds(view, on):
+    """Tick boxes = the kinds it has; only those rows are shown."""
+    for kind in APPROACH_KINDS:
+        view.appr_on[kind].set(kind in on)
+        for w in view.appr_rows[kind]:
+            (w.grid() if kind in on else w.grid_remove())
+    for w in view.appr_head + [view.appr_save]:
+        (w.grid() if on else w.grid_remove())
+
+
+def ticked_kinds(view):
+    return [k for k in APPROACH_KINDS if view.appr_on[k].get()]
 
 
 def read_approach(view):
     """{kind: {axis: offset or None}} from the box, or None (and a warning) if invalid."""
     new = {}
-    for kind in APPROACH_KINDS:
+    for kind in ticked_kinds(view):              # only the shown rows (the others are kept)
         new[kind] = {}
         for ax in view.axes:
             txt = view.appr_vars[(kind, ax)].get().strip()
@@ -881,18 +923,20 @@ def read_approach(view):
     return new
 
 
-def show_approach(view, offsets, value_of, label):
-    """Fill the box: offsets {kind: {axis: off}}; value_of(kind, axis) = the point or None."""
+def show_approach(view, offsets, value_of, label, on=None):
+    """Fill the box: offsets {kind: {axis: off}}; value_of(kind, axis) = the point or None;
+    on = the kinds it has (only those are shown)."""
+    if on is not None:
+        show_kinds(view, on)
     for kind in APPROACH_KINDS:
         offs = offsets.get(kind, {})
         for ax in view.axes:
             o = offs.get(ax)
             view.appr_vars[(kind, ax)].set("" if o is None else units.fmt_signed(ax, o))
-        if any(v is not None for v in offs.values()):
-            vals = [f"{ax} {units.fmt(ax, value_of(kind, ax))}" for ax in view.axes]
-            view.appr_vals[kind].set("   → " + "  ".join(vals))
-        else:
-            view.appr_vals[kind].set("   (none: all empty)")
+        vals = [f"{ax} {units.fmt(ax, value_of(kind, ax))}" for ax in view.axes]
+        view.appr_vals[kind].set("   → " + "  ".join(vals)
+                                 + ("" if any(v is not None for v in offs.values())
+                                    else "   (= the position itself)"))
 
 
 # ============================================================================ groups
@@ -1086,7 +1130,8 @@ class GroupsView(ttk.Frame):
         for ax in self.axes:
             self.vals[ax].set(units.fmt(ax, self.store.group_value(g, n, ax)))
         show_approach(self, self.store.groups[g]["approach"],
-                      lambda k, ax: self.store.approach_value(g, n, k, ax), str(n))
+                      lambda k, ax: self.store.approach_value(g, n, k, ax), str(n),
+                      on=self.store.approach_kinds(g))
         self.b_use.configure(text="Use current (teach)" if kind == "taught" else "Use current (correct)")
         self.b_clear.configure(state="normal" if kind in ("fix", "taught") else "disabled",
                                text="Clear taught" if kind == "taught" else "Remove correction")
@@ -1167,6 +1212,15 @@ class GroupsView(ttk.Frame):
             self.store.set_fix(g, self.num, None)
         self.status_var.set(f"Number {self.num} cleared")
 
+    def toggle_kinds(self):
+        """A 'Has:' tick box: which calculated positions the whole group has."""
+        g = self._group()
+        if not g:
+            return
+        self.store.set_group_kinds(g, ticked_kinds(self))
+        self.select(self.num, redraw=False)
+        self.app.root.after_idle(self.app._focus_window)
+
     def save_approach(self):
         """The typed entry / leave offsets of the whole group."""
         g = self._group()
@@ -1175,7 +1229,7 @@ class GroupsView(ttk.Frame):
         new = read_approach(self)
         if new is None:
             return
-        for kind in APPROACH_KINDS:
+        for kind in new:
             self.store.set_approach(g, kind, new[kind])
         self.select(self.num, redraw=False)
         self.status_var.set(f"Entry / leave offsets of {g} saved ✔ (all {g} numbers use them)")
