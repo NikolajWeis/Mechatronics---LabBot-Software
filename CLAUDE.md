@@ -117,6 +117,7 @@ table and the copy in README.md in sync.
   - The Teensy's COM port changes when the Teensy is swapped (COM5, COM6, COM8
     so far). Check it with `python -m serial.tools.list_ports`.
 - **Sequence and firmware pitfalls in `machine_test`:**
+  - **Step timing (2026-12-03):** the firmware uses `firmware/lib/AccelStepper/` (a copy of 1.64, not `lib_deps`) with ONE patch in `runSpeed()`: the next step is timed from when the step was due (`_lastStepTime += _stepInterval`, catch-up up to max(3 steps, 1 ms)). The original lost every late step (the ~0.5 ms MCP23017 read every 1 ms while moving), so axes ran slower than set and Z1/Z2/pump (400 steps/mm) lost more than X/Y: "arrive together" moves didn't. Don't switch back to the registry library.
   - `M` is relative and adds up; use `G` for absolute positions.
   - After homing, the firmware sends `HOMED` and then `DONE`. A runner must
     wait for both, or the late `DONE` ends the next move of that axis.

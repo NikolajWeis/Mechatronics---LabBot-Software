@@ -398,7 +398,7 @@ entries and values are never changed.
 - **Points:** a table with one name per row and a value for **X, Y, Z1 and Z2**
   (mm). The defaults are:
   - TubeShaker tube position, TubeOpener tube position;
-  - ExcenterShaker tube position, ExcenterShaker pipette position;
+  - ExcenterShaker pipette position (the excenter shaker has no tube position);
   - Pipette dismount position (one point; it was 1 and 2 until 2026-12-03);
   - Buffer (CD2) solution pipette position;
   - Camera tube mounting position, Camera pipetting position, Camera pipette
@@ -549,6 +549,14 @@ default. An auto row (empty speed in the CSV) runs at:
 Untick **auto** to type a speed for that one row. Like the positions, auto
 speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 `positions.json` also stores the defaults.
+
+**Exact speeds (firmware, 2026-12-03).** Before, every axis ran a bit slower than
+its set speed, and the fast-stepping axes (Z1, Z2, pump: 400 steps/mm) lost more
+than X / Y (100 steps/mm): the firmware reads the endstops over I2C every 1 ms
+while moving (~0.5 ms), and the stepper library never made up a late step. So in an
+"arrive together" move X arrived before Z. The firmware now has its own copy of
+the library (`firmware/lib/AccelStepper/`) that times each step from when it was due,
+so the speeds are exact. Needs the new firmware on the Teensy (Upload firmware).
 
 **Arrive together (sync).** All "arrive together" rows of one step **start and
 finish at the same moment**, so the tool moves in a **straight line** (e.g. the

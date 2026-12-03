@@ -87,7 +87,7 @@
 //   I2C <addr...> | I2C none
 // ============================================================================
 #include <Arduino.h>
-#include <AccelStepper.h>
+#include <AccelStepper.h>   // lib/AccelStepper: a copy with exact step timing (runSpeed)
 #include <Wire.h>
 #include <Servo.h>      // Teensy 4: timer-based, works on any pin (30 has no hardware PWM)
 

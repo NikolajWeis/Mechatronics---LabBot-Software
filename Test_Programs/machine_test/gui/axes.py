@@ -161,7 +161,7 @@ def home_order_text(order):
 # Gantry points and shaker/pump/opener names from the user (2026-12-01); values not set yet.
 GANTRY_POINTS = [
     "TubeShaker tube position", "TubeOpener tube position",
-    "ExcenterShaker tube position", "ExcenterShaker pipette position",
+    "ExcenterShaker pipette position",   # (no tube position there: user, 2026-12-03)
     "Pipette dismount position",   # ONE point + its relative "dismount" (user, 2026-12-03)
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
@@ -195,7 +195,8 @@ POSITION_RENAMES = {"GRIP": {"Gripper Open": "Open", "Gripper Closed": "Closed"}
                        for ax in GANTRY_AXES}}
 # gantry points that were dropped: removed from positions.json once, but only when they
 # have no value on any axis (a taught one stays)
-DROPPED_POINTS = ["Pipette dismount position 2"]
+DROPPED_POINTS = ["Pipette dismount position 2",
+                  "ExcenterShaker tube position"]    # the excenter shaker has no tube position
 
 
 def canonical_name(axis, name):
