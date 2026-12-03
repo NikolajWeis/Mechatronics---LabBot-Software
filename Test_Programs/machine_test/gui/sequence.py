@@ -72,8 +72,18 @@ def sync_number(speed):
     return None
 
 
+# "sync lead": the step's LEAD, at the axis' DEFAULT move speed (looked up when it runs, so
+# changing the default speed changes the sequence; no new file version needed) (2026-12-03)
+SYNC_LEAD = "sync lead"
+
+
+def is_lead(speed):
+    """A lead of an arrive-together step: 'sync 16' (fixed speed) or 'sync lead' (default)."""
+    return speed == SYNC_LEAD or sync_number(speed) is not None
+
+
 def is_sync(speed):
-    return speed == SYNC or sync_number(speed) is not None
+    return speed == SYNC or is_lead(speed)
 
 
 def plan_sync(items):
@@ -210,6 +220,10 @@ def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()
                 raise ValueError("speed 'collect' (wait → collect) is only for MOVE / GOTO rows of "
                                  f"{', '.join(COLLECT_SPEED_AXES)}")
             speed = COLLECT                 # the axis' "Wait -> collect" default, at run time
+        elif speed_s.lower() in (SYNC_LEAD, "sync default", "sync dflt"):
+            if action not in ("MOVE", "GOTO"):
+                raise ValueError("speed 'sync' (arrive together) is only for MOVE / GOTO rows")
+            speed = SYNC_LEAD                   # lead at the axis' default speed (run time)
         elif speed_s.lower().startswith(SYNC) and speed_s.lower() != SYNC:
             if action not in ("MOVE", "GOTO"):
                 raise ValueError("speed 'sync' (arrive together) is only for MOVE / GOTO rows")
@@ -263,7 +277,7 @@ def resolve_speed(app, row):
     speed = row.get("speed")
     if sync_number(speed) is not None:      # "sync 16": that speed (the runner syncs it)
         return sync_number(speed), "row"
-    if speed == SYNC:
+    if speed in (SYNC, SYNC_LEAD):
         speed = DEFAULT
     if speed == COLLECT:                    # "wait -> collect": its own default, else default
         s = store.get_default(ax, "collect_speed") if store else None
@@ -426,7 +440,7 @@ class SequenceRunner:
                                  False)
                     return
                 row["_target"] = target
-        has_lead = any(sync_number(r.get("speed")) is not None for r in rows)
+        has_lead = any(is_lead(r.get("speed")) for r in rows)
         for row in rows:                                  # "auto" speeds: look them up now
             if row["action"] in SPEED_ACTIONS:
                 sp, _ = resolve_speed(self.app, row)
@@ -489,7 +503,7 @@ class SequenceRunner:
             cur = panel.pos_steps if panel else 0
             dist[id(r)] = abs(r["_goto"] - cur) if r["action"] == "GOTO" else abs(r["_move"])
         items = [dict(dist=dist[id(r)],
-                      lead=r["_speed"] if sync_number(r.get("speed")) is not None else None,
+                      lead=r["_speed"] if is_lead(r.get("speed")) else None,
                       dflt=r["_speed"]) for r in rows]
         for r, sps in zip(rows, plan_sync(items)):
             if sps:
@@ -637,6 +651,10 @@ class SequencePanel(ttk.LabelFrame):
             self.sync_chk = ttk.Checkbutton(sf, text="arrive together", variable=self.sync_var,
                                             command=self._sync_toggled)
             self.sync_chk.pack(side="left")
+            self.lead_var = tk.BooleanVar(value=False)
+            self.lead_chk = ttk.Checkbutton(sf, text="lead", variable=self.lead_var,
+                                            command=self._fill_default_speed)
+            self.lead_chk.pack(side="left", padx=(6, 0))
             self.sync_hint = ttk.Label(sf, text="", foreground="#2a6099")
             self.sync_hint.pack(side="left", padx=(4, 0))
         for box in (self.action_box, self.axis_box, self.auto_kind_box):
@@ -803,13 +821,20 @@ class SequencePanel(ttk.LabelFrame):
             self.sync_chk.configure(state="normal" if sync_ok else "disabled")
             if not sync_ok:
                 self.sync_var.set(False)
-            self.sync_hint.configure(text="speed = lead · empty = calculated"
-                                     if self.sync_var.get() else "")
-            if self.sync_var.get():
+            on = self.sync_var.get()
+            self.lead_chk.configure(state="normal" if on else "disabled")
+            lead = on and (self.lead_var.get() or bool(multi))
+            self.sync_hint.configure(
+                text="" if not on else
+                ("lead: empty = the default speed" + (f" ({multi[0]} leads)" if multi else ""))
+                if lead else "follows: speed calculated")
+            if on:
                 self.auto_speed_var.set(False)
                 self.auto_chk.configure(state="disabled")
                 self.auto_kind_box.configure(values=kinds, state="disabled")
-                self.speed_entry.configure(state="normal")
+                self.speed_entry.configure(state="normal" if lead else "disabled")
+                if not lead:
+                    self.speed_var.set("")
                 return
         choose = action in ("MOVE", "GOTO") and self.auto_speed_var.get()
         self.auto_kind_box.configure(values=kinds)
@@ -830,20 +855,61 @@ class SequencePanel(ttk.LabelFrame):
         else:
             self.auto_chk.configure(state="disabled")
 
+    def _row_speed(self, auto, multi, k):
+        """Speed of editor row k: with several ticked axes arriving together, the FIRST one
+        leads (the typed speed, or the default) and the others follow."""
+        if (multi and self.sync_chk is not None and self.sync_var.get()
+                and self.action_var.get() in ("MOVE", "GOTO")):
+            return self._speed_for_row(auto, lead=True) if k == 0 else SYNC
+        return self._speed_for_row(auto)
+
     def _sync_toggled(self):
         if self.sync_var.get():
-            self.speed_var.set("")                   # start as a follower; type a speed to lead
+            self.speed_var.set("")                   # empty: the default speed (if it leads)
+            self.lead_var.set(False)                 # a lead is chosen automatically
         else:
             self.auto_speed_var.set(True)
         self._fill_default_speed()
 
-    def _speed_for_row(self, auto):
+    def _speed_for_row(self, auto, lead=False):
         """What the editor's row gets as speed."""
         if self.sync_chk is not None and self.sync_var.get() \
                 and self.action_var.get() in ("MOVE", "GOTO"):
+            if not (lead or self.lead_var.get()):
+                return SYNC                          # a follower: calculated
             txt = self.speed_var.get().strip()
-            return f"{SYNC} {txt}" if txt else SYNC
+            return f"{SYNC} {txt}" if txt else SYNC_LEAD
         return self._auto_speed_value() if auto else self.speed_var.get()
+
+    def _fix_leads(self, rows, new):
+        """Gantry page: each touched step with arrive-together rows gets exactly ONE lead.
+        A new / updated row that leads wins (the step's other leads follow); a step without
+        a lead gets one automatically (an existing row first, else the first new one)."""
+        if self.sync_chk is None:
+            return rows
+        new_ids = {id(r) for r in new}
+        out = list(rows)
+        for st in {r["step"] for r in new}:
+            idx = [i for i, r in enumerate(out) if r["step"] == st
+                   and r["action"] in ("MOVE", "GOTO") and is_sync(r.get("speed"))]
+            if not idx:
+                continue
+            leads = [i for i in idx if is_lead(out[i]["speed"])]
+            new_leads = [i for i in leads if id(out[i]) in new_ids]
+            if new_leads:
+                for i in leads:
+                    if i != new_leads[0]:
+                        if id(out[i]) in new_ids:
+                            out[i]["speed"] = SYNC
+                        else:
+                            out[i] = dict(out[i], speed=SYNC)
+            elif not leads:
+                i = next((i for i in idx if id(out[i]) not in new_ids), idx[0])
+                if id(out[i]) in new_ids:
+                    out[i]["speed"] = SYNC_LEAD
+                else:
+                    out[i] = dict(out[i], speed=SYNC_LEAD)
+        return out
 
     def _auto_speed_value(self):
         """What an auto row stores as speed: 'default', '' (position speed) or 'collect'."""
@@ -920,13 +986,13 @@ class SequencePanel(ttk.LabelFrame):
                                                            next(iter(WAYS[act])))
         rows = []
         try:
-            for axis in multi or [self.axis_var.get()]:
+            for k, axis in enumerate(multi or [self.axis_var.get()]):
                 rows.append(check_row(dict(step=self.step_var.get(), action=self.action_var.get(),
                                            axis=axis,
                                            steps=way if act in WAYS
                                            else (self.steps_var.get() if act == "GOTO" else "")
                                            if name else self.steps_var.get(),
-                                           speed=self._speed_for_row(auto),
+                                           speed=self._row_speed(auto, multi, k),
                                            position=name),
                                       self.axes, allowed_servos=self.servos,
                                       positions=getattr(self.app, "positions", None)))
@@ -974,6 +1040,8 @@ class SequencePanel(ttk.LabelFrame):
                            else str(r["steps"]))
         sync_row = self.sync_chk is not None and is_sync(r["speed"])
         self.sync_var.set(sync_row)
+        if self.sync_chk is not None:
+            self.lead_var.set(sync_row and is_lead(r["speed"]))
         if sync_row:
             self.auto_speed_var.set(False)
         elif r["action"] in SPEED_ACTIONS:
@@ -1021,6 +1089,8 @@ class SequencePanel(ttk.LabelFrame):
                     else:
                         dist = None if tgt is None or pos[ax] is None else abs(tgt - pos[ax])
                     n = sync_number(r["speed"])
+                    if r["speed"] == SYNC_LEAD:
+                        n, _ = resolve_speed(self.app, r)      # the default speed
                     dflt = None
                     if n is None:
                         sp, _ = resolve_speed(self.app, dict(r, speed=SYNC))
@@ -1072,7 +1142,12 @@ class SequencePanel(ttk.LabelFrame):
             speed = r["speed"]
             if r["action"] in ("MOVE", "GOTO") and is_sync(speed) and self.sync_chk is not None:
                 n, calc = sync_number(speed), est.get(id(r))
-                if calc is None:
+                if speed == SYNC_LEAD:
+                    d, _ = resolve_speed(self.app, r)
+                    shown = calc if calc is not None else d
+                    speed = (f"⇉ {units.fmt(r['axis'], shown)} lead (dflt)" if shown is not None
+                             else "⇉ lead (dflt)")
+                elif calc is None:
                     speed = f"⇉ {units.fmt(r['axis'], n)} lead" if n is not None else "⇉ ?"
                 elif n is None:
                     speed = f"⇉ {units.fmt(r['axis'], calc)} calc"
@@ -1103,7 +1178,7 @@ class SequencePanel(ttk.LabelFrame):
     def add_row(self):
         """Add the editor row(s) to the step in the Step field (joins it if that step exists)."""
         new = self._editor_rows()
-        if new and self._try_set_rows(self.rows + new, select_row=new[-1]):
+        if new and self._try_set_rows(self._fix_leads(self.rows + new, new), select_row=new[-1]):
             self.step_var.set(str(new[0]["step"]))   # next Add goes to the same step
 
     def insert_step(self):
@@ -1116,7 +1191,7 @@ class SequencePanel(ttk.LabelFrame):
             shifted = [dict(r, step=r["step"] + 1) if r["step"] >= n else r for r in self.rows]
         else:
             shifted = list(self.rows)
-        if self._try_set_rows(shifted + new, select_row=new[-1]):
+        if self._try_set_rows(self._fix_leads(shifted + new, new), select_row=new[-1]):
             self.step_var.set(str(n + 1))
 
     def update_row(self):
@@ -1129,7 +1204,7 @@ class SequencePanel(ttk.LabelFrame):
         if new:
             rows = list(self.rows)
             rows[i:i + 1] = new
-            self._try_set_rows(rows, select_row=new[-1])
+            self._try_set_rows(self._fix_leads(rows, new), select_row=new[-1])
 
     def remove_row(self):
         i = self._selected_index()

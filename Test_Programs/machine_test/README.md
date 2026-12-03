@@ -538,10 +538,20 @@ speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 finish at the same moment**, so the tool moves in a **straight line** (e.g. the
 45° tube approach, X and Z2 together). Our firmware runs at constant speed, so
 it's exact.
-- **Gantry page:** tick **arrive together** next to the speed (MOVE / GOTO).
-  - **Type a speed in one row: it LEADS.** Its axis runs at that speed.
-  - **Leave the speed empty in the others: they FOLLOW.** Their speed is
-    calculated so they arrive at the same moment.
+- **Gantry page:** tick **arrive together** next to the speed (MOVE / GOTO). Each
+  step has ONE **lead**; the others **follow** (their speed is calculated so they
+  arrive at the same moment).
+  - **The lead is chosen automatically** (2026-12-03): GOTO with several ticked
+    axes → the first ticked axis leads; a step without a lead gets one.
+  - **Lead speed:** empty = the axis' **default speed** (CSV `sync lead`, looked up
+    when it runs: change the default speed and the sequence follows, no new file
+    version), or type a number for a fixed speed (CSV `sync 16`).
+  - **Change the lead:** select another row of the step, tick **lead**, Update row:
+    the old lead becomes a follower. Unticking lead on the lead row makes another
+    row of the step the lead.
+  - **Followers can be faster than their own default** when the lead has the
+    shorter move (the table shows the calculated speed): then make the axis with
+    the longest move the lead.
   - The table shows it: `⇉ 16 lead`, `⇉ 8.175 calc`. The calculated values
     assume the sequence runs from where the axes are now (HOME = 0).
   - Several leads in one step: the one that needs longest sets the time, and the
