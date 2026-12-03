@@ -347,10 +347,17 @@ the buttons. A name without a value is shown in **orange**. The **Default
 speeds** table is at the bottom of each sub-tab (on the Gantry sub-tab it's
 its own inner tab, **Default speeds**).
 
-**↶ Undo / History…** (top right of the Positions tab). Every save of the
+**Key control, Undo, History…** (top right of the Positions tab).
+
+**Key control:** after you click in a value field, the arrow keys move the cursor in
+that field. Press **Key control** to leave the field: then every key controls the
+machine again. The text next to it shows which it is (green "keys control the
+machine" / orange "typing in a field").
+
+**Undo / History:** Every save of the
 positions keeps the version before it (in `gui/positions_history/`, per machine, not
 in Git, the newest 100):
-- **↶ Undo** puts ALL positions back to how they were before the last change; press
+- **Undo** puts ALL positions back to how they were before the last change; press
   again to go one more change back. The line next to it shows what was undone.
 - **History…** lists the earlier versions, newest first, and shows exactly what
   restoring one would change (e.g. `Tray tube position: taught p1 (X): 133.5 →

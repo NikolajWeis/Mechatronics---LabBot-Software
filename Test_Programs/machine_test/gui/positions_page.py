@@ -62,7 +62,13 @@ class PositionsPage(ttk.Frame):
         hb.place(relx=1.0, x=-4, y=0, anchor="ne")
         self.undo_var = tk.StringVar(value="")
         ttk.Label(hb, textvariable=self.undo_var, foreground="#2a6099").pack(side="left", padx=(0, 8))
-        ttk.Button(hb, text="↶ Undo", command=self.undo).pack(side="left", padx=(0, 4))
+        # keys: leave a value field, so every jog / one-press key (arrows too) moves the machine
+        self.keys_lbl = ttk.Label(hb, text="", font=FONT_B)
+        self.keys_lbl.pack(side="left", padx=(0, 6))
+        tk.Button(hb, text="Key control", command=self.key_control, takefocus=0,
+                  bg="#2e8b57", fg="white", activebackground="#3aa86b",
+                  activeforeground="white", font=FONT_B, padx=8).pack(side="left", padx=(0, 12))
+        ttk.Button(hb, text="Undo", command=self.undo).pack(side="left", padx=(0, 4))
         ttk.Button(hb, text="History…", command=self.open_history).pack(side="left")
         self.sections = []                      # [(page key, Section)]
         for key, title, axes, _ in PAGES:
@@ -99,8 +105,24 @@ class PositionsPage(ttk.Frame):
         except (tk.TclError, IndexError):
             return None
 
+    def key_control(self):
+        """Out of the value field: the keys control the machine again (arrows too)."""
+        self.app._focus_window()
+        self._show_keys()
+
+    def _show_keys(self):
+        try:
+            f = self.app.root.focus_get()
+        except (KeyError, tk.TclError):
+            f = None
+        typing = isinstance(f, (tk.Entry, ttk.Entry, ttk.Spinbox, tk.Text))
+        self.keys_lbl.configure(
+            text="typing in a field: press Key control" if typing else "keys control the machine",
+            foreground="#d9822b" if typing else "#2e8b57")
+
     def _tick(self):
         if self.app.current_page() == "positions":
+            self._show_keys()
             key = self.current_key()
             for k, sec in self.sections:
                 if k == key:
