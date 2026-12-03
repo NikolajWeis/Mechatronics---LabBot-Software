@@ -525,6 +525,31 @@ def send_goto(app, axis, pos, speed=None):
     return app.send(f"{axis} G {units.to_steps(axis, pos)}")
 
 
+def send_goto_together(app, targets):
+    """Positions tab "Go to": drive several gantry axes so they ARRIVE AT THE SAME TIME
+    (a straight line). Each axis' own speed (default move speed, else its panel speed) is
+    its limit: the axis that needs longest sets the time, the others are slowed down.
+    targets: {axis: position in the axis' unit}. Returns the speeds used (unit/s)."""
+    from sequence import plan_sync              # here: sequence imports axes / units only
+    items, axes = [], []
+    for ax, pos in targets.items():
+        sp = app.positions.get_default(ax, "move_speed") or units.number(
+            ax, app.panels[ax].speed_var.get())
+        if not units.speed_ok(ax, sp):
+            messagebox.showwarning("Go to", f"Check the speed of {ax} (its panel).")
+            return None
+        dist = abs(units.to_steps(ax, pos) - app.panels[ax].pos_steps)
+        items.append(dict(dist=dist, lead=units.to_sps(ax, sp), dflt=None))
+        axes.append(ax)
+    used = {}
+    for ax, it, sps in zip(axes, items, plan_sync(items)):
+        sps = sps or it["lead"]                  # already there: its own speed (no move)
+        app.send(f"{ax} V {max(1, sps)}")
+        app.send(f"{ax} G {units.to_steps(ax, targets[ax])}")
+        used[ax] = sps / units.spm(ax)
+    return used
+
+
 class SpeedsPanel(ttk.LabelFrame):
     """Default speeds per axis for sequence rows whose speed is 'auto'."""
 

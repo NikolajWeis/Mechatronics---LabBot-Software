@@ -40,6 +40,7 @@ of it into another folder when asked. Writing *into* it is never allowed.
   - names are like `Pipette tip tray 2 105`;
   - **points can have entry / leave too** (`POINT_APPROACH` defaults, `point_approach` in positions.json, `_split_point`): gripper points entry X+30/Z2−30 (centrifuge also leave X−30/Z2−30), pipette points (ExcenterShaker pipette, Buffer) and the tip trays entry X−30/Z1−30 (user 2026-12-03). New points TubeOpener tube position, ExcenterShaker pipette position;
   - Positions tab keys: lists = arrows jog; value fields = letter keys jog (`_on_positions_tab`);
+  - Positions tab Go to (points, groups, entry/leave) = `send_goto_together` in positions.py: the ticked axes arrive together, each limited to its own speed (user 2026-12-03);
   - in the editor, the ticked axes give one GOTO row each in the same step.
 - **Shakers page:** TubeShaker/ExcenterShaker Inner/Outer, Pump Neutral / fill 5 ml.
 - **Servo positions** are angles under `TUBE` (Open/Closed/Load); they are the servo panel's buttons, and SERVO rows can name them. They were seeded from the old `settings.servos.TUBE` presets.

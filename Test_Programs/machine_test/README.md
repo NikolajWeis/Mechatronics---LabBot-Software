@@ -436,6 +436,11 @@ entries and values are never changed.
   - The names are `Tray tube position 17 entry` and `Tray tube position 17 leave`.
     They follow the number: re-teach the tube and its entry / leave move with it.
   - Groups whose offsets are all empty (Final tray) have no entry / leave names.
+- **Go to always arrives together** (Points and Numbered groups, also Go to entry /
+  leave): the ticked axes start together and **stop at the same moment** (a straight
+  line). Each axis' own speed (its default move speed, else its panel speed) is the
+  most it gets; the axis that needs longest sets the time and the others are slowed
+  down. The status line shows the speeds used.
 - **Ticked axes:** *Go to (ticked)* moves only the ticked axes, and *Use current*
   takes only the ticked axes. By default that's X and Y only, so lower Z yourself.
   **← now** next to an axis takes just that axis.

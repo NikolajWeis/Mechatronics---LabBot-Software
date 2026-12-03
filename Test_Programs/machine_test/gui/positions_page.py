@@ -18,7 +18,8 @@ from tkinter import messagebox, simpledialog, ttk
 import units
 from axes import (AXES, APPROACH_KINDS, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS, PAGES, RODS,
                   SERVOS)
-from positions import SpeedsPanel, _limits, _num, _title, current_value, send_goto
+from positions import (SpeedsPanel, _limits, _num, _title, current_value, send_goto,
+                       send_goto_together)
 from ui import ScrollColumn, autowrap, row_height
 
 C_UNSET = "#b05000"      # name without a value
@@ -643,9 +644,12 @@ class PointsView(ttk.Frame):
             messagebox.showwarning("Go to", "Tick 'go' on at least one axis"
                                    + (f"; no value for {', '.join(missing)}" if missing else "") + ".")
             return
-        for ax in axes:
-            send_goto(self.app, ax, vals[ax])
-        self.status_var.set(f"Going to {self.sel}{' ' + kind if kind else ''} ({', '.join(axes)})…")
+        used = send_goto_together(self.app, vals)            # all ticked axes arrive together
+        if used is None:
+            return
+        self.status_var.set(f"Going to {self.sel}{' ' + kind if kind else ''}, arriving together ("
+                            + ", ".join(f"{a} {units.fmt(a, v)}" for a, v in used.items())
+                            + " mm/s)…")
 
     def add_new(self):
         name = simpledialog.askstring("Add point", "Name of the new gantry point:", parent=self)
@@ -1052,7 +1056,9 @@ class GroupsView(ttk.Frame):
             messagebox.showwarning("Go to", "Tick 'go' on at least one axis"
                                    + (f"; no value for {', '.join(missing)}" if missing else "") + ".")
             return
-        for ax in axes:
-            send_goto(self.app, ax, vals[ax])
-        self.status_var.set(f"Going to {g} {self.num}{' ' + kind if kind else ''} "
-                            f"({', '.join(axes)})…")
+        used = send_goto_together(self.app, vals)            # all ticked axes arrive together
+        if used is None:
+            return
+        self.status_var.set(f"Going to {g} {self.num}{' ' + kind if kind else ''}, arriving "
+                            "together (" + ", ".join(f"{a} {units.fmt(a, v)}"
+                                                     for a, v in used.items()) + " mm/s)…")
