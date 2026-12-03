@@ -62,7 +62,7 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": null,
+        "pos": 272.9,
         "speed": null
       },
       {
@@ -114,7 +114,7 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": null,
+        "pos": 40.19,
         "speed": null
       },
       {
@@ -166,7 +166,7 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": null,
+        "pos": 154.57,
         "speed": null
       },
       {
@@ -218,7 +218,7 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
@@ -408,7 +408,21 @@
         "Z1": null,
         "Z2": null
       },
-      "fix": {}
+      "fix": {},
+      "approach": {
+        "entry": {
+          "X": 30.0,
+          "Y": null,
+          "Z1": null,
+          "Z2": -30.0
+        },
+        "leave": {
+          "X": -30.0,
+          "Y": null,
+          "Z1": null,
+          "Z2": -30.0
+        }
+      }
     },
     "Pipette tip": {
       "count": 96,
@@ -449,7 +463,21 @@
         "Z1": null,
         "Z2": null
       },
-      "fix": {}
+      "fix": {},
+      "approach": {
+        "entry": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "leave": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        }
+      }
     },
     "Final tray position": {
       "count": 96,
@@ -490,7 +518,21 @@
         "Z1": null,
         "Z2": null
       },
-      "fix": {}
+      "fix": {},
+      "approach": {
+        "entry": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "leave": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        }
+      }
     }
   },
   "seeded": {
