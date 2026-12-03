@@ -41,6 +41,8 @@ of it into another folder when asked. Writing *into* it is never allowed.
   - **points can have entry / leave too** (`POINT_APPROACH` defaults, `point_approach` in positions.json, `_split_point`): gripper points entry X+30/Z2−30 (centrifuge also leave X−30/Z2−30), pipette points (ExcenterShaker pipette, Buffer) and the tip trays entry X−30/Z1−30 (user 2026-12-03). New points TubeOpener tube position, ExcenterShaker pipette position;
   - Positions tab keys: lists = arrows jog; value fields = letter keys jog (`_on_positions_tab`);
   - kinds `APPROACH_KINDS` = entry, leave, release, dismount (2026-12-03): release Z2 +0 on Tray tube + Centrifuge, Pipette dismount 1/2 = entry (pipette 45°) + dismount Z1 +0 (+0 = no distance given yet); a kind missing in a file gets its default, a cleared one stays cleared;
+  - Positions tab: all axes start ticked; the JogBar shows homed per axis (`panel.homed`: HOMED reply / `MAX` query reply `MAX n homed`, cleared by Z/INV/HD, None when disconnected) (user 2026-12-03);
+  - gripper GRIP positions = Closed 66 / Open 60 / Wide open (not set; the release) (user 2026-12-03); old names via `POSITION_RENAMES` (renamed in positions.json once, read as the new name in check_row / has / get);
   - Positions tab Go to (points, groups, entry/leave) = `send_goto_together` in positions.py: the ticked axes arrive together, each limited to its own speed (user 2026-12-03);
   - in the editor, the ticked axes give one GOTO row each in the same step.
 - **Shakers page:** TubeShaker/ExcenterShaker Inner/Outer, Pump Neutral / fill 5 ml.

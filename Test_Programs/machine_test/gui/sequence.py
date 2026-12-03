@@ -46,8 +46,8 @@ from tkinter import filedialog, messagebox, ttk
 
 import units
 
-from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED, RODS,
-                  SERVOS)
+from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED,
+                  POSITION_RENAMES, RODS, SERVOS)
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
@@ -130,6 +130,7 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
     action = str(row.get("action", "")).strip().upper()
     if name and action in ("GOTO", "SERVO"):
         axis = str(row.get("axis", "") or "").strip().upper()
+        name = POSITION_RENAMES.get(axis, {}).get(name, name)     # "Gripper Open" -> "Open"
         dummy = str(SERVOS[axis]["min"]) if action == "SERVO" and axis in SERVOS else "0"
         base = _check_row(dict(row, steps=dummy), allowed_axes, default_step, allowed_servos)
         if positions is not None and not positions.has(axis, name):

@@ -96,7 +96,7 @@ class JogBar(ttk.LabelFrame):
                          padding=(6, 2))
         self.app = app
         self.axes = [a for a in axes if a in app.panels]
-        self.nows, self.gotos = {}, {}
+        self.nows, self.gotos, self.homed_lbls = {}, {}, {}
         for col, ax in enumerate(self.axes):
             panel = app.panels[ax]
             f = ttk.Frame(self)
@@ -108,6 +108,9 @@ class JogBar(ttk.LabelFrame):
             n = tk.StringVar(value="–")
             ttk.Label(head, textvariable=n, foreground="#555").pack(side="left", padx=(10, 0))
             self.nows[ax] = n
+            hl = ttk.Label(head, text="", font=FONT_B)      # homed? (the firmware's own flag)
+            hl.pack(side="left", padx=(8, 0))
+            self.homed_lbls[ax] = hl
             ttk.Label(f, text="speed").grid(row=1, column=0, sticky="w")
             sb = ttk.Combobox(f, textvariable=panel.speed_var, width=6,
                               values=list(panel.speed_box.cget("values")))
@@ -166,6 +169,10 @@ class JogBar(ttk.LabelFrame):
         for ax in self.axes:
             live = _live(self.app, ax)
             self.nows[ax].set(f"now {live} {units.unit(ax)}" if live != "–" else "now –")
+            h = getattr(self.app.panels[ax], "homed", None)
+            self.homed_lbls[ax].configure(
+                text={True: "✔ homed", False: "✘ not homed"}.get(h, "homed ?"),
+                foreground={True: "#2e8b57", False: "#c9302c"}.get(h, "#888"))
 
 
 def _short(ax):
@@ -475,7 +482,7 @@ class PointsView(ttk.Frame):
             n = tk.StringVar(value="–")
             ttk.Label(card, textvariable=n, foreground="#2a6099", width=8).grid(row=i, column=3, sticky="w")
             self.nows[ax] = n
-            g = tk.BooleanVar(value=ax in ("X", "Y"))
+            g = tk.BooleanVar(value=True)           # all axes ticked at the start (user)
             ttk.Checkbutton(card, variable=g).grid(row=i, column=4)
             self.go[ax] = g
         r = len(axes) + 3
@@ -828,7 +835,7 @@ class GroupsView(ttk.Frame):
             n = tk.StringVar(value="–")
             ttk.Label(card, textvariable=n, foreground="#2a6099", width=8).grid(row=i, column=3, sticky="w")
             self.nows[ax] = n
-            g = tk.BooleanVar(value=ax in ("X", "Y"))
+            g = tk.BooleanVar(value=True)           # all axes ticked at the start (user)
             ttk.Checkbutton(card, variable=g).grid(row=i, column=4)
             self.go[ax] = g
         r = len(axes) + 4

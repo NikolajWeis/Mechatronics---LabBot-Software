@@ -50,6 +50,7 @@ class AxisPanel(ttk.LabelFrame):
         self.d = d
         self.mm = units.is_mm(name)          # gantry axes: mm and mm/s (firmware: steps)
         self.pos_steps = 0                   # last reported position, in steps
+        self.homed = None                    # homed since the Teensy started? None = unknown
         lo, hi = units.speed_limits(name)
         speed_presets = ([p for p in SPEED_PRESETS_MM if float(p) <= hi] if self.mm
                          else SPEED_PRESETS)
@@ -220,6 +221,8 @@ class AxisPanel(ttk.LabelFrame):
         self.app.send(f"{self.name} HD {self.home_dir_var.get()}")
         self.app.send(f"{self.name} LIM {1 if self.limit_var.get() else 0}")
         self.on_max(quiet=True)
+        if not self.has_max:
+            self.app.send(f"{self.name} MAX")        # ask: homed? (the reply sets self.homed)
         self.apply_speed(quiet=True)
 
     def set_enabled(self, on: bool):
@@ -279,13 +282,16 @@ class AxisPanel(ttk.LabelFrame):
 
     def zero(self):
         self.app.send(f"{self.name} Z")
+        self.homed = False                           # the firmware: zero by hand = not homed
 
     def on_invert(self):
         self.app.send(f"{self.name} INV {1 if self.invert_var.get() else 0}")
+        self.homed = False                           # direction changed: home again
         self.app.save_settings()
 
     def on_home_dir(self):
         self.app.send(f"{self.name} HD {self.home_dir_var.get()}")
+        self.homed = False
         self.app.save_settings()
 
     def max_steps(self):
@@ -349,7 +355,10 @@ class AxisPanel(ttk.LabelFrame):
         elif kind == "SWITCH":
             self.set_switches(words[1:])
         elif kind == "HOMED":
+            self.homed = True
             self.status("Homed ✔  (position = 0)")
+        elif kind == "MAX" and len(words) > 2:       # "MAX <n> <homed 0|1>" (firmware)
+            self.homed = words[2] == "1"
         elif kind == "ERR":
             text = " ".join(words)
             if "max travel" in text:

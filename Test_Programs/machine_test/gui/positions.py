@@ -31,7 +31,7 @@ from tkinter import messagebox, ttk
 
 import units
 from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
-                  OLD_GROUPS, POINT_APPROACH,
+                  OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -118,6 +118,15 @@ class PositionStore:
                 self._to_mm(raw.get("units", {}))
             except (KeyError, TypeError, AttributeError):
                 pass
+        # renamed positions (e.g. "Gripper Open" -> "Open"): rename the entry, keep its value
+        self.renamed = False
+        for ax, ren in POSITION_RENAMES.items():
+            for e in self.data.get(ax, []):
+                if e[0] in ren and not self.has_simple(ax, ren[e[0]]):
+                    e[0] = ren[e[0]]
+                    self.renamed = True
+            if ax in self.seeded:
+                self.seeded[ax] = [ren.get(n, n) for n in self.seeded[ax]]
         # default names this file has never offered are added once (a removed one stays gone)
         self.newly_seeded = set()
         for ax, lst in DEFAULT_POSITIONS.items():
@@ -128,6 +137,10 @@ class PositionStore:
                     if not self.has_simple(ax, n):
                         self.data.setdefault(ax, []).append([n, p, s])
                         self.newly_seeded.add((ax, n))
+        for ax in POSITION_RENAMES:                    # renamed lists: the default order
+            order = [n for n, _, _ in DEFAULT_POSITIONS.get(ax, [])]
+            self.data[ax] = sorted(self.data.get(ax, []),
+                                   key=lambda e: order.index(e[0]) if e[0] in order else len(order))
         for name, g in DEFAULT_GROUPS.items():
             if name not in self.groups:
                 self.groups[name] = self._clean_group(name, g)
@@ -279,7 +292,13 @@ class PositionStore:
         off = self.groups[group]["approach"][kind].get(axis)
         return base if off is None else round(base + off, 3)
 
+    @staticmethod
+    def canonical(axis, name):
+        """An old (renamed) position name -> its new name ("Gripper Open" -> "Open")."""
+        return POSITION_RENAMES.get(axis, {}).get(name, name)
+
     def has(self, axis, name):
+        name = self.canonical(axis, name)
         if self.has_simple(axis, name) or self._split_point(axis, name):
             return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
@@ -292,6 +311,7 @@ class PositionStore:
 
     def get(self, axis, name):
         """The position in steps (servo: degrees), or None if unknown or not set."""
+        name = self.canonical(axis, name)
         e = self._entry(axis, name)
         if e:
             return e[1]
@@ -307,7 +327,7 @@ class PositionStore:
         return self.approach_value(g, n, kind, axis) if kind else self.group_value(g, n, axis)
 
     def get_speed(self, axis, name):
-        e = self._entry(axis, name)
+        e = self._entry(axis, self.canonical(axis, name))
         return e[2] if e else None                     # groups: the axis' default move speed
 
     def set(self, axis, name, pos, speed=None, keep_speed=False):

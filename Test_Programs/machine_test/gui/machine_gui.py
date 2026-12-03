@@ -374,7 +374,7 @@ class MachineGUI:
                 if e is not None and lo <= deg <= hi and e[1] != deg:
                     e[1] = deg
                     changed = True
-        if changed or self.positions.newly_seeded:
+        if changed or self.positions.newly_seeded or self.positions.renamed:
             self.positions.save()              # also remembers which default names were offered
 
     def axis_settings(self, name):
@@ -539,6 +539,8 @@ class MachineGUI:
         for r in list(self.runners):
             r.abort("Stopped: disconnected")
         self.jogging.clear()
+        for p in self.panels.values():
+            p.homed = None                            # unknown until connected again
         if self.link:
             self.link.close()
         self.link = None

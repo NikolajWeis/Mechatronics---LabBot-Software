@@ -77,7 +77,7 @@ PAGES = [
 # Servo action = a named position; ROD = EXT/RET (panel time + speed); LID = OPEN/CLOSE.
 # Holding the key does NOT repeat the command.
 KEY_ACTIONS = {
-    "gantry": {"e": ("GRIP", "Gripper Open"), "d": ("GRIP", "Gripper Closed"),
+    "gantry": {"e": ("GRIP", "Open"), "d": ("GRIP", "Closed"),
                "r": ("ROD", "EXT"), "f": ("ROD", "RET")},
     "shakers": {"w": ("TUBE", "TubeOpener Open"), "s": ("TUBE", "TubeOpener Closed"),
                 "e": ("LID", "OPEN"), "d": ("LID", "CLOSE")},
@@ -176,8 +176,13 @@ DEFAULT_POSITIONS = {
     "TUBE": [("TubeOpener Open", 120, None), ("TubeOpener Closed", 5, None),
              ("TubeOpener Load / unload", 15, None)],
     # gripper jaw angles from the previous group (tube_handler.py: open 60, closed 66)
-    "GRIP": [("Gripper Open", 60, None), ("Gripper Closed", 66, None)],
+    # gripper jaw: Closed / Open / Wide open (the release position) (user, 2026-12-03). Wide
+    # open has no angle yet: set it in Positions -> Servo angles.
+    "GRIP": [("Closed", 66, None), ("Open", 60, None), ("Wide open", None, None)],
 }
+# renamed positions: old name -> new. positions.json entries are renamed once (keeping their
+# values), and sequences that still use an old name keep working (it's read as the new one)
+POSITION_RENAMES = {"GRIP": {"Gripper Open": "Open", "Gripper Closed": "Closed"}}
 # The first time TUBE positions are created, the angles come from the old preset
 # boxes in settings.json (servos.TUBE.open / close / load) if they exist.
 OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Closed",

@@ -249,8 +249,11 @@ This works like the previous group's `Centrifuge.cpp`.
 ### Gripper (Gantry & toolhead page)
 
 **Jaw** (mini servo 1, **J9**, Teensy pin 28, 5 V from the board):
-- It works like the tube opener: one button per named position, **Gripper Open**
-  (60°) and **Gripper Closed** (66°). Those are the previous group's values.
+- It works like the tube opener: one button per named position: **Closed** (66°),
+  **Open** (60°) and **Wide open** (the release position; no angle yet, set it).
+  Closed / Open are the previous group's values. (Renamed 2026-12-03 from "Gripper
+  Closed" / "Gripper Open": the old names in sequences still work and are read as
+  the new ones.)
 - Edit the angles on the **Positions** tab → Gantry & toolhead → **Servo angles**.
 - There's also a free angle box (0–90°) and **Release (off)**.
 - In sequences, use `SERVO GRIP` with an angle or a named position.
@@ -306,7 +309,7 @@ Each page has its own sequence, using only that page's axes. Every row has a
 | `HOME` | an axis on the page | – | homing speed |
 | `HOMEPOS` | tray collector | – (shows "panel") | – |
 | `WAIT` | – | pause in **ms** | – |
-| `SERVO` | `TUBE` (Shakers page), `GRIP` (Gantry page) | **angle** (0–120° / 0–90°), or a named position such as `TubeOpener Open` / `Gripper Closed` | – |
+| `SERVO` | `TUBE` (Shakers page), `GRIP` (Gantry page) | **angle** (0–120° / 0–90°), or a named position such as `TubeOpener Open` / `Closed` | – |
 | `ROD` | `ROD` (Gantry page) | **Extend** or **Retract** (`EXT` / `RET` in the CSV); time and speed from the rod panel | – |
 | `LID` | `LID` (Shakers page) | **Open** or **Close** (`OPEN` / `CLOSE` in the CSV); runs to the lid switch, with the max time from the lid panel | – |
 
@@ -338,7 +341,9 @@ its own inner tab, **Default speeds**).
 
 **Jog & go to bar** (top of every sub-tab). For each axis of that page:
 - its **keys** (they work on the Positions tab, for the page of the sub-tab you're
-  on) and where it is **now**;
+  on), where it is **now**, and **✔ homed / ✘ not homed** (the Teensy's own flag:
+  homed since it started; Zero, Invert direction and Home toward clear it; "homed ?"
+  while not connected);
 - **speed**: the jog speed. It's the same field as on the machine page, so a
   change here changes it there too;
 - **go to**: type an exact position (mm or steps) and press Enter or ▶. The axis
@@ -452,7 +457,7 @@ entries and values are never changed.
   most it gets; the axis that needs longest sets the time and the others are slowed
   down. The status line shows the speeds used.
 - **Ticked axes:** *Go to (ticked)* moves only the ticked axes, and *Use current*
-  takes only the ticked axes. By default that's X and Y only, so lower Z yourself.
+  takes only the ticked axes. All axes start ticked: untick Z if it shouldn't move.
   **← now** next to an axis takes just that axis.
 - Gantry points and groups use each axis's **default move speed** (Sequence
   default speeds).
