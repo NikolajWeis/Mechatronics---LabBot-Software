@@ -421,13 +421,13 @@
       },
       "p2": {
         "X": null,
-        "Y": null,
-        "Z1": null,
-        "Z2": null
+        "Y": 340.19,
+        "Z1": 0.0,
+        "Z2": 68.812
       },
       "row2": {
         "X": 134.68,
-        "Y": 325.69,
+        "Y": 325.25,
         "Z1": 0.0,
         "Z2": 68.812
       },
@@ -452,16 +452,28 @@
       "fix": {},
       "approach": {
         "entry": {
-          "X": 30.0,
+          "X": 15.0,
           "Y": null,
           "Z1": null,
-          "Z2": -30.0
+          "Z2": -15.0
         },
         "leave": {
           "X": -30.0,
           "Y": null,
           "Z1": null,
           "Z2": -30.0
+        },
+        "release": {
+          "X": -10.0,
+          "Y": null,
+          "Z1": null,
+          "Z2": -10.0
+        },
+        "dismount": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
         }
       }
     },
@@ -514,6 +526,18 @@
           "Z2": null
         },
         "leave": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "release": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "dismount": {
           "X": null,
           "Y": null,
           "Z1": null,
@@ -574,6 +598,18 @@
           "Y": null,
           "Z1": null,
           "Z2": null
+        },
+        "release": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "dismount": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
         }
       }
     },
@@ -626,6 +662,18 @@
           "Z2": null
         },
         "leave": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "release": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "dismount": {
           "X": null,
           "Y": null,
           "Z1": null,
@@ -740,6 +788,18 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "TubeOpener tube position": {
@@ -750,6 +810,18 @@
         "Z2": -30.0
       },
       "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -768,6 +840,18 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "Centrifuge mounting position": {
@@ -782,6 +866,70 @@
         "Y": null,
         "Z1": null,
         "Z2": -30.0
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": 0.0
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
+    },
+    "Pipette dismount position 1": {
+      "entry": {
+        "X": -30.0,
+        "Y": null,
+        "Z1": -30.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": 0.0,
+        "Z2": null
+      }
+    },
+    "Pipette dismount position 2": {
+      "entry": {
+        "X": -30.0,
+        "Y": null,
+        "Z1": -30.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": 0.0,
+        "Z2": null
       }
     },
     "ExcenterShaker pipette position": {
@@ -792,6 +940,18 @@
         "Z2": null
       },
       "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -810,6 +970,18 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "ExcenterShaker tube position": {
@@ -820,6 +992,18 @@
         "Z2": 0.0
       },
       "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
         "X": null,
         "Y": null,
         "Z1": null,
