@@ -26,4 +26,5 @@ desktop.ini
 # keeps starting copies: settings.example.json / positions.example.json
 Test_Programs/*/gui/settings.json
 Test_Programs/machine_test/gui/positions.json
+Test_Programs/machine_test/gui/positions_history/
 *.tmp

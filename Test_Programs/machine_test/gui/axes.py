@@ -77,7 +77,8 @@ PAGES = [
 # Servo action = a named position; ROD = EXT/RET (panel time + speed); LID = OPEN/CLOSE.
 # Holding the key does NOT repeat the command.
 KEY_ACTIONS = {
-    "gantry": {"e": ("GRIP", "Open"), "d": ("GRIP", "Closed"),
+    # gripper: E = Closed, D = Open, C = Wide open (user, 2026-12-03)
+    "gantry": {"e": ("GRIP", "Closed"), "d": ("GRIP", "Open"), "c": ("GRIP", "Wide open"),
                "r": ("ROD", "EXT"), "f": ("ROD", "RET")},
     "shakers": {"w": ("TUBE", "TubeOpener Open"), "s": ("TUBE", "TubeOpener Closed"),
                 "e": ("LID", "OPEN"), "d": ("LID", "CLOSE")},
@@ -104,7 +105,7 @@ KEY_HINTS = {
     "X": "← / →", "Y": "↑ / ↓", "Z1": "Q up / A down", "Z2": "W up / S down",
     "PUMP": "Q suck / A blow", "CARRIER": "← / →", "COLLECTOR": "↓ / ↑",
     "TUBESHAKER": "← / →", "EXSHAKER": "↓ / ↑",
-    "GRIP": "E open / D close", "ROD": "R extend / F retract",
+    "GRIP": "E closed / D open / C wide open", "ROD": "R extend / F retract",
     "TUBE": "W open / S close", "LID": "E open / D close",
 }
 

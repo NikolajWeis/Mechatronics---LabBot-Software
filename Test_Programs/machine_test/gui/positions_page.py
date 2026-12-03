@@ -57,6 +57,13 @@ class PositionsPage(ttk.Frame):
         self.app = app
         self.nb = ttk.Notebook(self)
         self.nb.pack(fill="both", expand=True)
+        # in the free space right of the tabs: earlier versions of all positions
+        hb = ttk.Frame(self)
+        hb.place(relx=1.0, x=-4, y=0, anchor="ne")
+        self.undo_var = tk.StringVar(value="")
+        ttk.Label(hb, textvariable=self.undo_var, foreground="#2a6099").pack(side="left", padx=(0, 8))
+        ttk.Button(hb, text="↶ Undo", command=self.undo).pack(side="left", padx=(0, 4))
+        ttk.Button(hb, text="History…", command=self.open_history).pack(side="left")
         self.sections = []                      # [(page key, Section)]
         for key, title, axes, _ in PAGES:
             if axes:
@@ -69,6 +76,21 @@ class PositionsPage(ttk.Frame):
                 nb.bind(f"<KeyPress-{k}>", app.on_key_press)
             nb.bind("<<NotebookTabChanged>>", lambda e: app.root.after_idle(app._focus_window))
         self.after(300, self._tick)
+
+    def open_history(self):
+        HistoryDialog(self, self.app)
+
+    def undo(self):
+        """↶ Undo: all positions back to how they were before the last change."""
+        changes = self.app.positions.undo()
+        if changes is None:
+            self.undo_var.set("Nothing to undo")
+        else:
+            first = changes[0] if changes else ""
+            more = f"  (+{len(changes) - 1} more)" if len(changes) > 1 else ""
+            self.undo_var.set(f"Undone: {first}{more}")
+        self.after(8000, lambda: self.undo_var.set(""))
+        self.app.root.after_idle(self.app._focus_window)
 
     def current_key(self):
         """The machine page whose positions are shown (its jog keys work here)."""
@@ -86,6 +108,96 @@ class PositionsPage(ttk.Frame):
         self.after(300, self._tick)
 
 
+class HistoryDialog(tk.Toplevel):
+    """Earlier versions of positions.json (every save keeps the one before): pick one, see
+    what would change, Restore. Restoring keeps the current version too (undo the undo)."""
+
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        self.store = app.positions
+        self.title("Positions: history / undo")
+        self.geometry("980x560")
+        self.transient(app.root)
+        top = ttk.Frame(self, padding=8)
+        top.pack(fill="both", expand=True)
+        ttk.Label(top, text="Earlier versions of all positions, newest first (each one is how "
+                            "it was BEFORE a change). Select one to see what restoring it would "
+                            "change, then Restore.", foreground="#555", wraplength=940).pack(
+            anchor="w")
+        body = ttk.Frame(top)
+        body.pack(fill="both", expand=True, pady=6)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        self.tree = ttk.Treeview(body, columns=("when", "n"), show="headings",
+                                 selectmode="browse", height=16)
+        self.tree.heading("when", text="Saved before")
+        self.tree.heading("n", text="Changes")
+        self.tree.column("when", width=190)
+        self.tree.column("n", width=80, anchor="e")
+        self.tree.grid(row=0, column=0, sticky="ns")
+        self.text = tk.Text(body, wrap="none", font=("Consolas", 10), height=16)
+        self.text.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
+        sb = ttk.Scrollbar(body, command=self.text.yview)
+        sb.grid(row=0, column=2, sticky="ns")
+        self.text.configure(yscrollcommand=sb.set)
+        bf = ttk.Frame(top)
+        bf.pack(fill="x")
+        self.b_restore = ttk.Button(bf, text="Restore this version", command=self.restore)
+        self.b_restore.pack(side="left")
+        ttk.Button(bf, text="Close", command=self.destroy).pack(side="right")
+        self.status = tk.StringVar(value="")
+        ttk.Label(bf, textvariable=self.status, foreground="#2a6099").pack(side="left", padx=10)
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self.show())
+        self.fill()
+
+    def fill(self):
+        self.tree.delete(*self.tree.get_children())
+        self.items = {}
+        for path, when, note in self.store.history():
+            try:
+                n = len(self.store.changes_to(path))
+            except (OSError, ValueError):
+                continue
+            if n == 0:
+                continue                         # the same as now: nothing to go back to
+            label = when + {"before-restore": "  (before a restore)",
+                            "before-undo": "  (before an undo)"}.get(note, "")
+            iid = self.tree.insert("", "end", values=(label, n))
+            self.items[iid] = path
+        kids = self.tree.get_children()
+        if kids:
+            self.tree.selection_set(kids[0])
+        else:
+            self.text.delete("1.0", "end")
+            self.text.insert("end", "No earlier versions yet: they are kept from now on, "
+                                    "every time a position is saved.")
+            self.b_restore.configure(state="disabled")
+
+    def show(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        changes = self.store.changes_to(self.items[sel[0]])
+        self.text.delete("1.0", "end")
+        self.text.insert("end", "Restoring this version changes (now → then):\n\n"
+                         + "\n".join(changes))
+
+    def restore(self):
+        sel = self.tree.selection()
+        if not sel:
+            return
+        path = self.items[sel[0]]
+        n = len(self.store.changes_to(path))
+        if not messagebox.askyesno("Restore", f"Go back to this version ({n} change(s))?\n\n"
+                                   "The current version is kept in the history, so this can be "
+                                   "undone the same way.", parent=self):
+            return
+        self.store.restore(path)
+        self.status.set("Restored ✔")
+        self.fill()
+
+
 class JogBar(ttk.LabelFrame):
     """Top of every sub-tab: per axis its jog keys, where it is now, the jog SPEED (the same
     field as on the machine page) and an exact GO TO (type a value, Enter or ▶). The one-press
@@ -100,7 +212,7 @@ class JogBar(ttk.LabelFrame):
         for col, ax in enumerate(self.axes):
             panel = app.panels[ax]
             f = ttk.Frame(self)
-            f.grid(row=0, column=col, sticky="nw", padx=(0, 18))
+            f.grid(row=0, column=col, sticky="nw", padx=(0, 10))
             head = ttk.Frame(f)
             head.grid(row=0, column=0, columnspan=4, sticky="w")
             ttk.Label(head, text=_short(ax), font=FONT_B).pack(side="left")
@@ -138,8 +250,10 @@ class JogBar(ttk.LabelFrame):
             names = {**{k: v["title"] for k, v in SERVOS.items()},
                      **{k: v["title"] for k, v in RODS.items()},
                      **{k: v["title"] for k, v in LIDS.items()}}
+            short = {"GRIP": "Jaw", "ROD": "Rod"}       # the gripper's: short, to fit
             txt = "One press:\n" + "\n".join(
-                f"{names.get(d, d).split('  ')[0]}: {KEY_HINTS.get(d, '')}" for d in devices)
+                f"{short.get(d) or names.get(d, d).split('  ')[0]}: {KEY_HINTS.get(d, '')}"
+                for d in devices)
         else:
             txt = ""
         right = ttk.Frame(self)                 # one-press keys + the go-to status, no extra row

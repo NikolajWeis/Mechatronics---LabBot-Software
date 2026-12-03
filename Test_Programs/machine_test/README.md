@@ -6,7 +6,7 @@ page per subsystem:
 | Page | Axes | Keys (hold to jog, release = stop) |
 |---|---|---|
 | **Main Control** (first tab) | none: it runs a **sequence of the other pages' saved sequences** | – |
-| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), gripper jaw + rod | ← / → = X, ↑ / ↓ = Y, **Q / A** = Z1 up / down, **W / S** = Z2 up / down. One press: **E / D** = gripper jaw open / close, **R / F** = gripper rod extend / retract |
+| **Gantry & toolhead** | X (X1 + X2), Y, Z1 (pipette), Z2 (gripper), gripper jaw + rod | ← / → = X, ↑ / ↓ = Y, **Q / A** = Z1 up / down, **W / S** = Z2 up / down. One press: **E / D / C** = gripper jaw Closed / Open / Wide open, **R / F** = gripper rod extend / retract |
 | **Tray carrier & collector** | tray carrier, tray collector | ← / → = carrier, ↑ / ↓ = collector |
 | **Shakers, Pump & TubeOpener** | tube shaker, excenter shaker, pump (plunger), **tube opener (servo)**, centrifuge lid | ← / → = tube shaker, ↑ / ↓ = excenter shaker, **Q / A** = pump suck / blow. One press: **W / S** = tube opener open / close, **E / D** = centrifuge lid open / close |
 
@@ -338,6 +338,17 @@ entry. The card shows the stored value, the axis's live position (**now**) and
 the buttons. A name without a value is shown in **orange**. The **Default
 speeds** table is at the bottom of each sub-tab (on the Gantry sub-tab it's
 its own inner tab, **Default speeds**).
+
+**↶ Undo / History…** (top right of the Positions tab). Every save of the
+positions keeps the version before it (in `gui/positions_history/`, per machine, not
+in Git, the newest 100):
+- **↶ Undo** puts ALL positions back to how they were before the last change; press
+  again to go one more change back. The line next to it shows what was undone.
+- **History…** lists the earlier versions, newest first, and shows exactly what
+  restoring one would change (e.g. `Tray tube position: taught p1 (X): 133.5 →
+  134.68`). **Restore this version** brings it back. Undo and Restore keep the
+  version they replace ("before an undo" / "before a restore"), so you can go
+  forward again from History.
 
 **Jog & go to bar** (top of every sub-tab). For each axis of that page:
 - its **keys** (they work on the Positions tab, for the page of the sub-tab you're

@@ -39,6 +39,10 @@ POSITIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "posit
 # positions.json is this machine's own file (not in Git). The first time it doesn't exist,
 # positions.example.json (in Git) is the starting point; saving then creates positions.json.
 POSITIONS_EXAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.example.json")
+# Earlier versions of positions.json (every save keeps the one before it), for "History /
+# undo" on the Positions tab. Per machine, not in Git. The newest HISTORY_KEEP are kept.
+HISTORY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions_history")
+HISTORY_KEEP = 100
 LIMIT = 10_000_000
 SPEED_KINDS = ("home_speed", "move_speed", "collect_speed")   # collect: COLLECT_SPEED_AXES only
 # group teach points. Corner A: number 1, number 2, first of row 2. Corner B (the opposite
@@ -71,6 +75,7 @@ class PositionStore:
     def __init__(self, path=POSITIONS_FILE, example=POSITIONS_EXAMPLE):
         self.path = path
         self.example = example
+        self.history_dir = os.path.join(os.path.dirname(os.path.abspath(path)), "positions_history")
         self.data: dict[str, list[list]] = {}          # axis -> [[name, pos, speed], ...]
         self.defaults: dict[str, dict] = {}            # axis -> {"home_speed", "move_speed"}
         self.groups: dict[str, dict] = {}              # gantry grids, see DEFAULT_GROUPS
@@ -203,10 +208,101 @@ class PositionStore:
                "seeded": self.seeded,
                "point_approach": self.point_approach,
                "units": {ax: "mm" for ax in STEPS_PER_MM}}      # gantry values are mm(/s)
+        self._write_text(json.dumps(out, indent=2))
+
+    # ---------------------------------------------------------------- history / undo
+    def _write_text(self, text, note=""):
+        """Write positions.json; the version it replaces goes to the history first. Nothing
+        happens when the content is the same."""
+        old = None
+        if os.path.exists(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    old = f.read()
+            except OSError:
+                old = None
+        if old == text:
+            return
+        if old:
+            self._archive(old, note)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(out, f, indent=2)
+            f.write(text)
         replace_file(tmp, self.path)
+
+    def _archive(self, text, note=""):
+        try:
+            os.makedirs(self.history_dir, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S") + f"-{int(time.time() * 1000) % 1000:03d}"
+            name = f"positions_{stamp}{'_' + note if note else ''}.json"
+            with open(os.path.join(self.history_dir, name), "w", encoding="utf-8") as f:
+                f.write(text)
+            old = self.history()
+            for path, _, _ in old[HISTORY_KEEP:]:
+                os.remove(path)
+        except OSError:
+            pass                                       # history is a help, never a blocker
+
+    def history(self):
+        """[(path, time text, note)] of the saved earlier versions, newest first."""
+        if not os.path.isdir(self.history_dir):
+            return []
+        out = []
+        for name in sorted(os.listdir(self.history_dir), reverse=True):
+            if name.startswith("positions_") and name.endswith(".json"):
+                stem = name[len("positions_"):-len(".json")]
+                parts = stem.split("_", 1)
+                d, t = parts[0].split("-")[:2]
+                when = f"{d[6:8]}-{d[4:6]}-{d[:4]} {t[:2]}:{t[2:4]}:{t[4:6]}"
+                out.append((os.path.join(self.history_dir, name), when,
+                            parts[1] if len(parts) > 1 else ""))
+        return out
+
+    def changes_to(self, path):
+        """What restoring that version would change: ["name (axis): now -> then", ...]."""
+        with open(path, encoding="utf-8") as f:
+            then = _flatten(json.load(f))
+        with open(self.path, encoding="utf-8") as f:
+            now = _flatten(json.load(f))
+        out = []
+        for k in sorted(set(now) | set(then)):
+            a, b = now.get(k), then.get(k)
+            if a != b:
+                out.append(f"{k}:  {_v(a)} → {_v(b)}")
+        return out
+
+    def undo(self):
+        """Go back ONE change: the newest saved version from a normal change (not one kept by
+        an undo / restore). It's then removed, so the next undo goes one further back; the
+        version from before the undo is kept (History can bring it back = redo).
+        Returns the list of changes, or None when there is nothing to undo."""
+        for path, _, note in self.history():
+            if note:
+                continue
+            changes = self.changes_to(path)
+            if not changes:                            # the same as now: skip it
+                os.remove(path)
+                continue
+            self.restore(path, note="before-undo")
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            return changes
+        return None
+
+    def restore(self, path, note="before-restore"):
+        """Make that earlier version the current one (the current one goes to the history,
+        so a restore can be undone the same way)."""
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        json.loads(text)                               # a broken file is refused here
+        self._write_text(text, note=note)
+        self.load()
+        if self.newly_seeded or self.renamed:
+            self.save()
+        for fn in list(self.listeners):
+            fn()
 
     def changed(self):
         self.save()
@@ -499,6 +595,39 @@ class PositionStore:
         if self.get_default(axis, kind) != value:
             self.defaults.setdefault(axis, {})[kind] = value
             self.changed()
+
+
+def _v(v):
+    return "–" if v is None else (f"{v:g}" if isinstance(v, float) else str(v))
+
+
+def _flatten(d):
+    """positions.json -> {readable name: value}, to show what differs between versions."""
+    out = {}
+    for ax, lst in (d.get("positions") or {}).items():
+        for e in lst:
+            out[f"{e.get('name')} ({ax})"] = e.get("pos")
+            if e.get("speed") is not None:
+                out[f"{e.get('name')} ({ax}) speed"] = e.get("speed")
+    for ax, kinds in (d.get("defaults") or {}).items():
+        for k, v in (kinds or {}).items():
+            out[f"default {k.replace('_', ' ')} ({ax})"] = v
+    for g, gd in (d.get("groups") or {}).items():
+        out[f"{g}: per row"] = gd.get("per_row")
+        for key in TEACH_KEYS:
+            for ax, v in (gd.get(key) or {}).items():
+                out[f"{g}: taught {key} ({ax})"] = v
+        for n, fix in (gd.get("fix") or {}).items():
+            for ax, v in (fix or {}).items():
+                out[f"{g} {n}: correction ({ax})"] = v
+        for kind, offs in (gd.get("approach") or {}).items():
+            for ax, v in (offs or {}).items():
+                out[f"{g}: {kind} offset ({ax})"] = v
+    for name, kinds in (d.get("point_approach") or {}).items():
+        for kind, offs in (kinds or {}).items():
+            for ax, v in (offs or {}).items():
+                out[f"{name}: {kind} offset ({ax})"] = v
+    return {k: v for k, v in out.items() if v is not None}
 
 
 def _find_panel(app, axis):
