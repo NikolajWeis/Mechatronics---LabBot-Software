@@ -97,9 +97,22 @@ class AxisPanel(ttk.LabelFrame):
 
         # --- row 3 (only axes with home_pos): Home + position = home, then move N steps
         self.has_home_pos = bool(d.get("home_pos"))
+        # a position name (tube shaker): the extra move is to that position, at the Home speed
+        self.home_pos_name = d["home_pos"] if isinstance(d.get("home_pos"), str) else None
         r = 3
         hp_controls = []
-        if self.has_home_pos:
+        if self.home_pos_name:
+            hp = ttk.Frame(self)
+            hp.grid(row=r, column=0, columnspan=6, sticky="w", **pad)
+            self.hp_text = tk.StringVar()
+            ttk.Label(hp, textvariable=self.hp_text).pack(side="left")
+            self.b_home_pos = ttk.Button(hp, text="⌂ Home + position", command=self.home_pos)
+            self.b_home_pos.pack(side="left", padx=(6, 0))
+            hp_controls = [self.b_home_pos]
+            app.positions.listeners.append(self._show_home_pos)
+            self._show_home_pos()
+            r += 1
+        elif self.has_home_pos:
             hp = ttk.Frame(self)
             hp.grid(row=r, column=0, columnspan=6, sticky="w", **pad)
             ttk.Label(hp, text="After home:  steps").pack(side="left")
@@ -195,9 +208,17 @@ class AxisPanel(ttk.LabelFrame):
                  max=self.max_var.get().strip())
         if self.mm:
             s["unit"] = "mm"             # speed / home_speed / steps are mm(/s), not steps
-        if self.has_home_pos:
+        if self.has_home_pos and not self.home_pos_name:
             s.update(pos_steps=self.pos_steps_var.get(), pos_speed=self.pos_speed_var.get())
         return s
+
+    def _home_pos_target(self):
+        return self.app.positions.get(self.name, self.home_pos_name)
+
+    def _show_home_pos(self):
+        v = self._home_pos_target()
+        self.hp_text.set(f"After home: to “{self.home_pos_name}” "
+                         f"({'not set' if v is None else v} steps), at the Home speed")
 
     def home_pos_values(self, quiet=False):
         """(home speed, extra steps, extra speed) from this panel, or None if invalid.
@@ -211,6 +232,15 @@ class AxisPanel(ttk.LabelFrame):
                 return None
             return v if lo <= v <= hi else None
         hs = self._speed(self.home_speed_var, "homing speed", quiet)   # -> steps/s
+        if self.home_pos_name:                  # the named position, at the Home speed
+            n = self._home_pos_target()
+            if n is None:
+                if not quiet:
+                    messagebox.showwarning(
+                        "Home + position", f"Set the position “{self.home_pos_name}” first "
+                        "(Positions tab → Shakers, Pump & TubeOpener).")
+                return None
+            return None if hs is None else (hs, int(n), hs)
         n = get(self.pos_steps_var, "steps after home", -10_000_000, 10_000_000)
         v = get(self.pos_speed_var, "speed after home", 1, MAX_SPEED)
         return None if None in (hs, n, v) else (hs, n, v)

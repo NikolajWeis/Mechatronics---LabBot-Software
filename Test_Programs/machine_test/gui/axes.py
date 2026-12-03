@@ -26,7 +26,9 @@ HOMING_SPEED_PRESETS_MM = ["0.5", "1", "2", "5", "10", "20"]                    
 #   max_travel default "Max travel" (axis unit, away from home; the panel can change it).
 #             The firmware refuses / stops moves beyond it once the axis is homed.
 #   home_pos  True = has "Home + position": home, then move a set number of steps
-#             (e.g. to push the tray against its walls). Panel + sequence action HOMEPOS
+#             (e.g. to push the tray against its walls). Panel + sequence action HOMEPOS.
+#             A position NAME instead (tube shaker): home, then go to that named position
+#             of the axis, at the panel's Home speed (no values on the page)
 AXES = {
     "X": dict(title="X  (X1 + X2, opposite directions)",
               info="U2 J14 + U3 J16 · endstops X1 J4, X2 J10",
@@ -47,8 +49,11 @@ AXES = {
     "COLLECTOR": dict(title="Tray collector", info="A4 A4988 J35 · endstop J29 (inside)",
                       switches=["Collector"], back="Backward", fwd="Forward", limit=True,
                       home_pos=True),
+    # Home + position: home on the index, then to "TubeShaker tube in and out" (the angle
+    # where it stands straight, so a tube can go in / out) (user, 2026-12-03)
     "TUBESHAKER": dict(title="Tube shaker", info="A1 A4988 J32 · index switch J28",
-                       switches=["Index"], back="Backward", fwd="Forward", limit=False),
+                       switches=["Index"], back="Backward", fwd="Forward", limit=False,
+                       home_pos="TubeShaker tube in and out"),
     "EXSHAKER": dict(title="Excenter shaker", info="A2 A4988 J33 · index switch J31 (MagBeads)",
                      switches=["Index"], back="Backward", fwd="Forward", limit=False),
 }
@@ -170,7 +175,8 @@ DEFAULT_POSITIONS = {
                 ("Tray 3 position 1", None, None), ("Tray 3 position 2", None, None),
                 ("Tray 4 position 1", None, None), ("Tray 4 position 2", None, None)],
     **{ax: [(n, None, None) for n in GANTRY_POINTS] for ax in GANTRY_AXES},
-    "TUBESHAKER": [("TubeShaker Inner", None, None), ("TubeShaker Outer", None, None)],
+    "TUBESHAKER": [("TubeShaker tube in and out", None, None),
+                   ("TubeShaker Inner", None, None), ("TubeShaker Outer", None, None)],
     "EXSHAKER": [("ExcenterShaker Inner", None, None), ("ExcenterShaker Outer", None, None)],
     "PUMP": [("Pump Neutral", None, None), ("Pump fill 5 ml", None, None)],
     # servo positions are ANGLES; they are also the buttons on the tube-opener panel

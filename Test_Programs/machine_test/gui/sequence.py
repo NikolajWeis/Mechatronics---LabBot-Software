@@ -394,8 +394,11 @@ class SequenceRunner:
                 panel = self.app.panels.get(row["axis"])
                 vals = panel.home_pos_values(quiet=True) if panel else None
                 if vals is None:
-                    self._finish(f"Stopped: {row['axis']} 'Home + position' values in the panel "
-                                 "are not valid", False)
+                    hp = AXES.get(row["axis"], {}).get("home_pos")
+                    self._finish(f"Stopped: {row['axis']} 'Home + position': "
+                                 + (f"position '{hp}' or the Home speed is not set"
+                                    if isinstance(hp, str) else "the panel values are not valid"),
+                                 False)
                     return
                 row["_vals"] = vals
             elif row["action"] == "ROD":                  # time / speed from the rod panel now
@@ -1058,7 +1061,8 @@ class SequencePanel(ttk.LabelFrame):
             elif r["action"] == "SERVO":
                 steps = f"∠ {r['steps']}°"
             elif r["action"] == "HOMEPOS":
-                steps = "panel"
+                hp = AXES.get(r["axis"], {}).get("home_pos")
+                steps = f"→ {hp}" if isinstance(hp, str) else "panel"
             elif r["action"] == "ROD":
                 steps = f"{'⇥ extend' if r['steps'] == 'EXT' else '⇤ retract'} (panel time)"
             elif r["action"] == "LID":

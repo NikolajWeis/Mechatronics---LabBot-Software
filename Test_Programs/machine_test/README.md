@@ -170,6 +170,14 @@ away in the homing direction.
 | **Zero** | Set position to 0 without homing (the max travel is off until the next homing) |
 | Dots | Endstop state (X has two: X1 and X2) |
 
+**Home + position (tube shaker).** The tube shaker has a **⌂ Home + position**
+button too (user, 2026-12-03): it homes on the index switch, then turns to the
+position **TubeShaker tube in and out** (where it stands straight, so a tube can go
+in and out), at the panel's **Home speed**. There's nothing to type on the page:
+the row shows the position's value, and you set it on the Positions tab (Shakers,
+Pump & TubeOpener → TubeShaker tube in and out). In a sequence (Shakers page):
+`HOMEPOS TUBESHAKER` does the same and follows the position when it runs.
+
 **Home + position (tray collector).** There's an extra row under the homing:
 **After home: steps** (+ forward / − backward) and **speed**, plus a
 **⌂ Home + position** button.
@@ -368,7 +376,8 @@ The default names:
   - the collector has **Collect** and **Wait for carrier**;
   - the carrier has **Tray 1–4 position 1/2**.
 - **Shakers, Pump & TubeOpener page:**
-  - **TubeShaker Inner/Outer** and **ExcenterShaker Inner/Outer**;
+  - **TubeShaker tube in and out** (used by its Home + position), **TubeShaker
+    Inner/Outer** and **ExcenterShaker Inner/Outer**;
   - **Pump Neutral** and **Pump fill 5 ml**;
   - **TubeOpener Open/Closed/Load / unload**. These are angles, and they are also
     the servo panel's buttons.
