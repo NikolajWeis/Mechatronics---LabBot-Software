@@ -29,7 +29,7 @@ import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import AXES, HOME_EVERYTHING_ORDER, LIDS, RODS, SEQ_FOLDERS, SERVOS, home_rows
+from axes import AXES, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS, SERVOS, home_rows
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
@@ -164,6 +164,151 @@ def describe(r):
     if r["action"] == "PAUSE":
         return f"“{r['message']}”", ""
     return "every axis, Z first", ""
+
+
+class SequenceLibrary(ttk.LabelFrame):
+    """Right half of Main Control: the saved sequences, one tab per page (like the Positions
+    tab), each a tree of its folder. Select one to see its steps, then add it to the queue."""
+
+    def __init__(self, parent, app, panel):
+        super().__init__(parent, text="Sequence selection", padding=6)
+        self.app = app
+        self.panel = panel
+        panel.library = self
+        self.nb = ttk.Notebook(self)
+        self.nb.pack(fill="both", expand=True)
+        self.trees = {}                            # tab key -> Treeview
+        for key, title, axes, _ in PAGES:
+            if axes and key in SEQ_FOLDERS:
+                self._tab(key, title)
+        self._tab("main", "Saved Main Control")
+        self.nb.bind("<<NotebookTabChanged>>", lambda e: self._selected())
+        # preview + add
+        self.info_var = tk.StringVar(value="Select a sequence.")
+        ttk.Label(self, textvariable=self.info_var, foreground="#2a6099", wraplength=640,
+                  justify="left").pack(anchor="w", pady=(6, 2))
+        self.preview = tk.Text(self, height=8, wrap="none", font=("Consolas", 10),
+                               background="#f6f6f6", relief="flat")
+        self.preview.pack(fill="x")
+        bf = ttk.Frame(self)
+        bf.pack(fill="x", pady=(6, 0))
+        ttk.Label(bf, text="Repeat ×").pack(side="left")
+        self.rep_var = tk.StringVar(value="1")
+        ttk.Spinbox(bf, from_=1, to=MAX_REPEAT, textvariable=self.rep_var, width=5).pack(
+            side="left", padx=(2, 8))
+        self.b_add = ttk.Button(bf, text="Add to queue", command=lambda: self.add(False))
+        self.b_add.pack(side="left", padx=2)
+        self.b_par = ttk.Button(bf, text="Add to selected step", command=lambda: self.add(True))
+        self.b_par.pack(side="left", padx=2)
+        self.b_open = ttk.Button(bf, text="Open in queue", command=self.open_main)
+        self.b_open.pack(side="left", padx=2)
+        ttk.Button(bf, text="Refresh", command=self.refresh).pack(side="right")
+        self.bind("<Map>", lambda e: self.refresh())     # files saved on a page show up
+        self.refresh()
+
+    def _tab(self, key, title):
+        f = ttk.Frame(self.nb, padding=2)
+        self.nb.add(f, text=f"  {title}  ")
+        t = ttk.Treeview(f, show="tree", selectmode="browse", height=10)
+        t.pack(side="left", fill="both", expand=True)
+        sb = ttk.Scrollbar(f, orient="vertical", command=t.yview)
+        sb.pack(side="right", fill="y")
+        t.configure(yscrollcommand=sb.set)
+        t.bind("<<TreeviewSelect>>", lambda e: self._selected())
+        t.bind("<Double-1>", lambda e, k=key: self.open_main() if k == "main" else self.add(False))
+        t.key = key
+        self.trees[key] = t
+
+    def _current(self):
+        try:
+            return list(self.trees.values())[self.nb.index(self.nb.select())]
+        except (tk.TclError, IndexError):
+            return None
+
+    def refresh(self):
+        """Fill every tab from its folder (sub-folders as branches), keeping the selection."""
+        for key, t in self.trees.items():
+            sel = t.selection()
+            keep = sel[0] if sel else None
+            opened = {i for i in t.get_children() if t.item(i, "open")}
+            t.delete(*t.get_children())
+            folder = SEQ_FOLDERS[key]
+            base = os.path.join(SEQ_DIR, folder)
+            nodes = {"": ""}
+            if os.path.isdir(base):
+                for root, dirs, files in os.walk(base):
+                    dirs.sort()
+                    rel = os.path.relpath(root, base).replace(os.sep, "/")
+                    rel = "" if rel == "." else rel
+                    parent = nodes[rel]
+                    for d in dirs:
+                        sub = f"{rel}/{d}" if rel else d
+                        iid = f"dir:{folder}/{sub}"
+                        nodes[sub] = t.insert(parent, "end", iid=iid, text=d + "/",
+                                              open=(iid in opened or not opened))
+                    for f in sorted(files):
+                        if f.lower().endswith(".csv"):
+                            name = f"{folder}/{rel}/{f}" if rel else f"{folder}/{f}"
+                            t.insert(parent, "end", iid=name, text=f[:-4])
+            if keep and t.exists(keep):
+                t.selection_set(keep)
+                t.see(keep)
+        self._selected()
+
+    def _selected(self):
+        t = self._current()
+        sel = t.selection() if t else ()
+        name = sel[0] if sel and not sel[0].startswith("dir:") else None
+        is_main = bool(t) and t.key == "main"
+        for b in (self.b_add, self.b_par):
+            b.configure(state="normal" if name and not is_main else "disabled")
+        self.b_open.configure(state="normal" if name and is_main else "disabled")
+        self.preview.configure(state="normal")
+        self.preview.delete("1.0", "end")
+        if not name:
+            self.info_var.set("Select a sequence." if t and t.get_children() else
+                              "No saved sequences here yet: use Save CSV on that page.")
+            self.preview.configure(state="disabled")
+            return
+        if not is_main and not (self.panel.runner and self.panel.runner.running):
+            self.panel.file_var.set(name)      # the editor's RUN file (Add / Update row)
+            self.panel._editor_state()
+        try:
+            if is_main:
+                rows = load_main_rows(os.path.join(SEQ_DIR, name))
+                self.info_var.set(f"{name}: {len(rows)} rows (a Main Control file: Open in queue "
+                                  "replaces the queue)")
+                lines = [f"{r['step']:>3}  {r['action']:<8} {' '.join(describe(r)).strip()}"
+                         for r in rows]
+            else:
+                rows = load_sub(self.app, name)
+                self.info_var.set(f"{name}: {len(rows)} rows in {len(group_rows(rows))} steps, "
+                                  f"uses {', '.join(sorted(used_names(rows))) or 'no axes'}")
+                lines = [f"{r['step']:>3}  {r['action']:<7} {r.get('axis', ''):<10} "
+                         f"{r.get('position') or r.get('steps', '')}"
+                         + (f"   speed {r['speed']}" if r.get('speed') not in ('', None) else "")
+                         for r in rows]
+        except (OSError, ValueError) as exc:
+            self.info_var.set(f"Can't use {name}: {exc}")
+            lines = []
+        self.preview.insert("end", "\n".join(lines))
+        self.preview.configure(state="disabled")
+
+    def _picked(self):
+        t = self._current()
+        sel = t.selection() if t else ()
+        return sel[0] if sel and not sel[0].startswith("dir:") else None
+
+    def add(self, parallel):
+        name = self._picked()
+        if not name or self._current().key == "main":
+            return
+        self.panel.add_file(name, self.rep_var.get() or "1", parallel)
+
+    def open_main(self):
+        name = self._picked()
+        if name and self._current().key == "main":
+            self.panel.open_file(os.path.join(SEQ_DIR, name))
 
 
 class MasterRunner:
@@ -330,15 +475,15 @@ class MainSequencePanel(ttk.LabelFrame):
         self.step_head = ""
         pad = {"padx": 3, "pady": 2}
 
-        # --- table
+        # --- table (the queue)
         cols = ("step", "action", "what", "value")
-        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=6,
+        self.tree = ttk.Treeview(self, columns=cols, show="headings", height=8,
                                  selectmode="browse")
         for c, title, w, anchor in [("step", "Step", 50, "center"), ("action", "Action", 90, "center"),
-                                    ("what", "Sequence / message", 360, "w"),
+                                    ("what", "Sequence / message", 330, "w"),
                                     ("value", "Repeat / ms", 90, "center")]:
             self.tree.heading(c, text=title)
-            self.tree.column(c, width=w, anchor=anchor)
+            self.tree.column(c, width=w, anchor=anchor, stretch=(c == "what"))
         self.tree.grid(row=0, column=0, columnspan=6, sticky="nsew", **pad)
         sb = ttk.Scrollbar(self, orient="vertical", command=self.tree.yview)
         sb.grid(row=0, column=6, sticky="ns")
@@ -348,56 +493,53 @@ class MainSequencePanel(ttk.LabelFrame):
         self.tree.tag_configure("active", background="#ffe08a")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._load_selected_into_editor())
         self.detail_var = tk.StringVar(value="")
-        ttk.Label(self, textvariable=self.detail_var, foreground="#555", wraplength=700).grid(
-            row=1, column=0, columnspan=7, sticky="w", **pad)
+        self.detail_lbl = ttk.Label(self, textvariable=self.detail_var, foreground="#555",
+                                    wraplength=600)
+        self.detail_lbl.grid(row=1, column=0, columnspan=7, sticky="w", **pad)
 
-        # --- editor
-        ed = ttk.Frame(self)
-        ed.grid(row=2, column=0, columnspan=7, sticky="w", **pad)
+        # --- row buttons (two rows: they fit in half the screen)
+        rb = ttk.Frame(self)
+        rb.grid(row=2, column=0, columnspan=7, sticky="w", **pad)
+        self.b_rm = ttk.Button(rb, text="Remove", command=self.remove_row)
+        self.b_up = ttk.Button(rb, text="Earlier step", command=lambda: self.shift_row(-1))
+        self.b_dn = ttk.Button(rb, text="Later step", command=lambda: self.shift_row(1))
+        self.b_ren = ttk.Button(rb, text="Renumber", command=self.renumber)
+        self.b_clr = ttk.Button(rb, text="Clear", command=self.clear)
+        self.b_save = ttk.Button(rb, text="Save CSV…", command=self.save_csv)
+        self.b_load = ttk.Button(rb, text="Load CSV…", command=self.load_csv)
+        self.b_check = ttk.Button(rb, text="Check", command=self.check)
+        for i, b in enumerate((self.b_rm, self.b_up, self.b_dn, self.b_ren, self.b_clr,
+                               self.b_save, self.b_load, self.b_check)):
+            b.grid(row=i // 5, column=i % 5, sticky="ew", padx=2, pady=1)
+
+        # --- editor of the selected row, and WAIT / PAUSE / HOME_ALL
+        ed = ttk.LabelFrame(self, text="Selected row  ·  WAIT / PAUSE / HOME_ALL", padding=4)
+        ed.grid(row=3, column=0, columnspan=7, sticky="ew", **pad)
         self.step_var = tk.StringVar(value="1")
         self.action_var = tk.StringVar(value="RUN")
         self.file_var = tk.StringVar(value="")
         self.value_var = tk.StringVar(value="1")
         self.msg_var = tk.StringVar(value="")
-        for col, text in enumerate(("Step", "Action", "Sequence (gui/sequences/)", "",
-                                    "Repeat × / ms", "Message (PAUSE)")):
+        for col, text in enumerate(("Step", "Action", "Repeat × / ms", "Message (PAUSE)")):
             ttk.Label(ed, text=text).grid(row=0, column=col, sticky="w")
         self.step_spin = ttk.Spinbox(ed, from_=1, to=MAX_STEP, textvariable=self.step_var, width=5)
         self.step_spin.grid(row=1, column=0, **pad)
         self.action_box = ttk.Combobox(ed, textvariable=self.action_var, values=MAIN_ACTIONS,
                                        state="readonly", width=10)
         self.action_box.grid(row=1, column=1, **pad)
-        self.file_box = ttk.Combobox(ed, textvariable=self.file_var, state="readonly", width=52)
-        self.file_box.grid(row=1, column=2, **pad)
-        self.b_refresh = ttk.Button(ed, text="⟳", width=3, command=self.refresh_files)
-        self.b_refresh.grid(row=1, column=3)
         self.value_entry = ttk.Entry(ed, textvariable=self.value_var, width=9)
-        self.value_entry.grid(row=1, column=4, **pad)
-        self.msg_entry = ttk.Entry(ed, textvariable=self.msg_var, width=30)
-        self.msg_entry.grid(row=1, column=5, **pad)
+        self.value_entry.grid(row=1, column=2, **pad)
+        self.msg_entry = ttk.Entry(ed, textvariable=self.msg_var, width=26)
+        self.msg_entry.grid(row=1, column=3, **pad)
+        self.file_lbl = ttk.Label(ed, text="", foreground="#2a6099")
+        self.file_lbl.grid(row=2, column=0, columnspan=4, sticky="w", padx=3)
         self.action_box.bind("<<ComboboxSelected>>", lambda e: self._editor_state())
-        self.file_box.bind("<<ComboboxSelected>>", lambda e: self._show_file_detail(self.file_var.get()))
         bf = ttk.Frame(ed)
-        bf.grid(row=2, column=0, columnspan=6, sticky="w")
+        bf.grid(row=3, column=0, columnspan=4, sticky="w")
         self.b_add = ttk.Button(bf, text="Add to step", command=self.add_row)
         self.b_ins = ttk.Button(bf, text="Insert as new step", command=self.insert_step)
         self.b_upd = ttk.Button(bf, text="Update row", command=self.update_row)
         for b in (self.b_add, self.b_ins, self.b_upd):
-            b.pack(side="left", padx=2)
-
-        # --- row buttons
-        rb = ttk.Frame(self)
-        rb.grid(row=3, column=0, columnspan=7, sticky="w", **pad)
-        self.b_rm = ttk.Button(rb, text="Remove", command=self.remove_row)
-        self.b_up = ttk.Button(rb, text="▲ Earlier step", command=lambda: self.shift_row(-1))
-        self.b_dn = ttk.Button(rb, text="▼ Later step", command=lambda: self.shift_row(1))
-        self.b_ren = ttk.Button(rb, text="Renumber", command=self.renumber)
-        self.b_clr = ttk.Button(rb, text="Clear", command=self.clear)
-        self.b_save = ttk.Button(rb, text="Save CSV…", command=self.save_csv)
-        self.b_load = ttk.Button(rb, text="Load CSV…", command=self.load_csv)
-        self.b_check = ttk.Button(rb, text="✔ Check", command=self.check)
-        for b in (self.b_rm, self.b_up, self.b_dn, self.b_ren, self.b_clr, self.b_save,
-                  self.b_load, self.b_check):
             b.pack(side="left", padx=2)
 
         # --- run
@@ -416,33 +558,87 @@ class MainSequencePanel(ttk.LabelFrame):
                                 font=("Segoe UI", 11, "bold"), activebackground="#c9302c")
         self.b_stop.pack(side="left", padx=2)
         self.status_var = tk.StringVar(value="")
-        ttk.Label(self, textvariable=self.status_var, foreground="#555", wraplength=760,
+        ttk.Label(self, textvariable=self.status_var, foreground="#555", wraplength=600,
                   justify="left").grid(row=5, column=0, columnspan=7, sticky="w", **pad)
-        ttk.Label(self, text="RUN = a sequence saved with Save CSV on its page.  Sequences in the "
-                             "same step run at the same time and must use different axes.  "
-                             "PAUSE waits for Continue.  HOME_ALL homes every axis (Z first).",
-                  foreground="#777", wraplength=760, justify="left").grid(
+        ttk.Label(self, text="Choose sequences on the right (Sequence selection). Same step = "
+                             "at the same time (different axes only). PAUSE waits for Continue; "
+                             "HOME_ALL homes every axis.",
+                  foreground="#777", wraplength=600, justify="left").grid(
             row=6, column=0, columnspan=7, sticky="w", **pad)
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
 
-        self.edit_controls = [self.step_spin, self.action_box, self.file_box, self.b_refresh,
-                              self.value_entry, self.msg_entry, self.b_add, self.b_ins, self.b_upd,
-                              self.b_rm, self.b_up, self.b_dn, self.b_ren, self.b_clr, self.b_load,
-                              self.b_check, self.repeat_spin]
-        self.refresh_files()
+        self.edit_controls = [self.step_spin, self.action_box, self.value_entry, self.msg_entry,
+                              self.b_add, self.b_ins, self.b_upd, self.b_rm, self.b_up, self.b_dn,
+                              self.b_ren, self.b_clr, self.b_load, self.b_check, self.repeat_spin]
+        self.library = None                      # SequenceLibrary (right half), set by the page
+        self._editor_state()
+
+    # ------------------------------------------------------------- from the library
+    def add_file(self, name, repeat, parallel=False):
+        """Add a saved sequence to the queue: a new step at the end, or (parallel) into the
+        step of the selected row, if it uses other axes than what runs there."""
+        if self.runner and self.runner.running:
+            messagebox.showwarning("Main Control", "Main Control is running: wait or Stop.")
+            return False
+        try:
+            row = check_main_row(dict(step=1, action="RUN", file=name, value=repeat))
+            sub = load_sub(self.app, row["file"])
+        except ValueError as exc:
+            messagebox.showwarning("Add to queue", str(exc))
+            return False
+        if parallel:
+            i = self._selected_index()
+            if i is None:
+                messagebox.showinfo("Add to selected step", "Select a row in the queue (left) "
+                                                            "first: the sequence joins its step.")
+                return False
+            step = self.rows[i]["step"]
+            mine = used_names(sub)
+            for r in self.rows:
+                if r["step"] != step:
+                    continue
+                if r["action"] == "HOME_ALL":
+                    messagebox.showwarning("Add to selected step", f"Step {step} is HOME_ALL: "
+                                           "it must be alone in its step.")
+                    return False
+                if r["action"] == "RUN":
+                    try:
+                        both = mine & used_names(load_sub(self.app, r["file"]))
+                    except ValueError:
+                        both = set()
+                    if both:
+                        messagebox.showwarning(
+                            "Add to selected step",
+                            f"Not at the same time: {', '.join(sorted(both))} is used by "
+                            f"{r['file']} too (step {step}). Add it as a new step instead.")
+                        return False
+            row["step"] = step
+        else:
+            row["step"] = self._next_step()
+        self._set_rows(self.rows + [row], select_row=row)
+        self.status_var.set(f"Added {name} × {row['value']} as step {row['step']}"
+                            + (" (at the same time)" if parallel else ""))
+        return True
+
+    def open_file(self, path):
+        """Replace the queue by a saved Main Control file (asks first if it isn't empty)."""
+        if self.rows and not messagebox.askyesno(
+                "Open in queue", f"Replace the {len(self.rows)} rows in the queue by "
+                                 f"{os.path.basename(path)}?"):
+            return
+        self.load_csv(path)
 
     # ------------------------------------------------------------- editor
     def refresh_files(self):
-        files = list_sequence_files()
-        self.file_box.configure(values=files)
-        if self.file_var.get() not in files:
-            self.file_var.set(files[0] if files else "")
-        self._editor_state()
+        if self.library:
+            self.library.refresh()
 
     def _editor_state(self):
         act = self.action_var.get()
-        self.file_box.configure(state="readonly" if act == "RUN" else "disabled")
+        self.file_lbl.configure(text=f"Sequence: {self.file_var.get()}" if act == "RUN"
+                                and self.file_var.get() else
+                                "RUN: pick the sequence on the right" if act == "RUN" else "")
         self.value_entry.configure(state="normal" if act in ("RUN", "WAIT") else "disabled")
         self.msg_entry.configure(state="normal" if act == "PAUSE" else "disabled")
         if act == "RUN" and not self.value_var.get().strip():
@@ -694,7 +890,7 @@ class MainSequencePanel(ttk.LabelFrame):
 
     def _set_editing(self, on):
         for w in self.edit_controls:
-            if w in (self.action_box, self.file_box):
+            if w is self.action_box:
                 w.configure(state="readonly" if on else "disabled")
             else:
                 w.configure(state="normal" if on else "disabled")

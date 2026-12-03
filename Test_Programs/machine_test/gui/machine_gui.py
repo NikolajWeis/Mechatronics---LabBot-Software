@@ -45,7 +45,7 @@ from lid_panel import LidPanel
 from rod_panel import RodPanel
 from axis_panel import AxisPanel
 from link import SerialLink, SimLink
-from main_sequence import MainSequencePanel
+from main_sequence import MainSequencePanel, SequenceLibrary
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
 from positions import PositionStore, replace_file
@@ -217,12 +217,15 @@ class MachineGUI:
             self.nb.add(page, text=f"  {title}  ")
             self.page_keys.append(key)
             if not axes:                                  # Main Control: sequence of sequences
+                # two halves: the queue (Main Control) | sequence selection (by page)
                 top = ttk.Frame(page)
                 top.grid(row=0, column=0, sticky="w", padx=4, pady=(4, 0))
                 self._home_all_button(top, key)
                 self.main_panel = MainSequencePanel(page, self)
                 self.main_panel.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
-                page.columnconfigure(0, weight=1)
+                self.seq_library = SequenceLibrary(page, self, self.main_panel)
+                self.seq_library.grid(row=0, column=1, rowspan=2, sticky="nsew", padx=4, pady=4)
+                page.columnconfigure((0, 1), weight=1, uniform="half")
                 page.rowconfigure(1, weight=1)
                 continue
             # three equal columns: controls | sequence | positions (1/3 of the width each)

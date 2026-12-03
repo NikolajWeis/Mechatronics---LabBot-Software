@@ -699,9 +699,27 @@ step rules:
 - rows with the **same step number start at the same time**;
 - the next step starts when every row of the current step has finished.
 
+**Layout (2026-12-03): two halves.**
+- **Left: the queue** (the Main Control sequence): the table, Remove / Earlier step
+  / Later step / Renumber / Clear / Save CSV / Load CSV / Check, the editor of the
+  selected row (step, repeat) and WAIT / PAUSE / HOME_ALL, then Repeat × and Run /
+  Stop.
+- **Right: Sequence selection**, one tab per page (Gantry & toolhead, Tray carrier
+  & collector, Shakers, Pump & TubeOpener) like the Positions tab, each a tree of
+  that page's folder with its sub-folders. Select a sequence: it shows its steps
+  and the axes it uses. Then:
+  - **Add to queue** (or double-click): a new step at the end, with **Repeat ×**;
+  - **Add to selected step**: into the step of the row selected in the queue, so
+    it runs at the same time (refused if both use the same axis).
+  - The tab **Saved Main Control** lists the saved queues: **Open in queue**
+    replaces the queue (it asks first).
+- Selecting a sequence also puts it in the editor, so **Update row** swaps the
+  sequence of the selected row. The lists refresh when the page is shown (a CSV
+  just saved on a page is there), or with **Refresh**.
+
 | Action | Sequence / message | Repeat / ms | What it does |
 |---|---|---|---|
-| `RUN` | a file from `gui/sequences/` or one of its folders (dropdown, **⟳** refreshes it) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
+| `RUN` | a file from `gui/sequences/` or one of its folders (picked on the right) | repeat ×n (default 1) | runs that saved sequence, exactly as on its page |
 | `WAIT` | – | ms | pause |
 | `PAUSE` | the message, e.g. *Load the tubes* | – | shows the message with **▶ Continue** and **■ Stop**, and waits for a person |
 | `HOME_ALL` | – | – | homes **every** axis (Z1+Z2 together, then X+Y together, then pump, carrier, collector, tube shaker, excenter shaker) at each panel's Home speed. It must be **alone in its step** |
