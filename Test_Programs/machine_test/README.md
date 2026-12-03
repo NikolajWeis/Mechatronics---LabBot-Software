@@ -361,7 +361,8 @@ entries and values are never changed.
 **Gantry positions.**
 - **Points:** a table with one name per row and a value for **X, Y, Z1 and Z2**
   (mm). The defaults are:
-  - TubeShaker tube position, ExcenterShaker tube position;
+  - TubeShaker tube position, TubeOpener tube position;
+  - ExcenterShaker tube position, ExcenterShaker pipette position;
   - Pipette dismount position 1/2;
   - Buffer (CD2) solution pipette position;
   - Camera tube mounting position, Camera pipetting position, Camera pipette
@@ -372,9 +373,25 @@ entries and values are never changed.
   it takes only the **ticked** axes, so you can update one coordinate and keep the
   others. **← now** next to an axis takes (and saves) just that axis. Or type the
   values and press **Save**. Leave a value empty if the point doesn't use that axis.
-- **Numbered groups:** **Tray tube position 1–36**, **Pipette tip 1–96** and
+
+  **Entry / leave of a point** (the box right of the card, and the *In / out*
+  column of the list): like the tray tubes (below), a point can have an **entry**
+  and a **leave** point = the point + an offset per axis. Defaults (user,
+  2026-12-03): the 45° approach, the gripper from the right, the pipette from the
+  left:
+  - **entry X +30, Z2 −30:** TubeShaker tube position, TubeOpener tube position,
+    Camera tube mounting position, Centrifuge mounting position (that one also
+    has **leave X −30, Z2 −30**);
+  - **entry X −30, Z1 −30:** ExcenterShaker pipette position, Buffer (CD2)
+    solution pipette position.
+
+  Change them and press **Save offsets**; empty all of them = no entry / leave.
+  Any point can get one. Names: `Centrifuge mounting position entry` / `... leave`.
+- **Numbered groups:** **Tray tube position 1–36**, **Pipette tip tray 1**
+  (tips **1–96**), **Pipette tip tray 2** (tips **97–192**; two 8 × 12 plates) and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a
-  row; the defaults 6 / 8 / 8 are guesses, so check them). You teach **3 numbers
+  row: 6 / 8 / 8 / 8; the tips are 8 per row, user 2026-12-03). Tray 2 teaches
+  97, 98 and 105 (and 192, 191, 184 for the other corner). You teach **3 numbers
   in one corner**:
   1. number 1;
   2. number 2;
@@ -404,20 +421,21 @@ entries and values are never changed.
   stored **per axis**: correcting only Z2 keeps X and Y calculated. The values in
   the card can also be typed and saved with **Save**. **Remove correction** goes
   back to the calculation.
-- **Entry / leave points** (box under the card). A tube can only go into and out
+- **Entry / leave points** (box right of the card). A tube can only go into and out
   of the tray at **45°**, otherwise the toolhead hits something. So each group can
   have an **entry** and a **leave** point, calculated from every number's own
   position (the grip point) plus an **offset per axis**, the same for the whole
   group:
   - **Tray tube position** (default): **entry** = X **+30**, Z2 **−30** (30 mm to
     the right and 30 mm up); **leave** = X **−30**, Z2 **−30** (left and up).
+  - **Pipette tip tray 1 / 2** (default): **entry** = X **−30**, Z1 **−30** (the
+    pipette's 45°, the other way).
   - Change the offsets and press **Save offsets** (empty = the same as the
     number). The line under each row shows the point of the selected number.
   - **Go to entry / Go to leave** moves the ticked axes there, to check it.
   - The names are `Tray tube position 17 entry` and `Tray tube position 17 leave`.
     They follow the number: re-teach the tube and its entry / leave move with it.
-  - Groups whose offsets are all empty (Pipette tip, Final tray) have no entry /
-    leave names.
+  - Groups whose offsets are all empty (Final tray) have no entry / leave names.
 - **Ticked axes:** *Go to (ticked)* moves only the ticked axes, and *Use current*
   takes only the ticked axes. By default that's X and Y only, so lower Z yourself.
   **← now** next to an axis takes just that axis.
@@ -432,12 +450,19 @@ entries and values are never changed.
 3. **Add to step** adds one `GOTO` row **per ticked axis** in the same step, so
    they move together. Lower Z in the next step with another row.
 
-In the CSV the position is the full name, for example `Pipette tip 17`.
+In the CSV the position is the full name, for example `Pipette tip tray 2 105` or
+`Pipette tip tray 2 105 entry`. (The old empty group "Pipette tip" is removed when
+the file is loaded; if anything was taught in it, it stays.)
+
+**Keys on the Positions tab** work everywhere on it: in the lists the arrows jog
+(they don't move the selection), and in a value field the letter keys jog / act
+(the fields only take numbers; the arrows still move the cursor there).
 
 **Picking a tube** (`gantry_toolhead/pick_tube_1_test_v3.csv`): home Z1+Z2 and
 open the gripper → home X+Y → X+Y to *tube 1 entry* (`sync 16`) → Z2 down to
 *tube 1 entry* → X+Z2 to *tube 1* (`sync 6`, 45°) → close the gripper → X+Z2 to
-*tube 1 leave* (`sync 6`, 45° up). For another tube, change the number.
+*tube 1 leave* (`sync 6`, 45° up). For another tube, change the number. `v4` is the
+same with one lead per step (Y 16, X 6) and the other axis following.
 
 A `GOTO` row can pick one of these in the **Position (GOTO)** dropdown instead
 of a number. Choose **Manual** to type a number as before.
@@ -469,18 +494,25 @@ Untick **auto** to type a speed for that one row. Like the positions, auto
 speeds are looked up when the row runs. The table shows e.g. `auto 775`.
 `positions.json` also stores the defaults.
 
-**Arrive together (sync).** In the box next to **auto**, **arrive together**
-makes all `sync` rows of one step **start and finish at the same moment**:
-- The axis that needs longest at its default speed sets the time, and the
-  others are slowed down to match.
-- The tool then moves in a **straight line**, e.g. the 45° tube approach (X and Z2
-  together). This is how the previous group's coordinated `MOVE` worked.
-- Our firmware runs at constant speed, so it's exact.
-- CSV speed: `sync`.
-- **With your own speed:** untick **auto** and type `sync 16` in the Speed field
-  (CSV speed `sync 16`). Then the axis with the longest move runs at 16 (mm/s on
-  the gantry) and the others are slowed down so all arrive together. Example:
-  `gantry_toolhead/pick_tube_1_test_v2.csv`.
+**Arrive together (sync).** All "arrive together" rows of one step **start and
+finish at the same moment**, so the tool moves in a **straight line** (e.g. the
+45° tube approach, X and Z2 together). Our firmware runs at constant speed, so
+it's exact.
+- **Gantry page:** tick **arrive together** next to the speed (MOVE / GOTO).
+  - **Type a speed in one row: it LEADS.** Its axis runs at that speed.
+  - **Leave the speed empty in the others: they FOLLOW.** Their speed is
+    calculated so they arrive at the same moment.
+  - The table shows it: `⇉ 16 lead`, `⇉ 8.175 calc`. The calculated values
+    assume the sequence runs from where the axes are now (HOME = 0).
+  - Several leads in one step: the one that needs longest sets the time, and the
+    others are slowed down (`⇉ 7.75 (lead 16)`).
+  - If a follower would go faster than the axis can (8000 steps/s), the whole
+    step is slowed down instead.
+  - No lead in the step: each row's default speed counts, as before.
+- Other pages: **arrive together** in the box next to **auto** (the default
+  speeds; no lead).
+- CSV speed: `sync` (follow / default) or `sync 16` (lead at 16 mm/s).
+  Example: `gantry_toolhead/pick_tube_1_test_v4.csv`.
 
 **Offset on a named position.** For a `GOTO` to a named position, the value box
 is an **offset**, e.g. *Tray tube position 1* **+14.142** mm.
@@ -580,7 +612,7 @@ previous group's calibrated positions.
 - **What it fills:**
   - Centrifuge mounting, Camera tube mounting, Pipette dismount 1, Buffer (CD2),
     and **Safe travel height** (Z1 0, Z2 28 mm);
-  - the **Pipette tip** group: first tip, +10 mm in Y, and +7.14 X / −6.86 Z1 per row
+  - the **Pipette tip tray 1** group: first tip, +10 mm in Y, and +7.14 X / −6.86 Z1 per row
     of the 45° rack.
 - **New points it adds:** Park, Tube opener (gripper / pipette), Old sample tray 1–3
   (gripper / pipette), Pipette tip tray 2.

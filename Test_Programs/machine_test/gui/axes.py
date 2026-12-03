@@ -154,7 +154,8 @@ def home_order_text(order):
 # (name, position, speed); speed None = the axis' default move speed below.
 # Gantry points and shaker/pump/opener names from the user (2026-12-01); values not set yet.
 GANTRY_POINTS = [
-    "TubeShaker tube position", "ExcenterShaker tube position",
+    "TubeShaker tube position", "TubeOpener tube position",
+    "ExcenterShaker tube position", "ExcenterShaker pipette position",
     "Pipette dismount position 1", "Pipette dismount position 2",
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
@@ -210,7 +211,7 @@ PREVIOUS_GROUP_POINTS = {
 # Their tip rack (tip_manager.py): first tip of tray 1, tips 10 mm apart in Y, each tip
 # deeper in the 45° rack +7.14 mm X / -6.86 mm Z1  ->  our "Pipette tip" group teach points.
 PREVIOUS_GROUP_TEACH = {
-    "Pipette tip": {"p1": {"X": 52.5, "Y": 184.5, "Z1": 124.5},
+    "Pipette tip tray 1": {"p1": {"X": 52.5, "Y": 184.5, "Z1": 124.5},
                     "p2": {"X": 52.5, "Y": 194.5, "Z1": 124.5},
                     "row2": {"X": 59.64, "Y": 184.5, "Z1": 117.64}},
 }
@@ -222,12 +223,34 @@ PREVIOUS_GROUP_TEACH = {
 # 30 mm left (X -30) and 30 mm up. The offsets are edited in Positions -> Numbered groups.
 APPROACH_KINDS = ("entry", "leave")
 
+# The 45° offsets (user, 2026-12-03): the gripper (Z2) comes in from the right (X +30) and
+# above, and leaves to the left; the pipette (Z1) is 45° the other way (X -30 and above).
+GRIP_ENTRY_45 = {"X": 30.0, "Z2": -30.0}
+GRIP_LEAVE_45 = {"X": -30.0, "Z2": -30.0}
+PIPETTE_ENTRY_45 = {"X": -30.0, "Z1": -30.0}
+
+# start = the first number (Pipette tip tray 2 is numbered 97-192: two 8 x 12 plates)
 DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6,
-                               approach={"entry": {"X": 30.0, "Z2": -30.0},
-                                         "leave": {"X": -30.0, "Z2": -30.0}}),
-    "Pipette tip": dict(count=96, per_row=8),
+                               approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45}),
+    "Pipette tip tray 1": dict(count=96, per_row=8, start=1,
+                               approach={"entry": PIPETTE_ENTRY_45}),
+    "Pipette tip tray 2": dict(count=96, per_row=8, start=97,
+                               approach={"entry": PIPETTE_ENTRY_45}),
     "Final tray position": dict(count=96, per_row=8),
+}
+# replaced groups: dropped from positions.json when nothing in them was taught
+OLD_GROUPS = ["Pipette tip"]
+
+# Entry / leave points of gantry POINTS: "<point> entry" = the point + these offsets (mm),
+# like the groups' (edited in Positions -> Points). Offered once per name.
+POINT_APPROACH = {
+    "TubeShaker tube position": {"entry": GRIP_ENTRY_45},
+    "TubeOpener tube position": {"entry": GRIP_ENTRY_45},
+    "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
+    "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45},
+    "ExcenterShaker pipette position": {"entry": PIPETTE_ENTRY_45},
+    "Buffer (CD2) solution pipette position": {"entry": PIPETTE_ENTRY_45},
 }
 
 # Default speeds for sequence rows whose speed is "auto" (empty). None = the axis panel's

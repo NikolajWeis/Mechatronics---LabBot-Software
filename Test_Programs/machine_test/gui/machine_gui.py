@@ -699,15 +699,26 @@ class MachineGUI:
         except (KeyError, tk.TclError):
             return True
 
+    def _on_positions_tab(self, w):
+        """True if the widget is on the Positions tab (its lists: arrows jog, not select)."""
+        pp = getattr(self, "positions_page", None)
+        return pp is not None and str(w).startswith(str(pp) + ".")
+
     def on_key_press(self, event):
         keysym = event.keysym.lower() if len(event.keysym) == 1 else event.keysym
         w = event.widget
         if self._key_elsewhere(w):
             return None
-        if isinstance(w, ttk.Treeview) and len(keysym) > 1:
+        on_pos = self._on_positions_tab(w)
+        if isinstance(w, ttk.Treeview) and len(keysym) > 1 and not on_pos:
             return None                               # arrows move the table selection
         if isinstance(w, (tk.Entry, ttk.Entry, ttk.Spinbox)):
-            if w not in self.jog_boxes or len(keysym) == 1:
+            # Positions tab: its fields only take numbers, so a letter key there is a jog /
+            # one-press key (clicking a value field must not switch the keys off); the
+            # arrows still move the cursor in the field
+            if on_pos and len(keysym) == 1:
+                pass
+            elif w not in self.jog_boxes or len(keysym) == 1:
                 return None                           # typing in a field
         if not self.link:
             return None
@@ -715,8 +726,9 @@ class MachineGUI:
         target = self._key_target(keysym)
         if action is None and target is None:
             return None
-        if w in self.jog_boxes:
-            self.root.focus_set()
+        if w in self.jog_boxes or (on_pos and isinstance(
+                w, (tk.Entry, ttk.Entry, ttk.Spinbox, ttk.Treeview))):
+            self.root.focus_set()                     # the next keys (arrows too) jog as well
         if action is not None:
             # held key: Windows repeats the press, Linux repeats press + release; only the
             # first press counts, and a release is final after a short pause

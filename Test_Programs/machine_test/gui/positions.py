@@ -7,12 +7,15 @@ PositionStore    saved in gui/positions.json (created from DEFAULT_POSITIONS and
                               (a servo, e.g. TUBE: the position is an angle in degrees)
                    defaults   axis -> {"home_speed", "move_speed"} (+ "collect_speed" =
                               "Wait -> collect" for COLLECT_SPEED_AXES)
-                   groups     gantry grids ("Pipette tip" 1-96): number 1, number 2 and the
+                   groups     gantry grids ("Pipette tip tray 1" 1-96, tray 2 97-192: "start"
+                              = the first number): number 1, number 2 and the
                               first of row 2 are taught (p1/p2/row2), optionally also the
                               opposite corner (q1/q2/qrow: last, last - 1, last of the row
                               above); the rest is a best-fit grid through them;
                               "fix" = numbers corrected by hand (per axis)
                    seeded     default names already offered (a removed one stays removed)
+                   point_approach  gantry point -> {"entry"/"leave": {axis: offset mm}}:
+                              "<point> entry" = the point + the offsets (groups: "approach")
                  Sequence rows look these up when they RUN: a GOTO / SERVO to a name
                  ("Pipette tip 17" for a group), and any MOVE / GOTO / HOME row whose speed
                  is "auto" (empty).
@@ -28,6 +31,7 @@ from tkinter import messagebox, ttk
 
 import units
 from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
+                  OLD_GROUPS, POINT_APPROACH,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -71,6 +75,7 @@ class PositionStore:
         self.defaults: dict[str, dict] = {}            # axis -> {"home_speed", "move_speed"}
         self.groups: dict[str, dict] = {}              # gantry grids, see DEFAULT_GROUPS
         self.seeded: dict[str, list] = {}              # default names already offered per axis
+        self.point_approach: dict[str, dict] = {}      # gantry point -> entry / leave offsets
         self.newly_seeded: set = set()                 # (axis, name) added in this load
         self.listeners = []
         self.load()
@@ -81,6 +86,8 @@ class PositionStore:
         self.defaults = {ax: dict(d) for ax, d in DEFAULT_SEQ_SPEEDS.items()}
         self.groups = {}
         self.seeded = {}
+        self.point_approach = {}
+        file_pa = {}
         src = self.path if os.path.exists(self.path) else self.example
         raw = None
         try:
@@ -103,6 +110,7 @@ class PositionStore:
                         {k: d.get(k) for k in SPEED_KINDS if k in d})
                 for name, g in raw.get("groups", {}).items():
                     self.groups[name] = self._clean_group(name, g)
+                file_pa = raw.get("point_approach", {}) or {}
                 # old file without "seeded": the names it has count as offered already
                 self.seeded = {ax: list(v) for ax, v in raw.get("seeded", {}).items()}
                 if "seeded" not in raw:
@@ -123,6 +131,17 @@ class PositionStore:
         for name, g in DEFAULT_GROUPS.items():
             if name not in self.groups:
                 self.groups[name] = self._clean_group(name, g)
+        for name in OLD_GROUPS:                        # replaced: drop it if nothing was taught
+            g = self.groups.get(name)
+            if g and name not in DEFAULT_GROUPS and not g["fix"] and not any(
+                    v is not None for k in TEACH_KEYS for v in g[k].values()):
+                del self.groups[name]
+        # entry / leave offsets of points: the file's, else the defaults (a point whose
+        # offsets were all cleared keeps them cleared)
+        for name, kinds in {**POINT_APPROACH, **file_pa}.items():
+            src_k = file_pa.get(name, kinds) if isinstance(file_pa.get(name, kinds), dict) else {}
+            self.point_approach[name] = {k: {ax: (src_k.get(k) or {}).get(ax) for ax in GANTRY_AXES}
+                                         for k in APPROACH_KINDS}
 
     def _to_mm(self, file_units):
         """Gantry axes are stored in mm (and mm/s) since 2026-12-02. Values from a file that
@@ -148,7 +167,8 @@ class PositionStore:
     def _clean_group(name, g):
         dflt = DEFAULT_GROUPS.get(name, {})
         out = dict(count=int(g.get("count", dflt.get("count", 1))),
-                   per_row=max(1, int(g.get("per_row", dflt.get("per_row", 1)))))
+                   per_row=max(1, int(g.get("per_row", dflt.get("per_row", 1)))),
+                   start=max(1, int(g.get("start", dflt.get("start", 1)))))
         for key in TEACH_KEYS:
             out[key] = {ax: g.get(key, {}).get(ax) for ax in GANTRY_AXES}
         out["fix"] = {str(k): {ax: v.get(ax) for ax in GANTRY_AXES}
@@ -165,6 +185,7 @@ class PositionStore:
                "defaults": self.defaults,
                "groups": self.groups,
                "seeded": self.seeded,
+               "point_approach": self.point_approach,
                "units": {ax: "mm" for ax in STEPS_PER_MM}}      # gantry values are mm(/s)
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
@@ -192,8 +213,34 @@ class PositionStore:
         """'Pipette tip 17' -> ('Pipette tip', 17) if that group and number exist, else None."""
         head, _, num = str(name).rpartition(" ")
         g = self.groups.get(head)
-        if g and num.isdigit() and 1 <= int(num) <= g["count"]:
+        if g and num.isdigit() and g["start"] <= int(num) < g["start"] + g["count"]:
             return head, int(num)
+        return None
+
+    def numbers(self, group):
+        """range of a group's numbers (Pipette tip tray 2: 97..192)."""
+        g = self.groups[group]
+        return range(g["start"], g["start"] + g["count"])
+
+    # ---- entry / leave of gantry POINTS
+    def point_kinds(self, name):
+        """The entry / leave kinds a gantry point has (any offset set)."""
+        pa = self.point_approach.get(name, {})
+        return [k for k in APPROACH_KINDS if any(v is not None for v in pa.get(k, {}).values())]
+
+    def set_point_approach(self, name, kind, values: dict):
+        self.point_approach.setdefault(name, {k: {ax: None for ax in GANTRY_AXES}
+                                              for k in APPROACH_KINDS})
+        self.point_approach[name][kind] = {ax: values.get(ax) for ax in GANTRY_AXES}
+        self.changed()
+
+    def _split_point(self, axis, name):
+        """'Centrifuge mounting position entry' -> ('Centrifuge mounting position', 'entry')
+        if that gantry point has that kind, else None."""
+        head, _, last = str(name).rpartition(" ")
+        if last in APPROACH_KINDS and axis in GANTRY_AXES and self.has_simple(axis, head) \
+                and last in self.point_kinds(head):
+            return head, last
         return None
 
     def split_name(self, name):
@@ -230,7 +277,7 @@ class PositionStore:
         return base if off is None else round(base + off, 3)
 
     def has(self, axis, name):
-        if self.has_simple(axis, name):
+        if self.has_simple(axis, name) or self._split_point(axis, name):
             return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
 
@@ -245,6 +292,11 @@ class PositionStore:
         e = self._entry(axis, name)
         if e:
             return e[1]
+        sp = self._split_point(axis, name)
+        if sp:                                         # a point's entry / leave
+            base = self._entry(axis, sp[0])[1]
+            off = self.point_approach[sp[0]][sp[1]].get(axis)
+            return None if base is None else (base if off is None else round(base + off, 3))
         sg = self.split_name(name) if axis in GANTRY_AXES else None
         if not sg:
             return None
@@ -267,7 +319,7 @@ class PositionStore:
     def add(self, axis, name, pos, speed=None):
         if self.has(axis, name):
             raise ValueError(f"'{name}' already exists for {axis}")
-        if self.split_name(name) or name in self.groups:
+        if self.split_name(name) or name in self.groups or self._split_point(axis, name):
             raise ValueError(f"'{name}' clashes with a numbered group name")
         self.data.setdefault(axis, []).append([name, pos, speed])
         self.changed()
@@ -298,7 +350,7 @@ class PositionStore:
         if fit is None:
             return None
         a, b, d, cols, rows = fit
-        row, col = divmod(n - 1, g["per_row"])
+        row, col = divmod(n - g["start"], g["per_row"])
         if (b is None and col not in cols) or (d is None and row not in rows):
             return None                            # that direction isn't taught yet
         v = a + (b or 0) * col + (d or 0) * row
@@ -311,7 +363,7 @@ class PositionStore:
         for key, num in self.teach_map(group).items():
             v = g[key].get(axis)
             if v is not None:
-                row, col = divmod(num - 1, g["per_row"])
+                row, col = divmod(num - g["start"], g["per_row"])
                 pts.append((col, row, float(v)))
         return pts
 
@@ -361,14 +413,15 @@ class PositionStore:
 
     def teach_map(self, group):
         """{teach key: number}. Corner A: 1, 2, per_row + 1. Corner B: count, count - 1,
-        count - per_row. A number that is already a teach number (a small group) is used once."""
+        count - per_row (all + start - 1: tray 2 = 97, 98, 105 ...). A number that is
+        already a teach number (a small group) is used once."""
         g = self.groups[group]
-        c, n = g["per_row"], g["count"]
+        c, n, s0 = g["per_row"], g["count"], g["start"] - 1
         out, used = {}, set()
         for key, num in (("p1", 1), ("p2", 2), ("row2", c + 1),
                          ("q1", n), ("q2", n - 1), ("qrow", n - c)):
             if 1 <= num <= n and num not in used:
-                out[key] = num
+                out[key] = num + s0
                 used.add(num)
         return out
 
