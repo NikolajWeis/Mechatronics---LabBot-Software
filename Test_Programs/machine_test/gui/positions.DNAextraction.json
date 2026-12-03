@@ -62,12 +62,12 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": 267.64,
+        "pos": 260.89,
         "speed": null
       },
       {
         "name": "Pipette dismount position 1",
-        "pos": null,
+        "pos": 92.0,
         "speed": null
       },
       {
@@ -77,12 +77,12 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": null,
+        "pos": 576.0,
         "speed": null
       },
       {
         "name": "Camera tube mounting position",
-        "pos": null,
+        "pos": 528.0,
         "speed": null
       },
       {
@@ -97,7 +97,7 @@
       },
       {
         "name": "Centrifuge mounting position",
-        "pos": null,
+        "pos": 539.0,
         "speed": null
       },
       {
@@ -107,12 +107,27 @@
       },
       {
         "name": "TubeOpener tube position",
-        "pos": null,
+        "pos": 416.58,
         "speed": null
       },
       {
         "name": "ExcenterShaker pipette position",
-        "pos": null,
+        "pos": 260.89,
+        "speed": null
+      },
+      {
+        "name": "Park",
+        "pos": 300.0,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (gripper)",
+        "pos": 416.0,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (pipette)",
+        "pos": 538.0,
         "speed": null
       }
     ],
@@ -124,12 +139,12 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": 40.19,
+        "pos": 42.93,
         "speed": null
       },
       {
         "name": "Pipette dismount position 1",
-        "pos": null,
+        "pos": 335.5,
         "speed": null
       },
       {
@@ -139,12 +154,12 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": null,
+        "pos": 228.0,
         "speed": null
       },
       {
         "name": "Camera tube mounting position",
-        "pos": null,
+        "pos": 279.5,
         "speed": null
       },
       {
@@ -159,7 +174,7 @@
       },
       {
         "name": "Centrifuge mounting position",
-        "pos": null,
+        "pos": 81.0,
         "speed": null
       },
       {
@@ -169,12 +184,27 @@
       },
       {
         "name": "TubeOpener tube position",
-        "pos": null,
+        "pos": 322.42,
         "speed": null
       },
       {
         "name": "ExcenterShaker pipette position",
-        "pos": null,
+        "pos": 42.93,
+        "speed": null
+      },
+      {
+        "name": "Park",
+        "pos": 300.0,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (gripper)",
+        "pos": 326.0,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (pipette)",
+        "pos": 326.0,
         "speed": null
       }
     ],
@@ -186,12 +216,12 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": 150.548,
+        "pos": 146.873,
         "speed": null
       },
       {
         "name": "Pipette dismount position 1",
-        "pos": null,
+        "pos": 96.0,
         "speed": null
       },
       {
@@ -201,7 +231,7 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": null,
+        "pos": 129.0,
         "speed": null
       },
       {
@@ -226,17 +256,32 @@
       },
       {
         "name": "Safe travel height",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
         "name": "TubeOpener tube position",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
         "name": "ExcenterShaker pipette position",
+        "pos": 146.873,
+        "speed": null
+      },
+      {
+        "name": "Park",
         "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (gripper)",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (pipette)",
+        "pos": 69.0,
         "speed": null
       }
     ],
@@ -248,7 +293,7 @@
       },
       {
         "name": "ExcenterShaker tube position",
-        "pos": 0.035,
+        "pos": 0.06,
         "speed": null
       },
       {
@@ -268,7 +313,7 @@
       },
       {
         "name": "Camera tube mounting position",
-        "pos": null,
+        "pos": 95.0,
         "speed": null
       },
       {
@@ -283,21 +328,36 @@
       },
       {
         "name": "Centrifuge mounting position",
-        "pos": null,
+        "pos": 107.5,
         "speed": null
       },
       {
         "name": "Safe travel height",
-        "pos": null,
+        "pos": 28.0,
         "speed": null
       },
       {
         "name": "TubeOpener tube position",
-        "pos": null,
+        "pos": 103.35,
         "speed": null
       },
       {
         "name": "ExcenterShaker pipette position",
+        "pos": 0.0,
+        "speed": null
+      },
+      {
+        "name": "Park",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (gripper)",
+        "pos": 104.0,
+        "speed": null
+      },
+      {
+        "name": "Tube opener (pipette)",
         "pos": null,
         "speed": null
       }
@@ -357,13 +417,18 @@
     ],
     "GRIP": [
       {
-        "name": "Gripper Open",
+        "name": "Closed",
+        "pos": 66,
+        "speed": null
+      },
+      {
+        "name": "Open",
         "pos": 60,
         "speed": null
       },
       {
-        "name": "Gripper Closed",
-        "pos": 66,
+        "name": "Wide open",
+        "pos": 55,
         "speed": null
       }
     ]
@@ -420,7 +485,7 @@
         "Z2": 68.812
       },
       "p2": {
-        "X": null,
+        "X": 162.18,
         "Y": 340.19,
         "Z1": 0.0,
         "Z2": 68.812
@@ -550,21 +615,21 @@
       "per_row": 8,
       "start": 1,
       "p1": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 52.5,
+        "Y": 184.5,
+        "Z1": 124.5,
         "Z2": null
       },
       "p2": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 52.5,
+        "Y": 194.5,
+        "Z1": 124.5,
         "Z2": null
       },
       "row2": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 59.64,
+        "Y": 184.5,
+        "Z1": 117.64,
         "Z2": null
       },
       "q1": {
@@ -771,8 +836,9 @@
       "TubeOpener Load / unload"
     ],
     "GRIP": [
-      "Gripper Open",
-      "Gripper Closed"
+      "Open",
+      "Closed",
+      "Wide open"
     ]
   },
   "point_approach": {
@@ -804,10 +870,10 @@
     },
     "TubeOpener tube position": {
       "entry": {
-        "X": 30.0,
-        "Y": null,
+        "X": null,
+        "Y": -30.0,
         "Z1": null,
-        "Z2": -30.0
+        "Z2": null
       },
       "leave": {
         "X": null,
@@ -936,7 +1002,7 @@
       "entry": {
         "X": -30.0,
         "Y": null,
-        "Z1": -30.0,
+        "Z1": -50.0,
         "Z2": null
       },
       "leave": {
