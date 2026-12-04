@@ -430,8 +430,13 @@ version from git**, and if it says *"New firmware …"*, press **Upload**.
 The launcher's **Send sequences to GitHub** button sends the sequences you saved
 on the Pi (`gui/sequences/`, including `main/`) to GitHub. The laptop then gets
 them with a pull.
-- **Only the sequence files are sent.** If any **code** file was changed on the
-  Pi, the button refuses and lists the file.
+- **Only the sequence files are sent.** A **code** file changed on the Pi doesn't
+  stop the send: it's listed in the confirmation and stays on the Pi.
+- It saves (commits) your sequences **first**, then puts them on top of GitHub's
+  newest version, then sends. So it also works when the laptop changed other
+  lines of the same files. It stops only when the **same lines** were changed on
+  both machines, and then it names the file. Nothing is lost: the commit stays on
+  the Pi.
 - It also sends a **copy** of the Pi's positions as
   `gui/positions.<pi-name>.json`, for example `positions.raspberrypi.json`. The
   live `positions.json` stays local on every machine. To use the Pi's values on
@@ -473,8 +478,9 @@ confirmation. The log ends with ✔ `Sent: Sequences from …`.
 - ❌ *"this machine's key has no write access"*: step 8.1 isn't done, or write
   access wasn't ticked. The commit is kept on the Pi and goes along with the
   next send.
-- ❌ *"Code was changed on this machine"*: a code file was edited on the Pi.
-  Undo it with part 6 (`git checkout -- <file>`), then send again.
+- ❌ *"Conflict with GitHub"*: the same lines of the named file were changed on
+  the Pi and on the laptop. Copy the Pi's file to the laptop (USB / mail) and
+  merge it there, or ask for help on the laptop.
 
 **Undo:** remove the key and add it again with write access unticked. The button
 then only shows the "no write access" message.

@@ -433,7 +433,7 @@ class Launcher:
     # ------------------------------------------------------------ send sequences
     def send_sequences(self):
         """Commit + push ONLY the sequence files (and a copy of this machine's positions).
-        Refuses when code was changed on this machine; never forces anything."""
+        Changed code is left out (and listed); never forces anything."""
         if not shutil.which("git"):
             messagebox.showerror("git missing", "git is not installed (sudo apt install git).")
             return
@@ -457,14 +457,10 @@ class Launcher:
                 pass                        # our own positions copy: sent below
             elif line[:2] != "??":          # a changed TRACKED file outside the sequences
                 other.append(path)
+        other_note = ""                     # changed code no longer blocks a send (user, 2026-12-04)
         if other:
-            messagebox.showerror(
-                "Code was changed on this machine",
-                "These files are changed here, but code must only be changed on the laptop:\n\n"
-                + "\n".join(f"• {p}" for p in other[:15])
-                + "\n\nNothing was sent. Undo the change (RASPBERRY_PI.md part 6: git checkout -- "
-                  "<file>) or ask the person who changed it.")
-            return
+            other_note = ("\n\nChanged here but NOT sent (code stays on this machine):\n"
+                          + "\n".join(f"• {p}" for p in other[:10]))
         positions_note = ""
         if POSITIONS_FILE.exists():
             positions_note = f"\n\nA copy of this machine's positions goes along as {pos_copy_name()}."
@@ -475,37 +471,52 @@ class Launcher:
         if len(send) > 20:
             listing += f"\n… and {len(send) - 20} more"
         if not messagebox.askokcancel("Send sequences to GitHub",
-                                      f"Send these to GitHub?\n\n{listing}{positions_note}"):
+                                      f"Send these to GitHub?\n\n{listing}{positions_note}"
+                                      f"{other_note}"):
             return
         self.worker(self._send_sequences)
 
     def _send_sequences(self):
-        self.out("$ git pull --ff-only")
-        code, text = self._git("pull", "--ff-only")
-        self.out(text or "(no output)")
-        if code != 0:
-            self.out("✖ Pull refused, so nothing was sent. See RASPBERRY_PI.md part 6.")
-            return
+        """Commit our sequences FIRST, then put them on top of GitHub's newest version
+        (pull --rebase --autostash, so changed code here doesn't block it), then push.
+        Stops only on a real conflict (the same lines changed on both machines)."""
         paths = [SEQ_PATH]
         if POSITIONS_FILE.exists():
             copy = POSITIONS_FILE.with_name(pos_copy_name())
             shutil.copyfile(POSITIONS_FILE, copy)
             paths.append(str(copy.relative_to(REPO)).replace(os.sep, "/"))
-        self._git("add", "--", *paths)
+        self._git("add", "-A", "--", *paths)          # -A: deleted blocks are sent too
         code, staged = self._git("diff", "--cached", "--name-only", "--", *paths)
-        if not staged.strip():
-            self.out("Nothing new to send: GitHub already has these files.")
-            self.msgs.put(("info", "Nothing new to send: GitHub already has these files."))
-            return
         msg = f"Sequences from {machine_name()}, {time.strftime('%Y-%m-%d %H:%M')}"
-        code, text = self._git("-c", f"user.name=LabBot {machine_name()}",
-                               "-c", "user.email=labbot@localhost",
-                               "commit", "-m", msg, "--", *paths)   # only these paths
-        self.out(text)
-        if code != 0:
-            self.out("✖ Commit failed, nothing was sent.")
-            return
+        if staged.strip():
+            code, text = self._git("-c", f"user.name=LabBot {machine_name()}",
+                                   "-c", "user.email=labbot@localhost",
+                                   "commit", "-m", msg, "--", *paths)   # only these paths
+            self.out(text)
+            if code != 0:
+                self.out("✖ Commit failed, nothing was sent.")
+                return
+        else:
+            self._git("fetch", "--quiet")
+            _, ahead = self._git("rev-list", "--count", "@{u}..HEAD")
+            if ahead.strip() in ("", "0"):
+                self.out("Nothing new to send: GitHub already has these files.")
+                self.msgs.put(("info", "Nothing new to send: GitHub already has these files."))
+                return
+            msg = f"{ahead.strip()} waiting commit(s)"
         for attempt in (1, 2):
+            self.out("$ git pull --rebase --autostash")
+            code, text = self._git("-c", f"user.name=LabBot {machine_name()}",
+                                   "-c", "user.email=labbot@localhost",
+                                   "pull", "--rebase", "--autostash")
+            self.out(text or "(no output)")
+            if code != 0:
+                _, conflicts = self._git("diff", "--name-only", "--diff-filter=U")
+                self._git("rebase", "--abort")
+                self.out("✖ Conflict with GitHub, nothing was sent. The same lines were changed "
+                         "here and on GitHub in:\n" + (conflicts.strip() or "(see the output above)")
+                         + "\nYour commit is kept here (git log). Nothing was forced.")
+                return
             self.out("$ git push")
             code, text = self._git("push")
             self.out(text or "(no output)")
@@ -519,15 +530,8 @@ class Launcher:
                          "See RASPBERRY_PI.md part 8. The commit is kept here and goes along "
                          "with the next send.")
                 return
-            if attempt == 1:                # someone pushed meanwhile: put ours on top, once
-                self.out("$ git pull --rebase")
-                code, text = self._git("pull", "--rebase")
-                self.out(text or "(no output)")
-                if code != 0:
-                    self._git("rebase", "--abort")
-                    break
-        self.out("✖ Could not send (a conflict with GitHub). Nothing was forced. The commit is "
-                 "kept here; ask for help on the laptop.")
+        self.out("✖ Could not send (GitHub kept changing). Nothing was forced. The commit is "
+                 "kept here; press Send again.")
 
     # ------------------------------------------------------------ upload
     def upload(self):
