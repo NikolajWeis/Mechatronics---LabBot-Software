@@ -3,12 +3,12 @@
     "COLLECTOR": [
       {
         "name": "Collect",
-        "pos": 23800,
+        "pos": 23750,
         "speed": 5600
       },
       {
         "name": "Wait for carrier",
-        "pos": 14000,
+        "pos": 12000,
         "speed": 5600
       }
     ],
@@ -52,6 +52,26 @@
         "name": "Tray 4 position 2",
         "pos": 28000,
         "speed": 1600
+      },
+      {
+        "name": "Tray 1 position",
+        "pos": 5500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 2 position",
+        "pos": 12500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 3 position",
+        "pos": 19500,
+        "speed": 800
+      },
+      {
+        "name": "Tray 4 position",
+        "pos": 26500,
+        "speed": 800
       }
     ],
     "X": [
@@ -776,7 +796,11 @@
       "Tray 3 position 1",
       "Tray 3 position 2",
       "Tray 4 position 1",
-      "Tray 4 position 2"
+      "Tray 4 position 2",
+      "Tray 1 position",
+      "Tray 2 position",
+      "Tray 3 position",
+      "Tray 4 position"
     ],
     "X": [
       "TubeShaker tube position",
@@ -1110,6 +1134,20 @@
       "entry",
       "release"
     ]
+  },
+  "axis_approach": {
+    "CARRIER": {
+      "kinds": [
+        "entry",
+        "leave"
+      ],
+      "offsets": {
+        "entry": 1750,
+        "leave": -300,
+        "release": null,
+        "dismount": null
+      }
+    }
   },
   "units": {
     "X": "mm",
