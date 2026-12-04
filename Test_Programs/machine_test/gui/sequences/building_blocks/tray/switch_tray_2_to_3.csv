@@ -1,7 +1,8 @@
 step,action,axis,steps,speed,position
-1,HOME,COLLECTOR,,2400,
-2,HOME,CARRIER,,2400,
-3,GOTO,CARRIER,,sync lead,Tray 2 position
-3,GOTO,COLLECTOR,,sync,Collect
-4,GOTO,CARRIER,,sync lead,Tray 2 position entry
-5,HOMEPOS,COLLECTOR,,,
+1,GOTO,COLLECTOR,,sync lead,Collect
+2,GOTO,CARRIER,,sync lead,Tray 2 position leave
+3,GOTO,COLLECTOR,,sync lead,Wait for carrier
+4,GOTO,COLLECTOR,,sync,Collect
+4,GOTO,CARRIER,,sync lead,Tray 3 position
+5,GOTO,CARRIER,,sync lead,Tray 3 position entry
+6,HOMEPOS,COLLECTOR,,,

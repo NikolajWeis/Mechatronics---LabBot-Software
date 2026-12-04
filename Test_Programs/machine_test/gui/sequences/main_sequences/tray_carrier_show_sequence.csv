@@ -1,0 +1,11 @@
+step,action,file,value,message
+1,HOME_ALL,,,
+2,RUN,building_blocks/tray/collect_tray_1.csv,1,
+4,WAIT,,3000,
+5,RUN,building_blocks/tray/switch_tray_1_to_2.csv,1,
+6,WAIT,,3000,
+7,RUN,building_blocks/tray/switch_tray_2_to_3.csv,1,
+8,WAIT,,3000,
+9,RUN,building_blocks/tray/switch_tray_3_to_4.csv,1,
+10,WAIT,,3000,
+11,RUN,building_blocks/tray/deliver_tray_4_back.csv,1,
