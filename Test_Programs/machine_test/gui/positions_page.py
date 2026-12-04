@@ -16,8 +16,8 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import units
-from axes import (AXES, APPROACH_KINDS, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS, PAGES, RODS,
-                  SERVOS)
+from axes import (AXES, APPROACH_KINDS, AXIS_APPROACH, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS,
+                  PAGES, RODS, SERVOS)
 from positions import (SpeedsPanel, _limits, _num, _title, current_value, send_goto,
                        send_goto_together)
 from ui import ScrollColumn, autowrap, row_height
@@ -423,6 +423,36 @@ class ListView(ttk.Frame):
         ttk.Label(card, textvariable=self.sunit_var).grid(row=14, column=2, sticky="w", pady=(8, 0))
         ttk.Label(card, text="Empty speed = the axis' default speed (below).",
                   foreground="#777").grid(row=15, column=0, columnspan=4, sticky="w")
+        # calculated positions of this axis (tray carrier: entry / leave, the same offsets for
+        # every tray; AXIS_APPROACH in axes.py), shown only for those positions
+        self.ax_box = ttk.LabelFrame(card, text="Entry / leave", padding=6)
+        self.ax_box.grid(row=16, column=0, columnspan=4, sticky="ew", pady=(10, 0))
+        tf = ttk.Frame(self.ax_box)
+        tf.grid(row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(tf, text="Has:", font=FONT_B).pack(side="left", padx=(0, 4))
+        self.ax_on, self.ax_off, self.ax_val, self.ax_rows = {}, {}, {}, {}
+        for k in ("entry", "leave"):
+            v = tk.BooleanVar(value=False)
+            ttk.Checkbutton(tf, text=k, variable=v, command=self.toggle_axis_kinds).pack(
+                side="left", padx=(0, 6))
+            self.ax_on[k] = v
+        for i, k in enumerate(("entry", "leave"), start=1):
+            lbl = ttk.Label(self.ax_box, text=k, font=FONT_B)
+            lbl.grid(row=i, column=0, sticky="w", padx=(0, 6))
+            ov = tk.StringVar()
+            e = ttk.Entry(self.ax_box, textvariable=ov, width=8, justify="right")
+            e.grid(row=i, column=1, sticky="w")
+            val = tk.StringVar()
+            vl = ttk.Label(self.ax_box, textvariable=val, foreground="#2a6099")
+            vl.grid(row=i, column=2, sticky="w", padx=6)
+            b = ttk.Button(self.ax_box, text="▶", width=3, command=lambda k=k: self.go_to_kind(k))
+            b.grid(row=i, column=3, sticky="w")
+            self.ax_off[k], self.ax_val[k], self.ax_rows[k] = ov, val, [lbl, e, vl, b]
+        self.ax_note = ttk.Label(self.ax_box, text="", foreground="#777", wraplength=320)
+        self.ax_note.grid(row=3, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        ttk.Button(self.ax_box, text="Save offsets", command=self.save_axis_approach).grid(
+            row=4, column=0, columnspan=4, sticky="w", pady=(4, 0))
+        self.ax_box.grid_remove()
         self.status_var = tk.StringVar(value="")
         ttk.Label(card, textvariable=self.status_var, foreground="#555", wraplength=330).grid(
             row=18, column=0, columnspan=4, sticky="w", pady=(10, 0))
@@ -465,7 +495,89 @@ class ListView(ttk.Frame):
         self.sunit_var.set("" if servo else units.speed_unit(ax))
         self.speed_entry.configure(state="disabled" if servo else "normal")
         self.status_var.set("")
+        self._show_axis_approach()
         self.update_live()
+
+    # ---- calculated positions of a single axis (tray carrier: entry / leave)
+    def _axis_target(self):
+        """(axis, name) if the selected position can have entry / leave, else None."""
+        if not self.sel:
+            return None
+        ax, name = self.sel
+        return self.sel if name in AXIS_APPROACH.get(ax, {}).get("names", []) else None
+
+    def _show_axis_approach(self):
+        t = self._axis_target()
+        if not t:
+            self.ax_box.grid_remove()
+            return
+        ax, name = t
+        aa = self.store.axis_approach[ax]
+        self.ax_box.configure(text=f"Entry / leave  (the same offsets for all of "
+                                   f"{', '.join(AXIS_APPROACH[ax]['names'])}; {units.unit(ax)})")
+        for k in ("entry", "leave"):
+            on = k in aa["kinds"]
+            self.ax_on[k].set(on)
+            o = aa["offsets"].get(k)
+            self.ax_off[k].set("" if o is None else units.fmt_signed(ax, o))
+            v = self.store.get(ax, f"{name} {k}") if on else None
+            self.ax_val[k].set(f"→ {units.fmt(ax, v)} {units.unit(ax)}" if v is not None
+                               else "→ (position not set)" if on else "")
+            for w in self.ax_rows[k]:
+                (w.grid() if on else w.grid_remove())
+        self.ax_note.configure(text="Offset from the position (+ / −); empty = the same. "
+                                    "In sequences: e.g. 'Tray 2 position entry'.")
+        self.ax_box.grid()
+
+    def _axis_offsets(self, quiet=False):
+        ax = self.sel[0]
+        out = {}
+        for k in ("entry", "leave"):
+            txt = self.ax_off[k].get().strip()
+            if txt in ("", "–"):
+                out[k] = None
+                continue
+            v = _num(ax, txt, -units.pos_limit(ax), units.pos_limit(ax))
+            if v is None:
+                if not quiet:
+                    messagebox.showwarning("Positions", f"The {k} offset must be a number "
+                                                        f"({units.unit(ax)}), or empty.")
+                return None
+            out[k] = v
+        return out
+
+    def toggle_axis_kinds(self):
+        t = self._axis_target()
+        if not t:
+            return
+        offs = self._axis_offsets(quiet=True) or self.store.axis_approach[t[0]]["offsets"]
+        self.store.set_axis_approach(t[0], [k for k in ("entry", "leave") if self.ax_on[k].get()],
+                                     offs)
+        self._show_axis_approach()
+        self.app.root.after_idle(self.app._focus_window)
+
+    def save_axis_approach(self):
+        t = self._axis_target()
+        if not t:
+            return
+        offs = self._axis_offsets()
+        if offs is None:
+            return
+        self.store.set_axis_approach(t[0], self.store.axis_approach[t[0]]["kinds"], offs)
+        self._show_axis_approach()
+        self.status_var.set("Entry / leave offsets saved ✔ (all trays use them)")
+
+    def go_to_kind(self, kind):
+        t = self._axis_target()
+        if not t:
+            return
+        ax, name = t
+        pos = self.store.get(ax, f"{name} {kind}")
+        if pos is None:
+            messagebox.showwarning("Positions", f"'{name}' has no value yet.")
+            return
+        if send_goto(self.app, ax, pos, self.store.get_speed(ax, f"{name} {kind}")):
+            self.status_var.set(f"Going to {name} {kind}…")
 
     def update_live(self):
         if self.sel:

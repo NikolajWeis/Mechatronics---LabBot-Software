@@ -1,6 +1,7 @@
 step,action,axis,steps,speed,position
 1,GOTO,Z1,,default,Safe travel height
 1,GOTO,Z2,,default,Safe travel height
-1,GOTO,COLLECTOR,,,Collect
-1,GOTO,CARRIER,,,Tray 1 position 1
-2,HOMEPOS,COLLECTOR,,,
+1,GOTO,CARRIER,,sync lead,Tray 1 position
+1,GOTO,COLLECTOR,,sync,Collect
+2,GOTO,CARRIER,,,Tray 1 position entry
+3,HOMEPOS,COLLECTOR,,,

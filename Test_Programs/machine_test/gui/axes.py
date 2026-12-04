@@ -141,7 +141,7 @@ HOME_ALL_CHECK = ("Before homing, check: the toolhead is empty (no tube in the g
 PAGE_HOME_ORDER = {
     "main": HOME_EVERYTHING_ORDER,
     "gantry": HOME_ALL_ORDER,
-    "tray": [["CARRIER"], ["COLLECTOR"]],
+    "tray": [["COLLECTOR"], ["CARRIER"]],     # collector first: out of the chain's way (user)
     "shakers": [["TUBESHAKER"], ["EXSHAKER"], ["PUMP"]],
 }
 
@@ -207,7 +207,12 @@ GANTRY_POINTS = [
 ]
 DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
-    "CARRIER": [("Tray 1 position 1", 7150, 775), ("Tray 1 position 2", 5150, 1600),
+    # the tray carrier rework (user, 2026-12-03): ONE absolute position per tray (where the
+    # collector is right under the tray) + entry / leave (relative, see AXIS_APPROACH). They
+    # start from the old "position 1" values; the old names stay for the old sequences.
+    "CARRIER": [("Tray 1 position", None, None), ("Tray 2 position", None, None),
+                ("Tray 3 position", None, None), ("Tray 4 position", None, None),
+                ("Tray 1 position 1", 7150, 775), ("Tray 1 position 2", 5150, 1600),
                 ("Tray 2 position 1", None, None), ("Tray 2 position 2", None, None),
                 ("Tray 3 position 1", None, None), ("Tray 3 position 2", None, None),
                 ("Tray 4 position 1", None, None), ("Tray 4 position 2", None, None)],
@@ -227,6 +232,16 @@ DEFAULT_POSITIONS = {
     # open has no angle yet: set it in Positions -> Servo angles.
     "GRIP": [("Closed", 66, None), ("Open", 60, None), ("Wide open", None, None)],
 }
+# Calculated positions of a SINGLE axis (in its own unit, steps for the tray axes), shared by
+# a set of names: "<name> entry" = <name> + the entry offset. Ticked / set in the Positions tab.
+# Tray carrier (user, 2026-12-03): the same entry and leave offset for all four trays.
+AXIS_APPROACH = {
+    "CARRIER": dict(names=[f"Tray {k} position" for k in (1, 2, 3, 4)],
+                    kinds=["entry", "leave"], offsets={"entry": None, "leave": None}),
+}
+# the new tray positions start from these old ones (once, when they're first added)
+SEED_FROM = {("CARRIER", f"Tray {k} position"): f"Tray {k} position 1" for k in (1, 2, 3, 4)}
+
 # renamed positions: old name -> new. positions.json entries are renamed once (keeping their
 # values), and sequences that still use an old name keep working (it's read as the new one)
 POSITION_RENAMES = {"GRIP": {"Gripper Open": "Open", "Gripper Closed": "Closed"},

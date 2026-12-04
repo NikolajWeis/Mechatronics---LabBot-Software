@@ -72,8 +72,9 @@ def sync_number(speed):
     return None
 
 
-# "sync lead": the step's LEAD, at the axis' DEFAULT move speed (looked up when it runs, so
-# changing the default speed changes the sequence; no new file version needed) (2026-12-03)
+# "sync lead": the step's LEAD at the "auto" speed: the named position's own speed if it has
+# one (e.g. the tray positions), else the axis' DEFAULT move speed. Looked up when it runs, so
+# changing it changes every sequence; no new file version needed (2026-12-03)
 SYNC_LEAD = "sync lead"
 
 
@@ -277,8 +278,10 @@ def resolve_speed(app, row):
     speed = row.get("speed")
     if sync_number(speed) is not None:      # "sync 16": that speed (the runner syncs it)
         return sync_number(speed), "row"
-    if speed in (SYNC, SYNC_LEAD):
+    if speed == SYNC:
         speed = DEFAULT
+    if speed == SYNC_LEAD:                  # the lead: like "auto" = the position's own speed
+        speed = ""                          # (tray positions have one), else the default
     if speed == COLLECT:                    # "wait -> collect": its own default, else default
         s = store.get_default(ax, "collect_speed") if store else None
         if s:
@@ -646,7 +649,8 @@ class SequencePanel(ttk.LabelFrame):
         # typed speed makes that row LEAD; empty = its speed is calculated from the leaders
         self.sync_var = tk.BooleanVar(value=False)
         self.sync_chk = None
-        if any(a in GANTRY_AXES for a in axes):
+        # every page with two or more motor axes (the tray page too, in steps: user 2026-12-03)
+        if sum(1 for a in axes if a in AXES) >= 2:
             sf = ttk.Frame(ed)
             sf.grid(row=6, column=0, columnspan=8, sticky="w")   # own line under the buttons: fits half a screen
             self.sync_chk = ttk.Checkbutton(sf, text="arrive together", variable=self.sync_var,
@@ -925,6 +929,8 @@ class SequencePanel(ttk.LabelFrame):
             out.append(n)
             if axis in GANTRY_AXES:
                 out += [f"{n} {k}" for k in store.point_kinds(n)]
+            else:                                    # e.g. Tray 2 position entry (carrier)
+                out += [f"{n} {k}" for k in store.axis_kinds(axis, n)]
         for g in store.group_names(axis):
             out.append(f"{g} #")
             out += [f"{g} # {k}" for k in store.approach_kinds(g)]   # "Tray tube position # entry"
@@ -1146,8 +1152,8 @@ class SequencePanel(ttk.LabelFrame):
                 if speed == SYNC_LEAD:
                     d, _ = resolve_speed(self.app, r)
                     shown = calc if calc is not None else d
-                    speed = (f"⇉ {units.fmt(r['axis'], shown)} lead (dflt)" if shown is not None
-                             else "⇉ lead (dflt)")
+                    speed = (f"⇉ {units.fmt(r['axis'], shown)} lead (auto)" if shown is not None
+                             else "⇉ lead (auto)")
                 elif calc is None:
                     speed = f"⇉ {units.fmt(r['axis'], n)} lead" if n is not None else "⇉ ?"
                 elif n is None:

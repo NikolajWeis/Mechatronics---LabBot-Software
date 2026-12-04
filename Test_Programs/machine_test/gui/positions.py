@@ -31,7 +31,8 @@ from tkinter import messagebox, ttk
 
 import units
 from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
-                  DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES, canonical_name,
+                  AXIS_APPROACH, DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
+                  SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -82,6 +83,7 @@ class PositionStore:
         self.seeded: dict[str, list] = {}              # default names already offered per axis
         self.point_approach: dict[str, dict] = {}      # gantry point -> entry / leave offsets
         self.point_on: dict[str, list] = {}            # gantry point -> the kinds it HAS (ticked)
+        self.axis_approach: dict[str, dict] = {}       # single axis -> {kinds, offsets} (AXIS_APPROACH)
         self.newly_seeded: set = set()                 # (axis, name) added in this load
         self.listeners = []
         self.load()
@@ -94,7 +96,8 @@ class PositionStore:
         self.seeded = {}
         self.point_approach = {}
         self.point_on = {}
-        file_pa, file_pk = {}, {}
+        self.axis_approach = {}
+        file_pa, file_pk, file_aa = {}, {}, {}
         src = self.path if os.path.exists(self.path) else self.example
         raw = None
         try:
@@ -119,6 +122,7 @@ class PositionStore:
                     self.groups[name] = self._clean_group(name, g)
                 file_pa = raw.get("point_approach", {}) or {}
                 file_pk = raw.get("point_kinds", {}) or {}
+                file_aa = raw.get("axis_approach", {}) or {}
                 # old file without "seeded": the names it has count as offered already
                 self.seeded = {ax: list(v) for ax, v in raw.get("seeded", {}).items()}
                 if "seeded" not in raw:
@@ -196,6 +200,18 @@ class PositionStore:
             else:
                 self.point_on[name] = [k for k in APPROACH_KINDS
                                        if any(v is not None for v in pa[k].values())]
+        # single-axis calculated positions (tray carrier): the file's, else the defaults
+        for ax, d in AXIS_APPROACH.items():
+            f = file_aa.get(ax) if isinstance(file_aa.get(ax), dict) else {}
+            kinds = f["kinds"] if isinstance(f.get("kinds"), list) else d["kinds"]
+            offs = f.get("offsets") if isinstance(f.get("offsets"), dict) else d["offsets"]
+            self.axis_approach[ax] = dict(kinds=[k for k in APPROACH_KINDS if k in kinds],
+                                          offsets={k: offs.get(k) for k in APPROACH_KINDS})
+        # new positions that start from an old one's value + speed (tray carrier rework)
+        for (ax, new), old in SEED_FROM.items():
+            e, o = self._entry(ax, new), self._entry(ax, old)
+            if (ax, new) in self.newly_seeded and e and o and e[1] is None:
+                e[1], e[2] = o[1], o[2]
 
     def _to_mm(self, file_units):
         """Gantry axes are stored in mm (and mm/s) since 2026-12-02. Values from a file that
@@ -255,6 +271,7 @@ class PositionStore:
                "seeded": self.seeded,
                "point_approach": self.point_approach,
                "point_kinds": self.point_on,
+               "axis_approach": self.axis_approach,
                "units": {ax: "mm" for ax in STEPS_PER_MM}}      # gantry values are mm(/s)
         self._write_text(json.dumps(out, indent=2))
 
@@ -383,6 +400,27 @@ class PositionStore:
         return range(g["start"], g["start"] + g["count"])
 
     # ---- entry / leave of gantry POINTS
+    # ---- calculated positions of a single axis (tray carrier: Tray k position entry / leave)
+    def axis_kinds(self, axis, name):
+        """The entry / leave kinds a single-axis position has (only names in AXIS_APPROACH)."""
+        aa = self.axis_approach.get(axis)
+        if not aa or name not in AXIS_APPROACH[axis]["names"]:
+            return []
+        return list(aa["kinds"])
+
+    def set_axis_approach(self, axis, kinds, offsets):
+        self.axis_approach[axis] = dict(kinds=[k for k in APPROACH_KINDS if k in kinds],
+                                        offsets={k: offsets.get(k) for k in APPROACH_KINDS})
+        self.changed()
+
+    def _split_axis(self, axis, name):
+        """'Tray 2 position entry' -> ('Tray 2 position', 'entry') if that kind is ticked."""
+        head, _, last = str(name).rpartition(" ")
+        if last in APPROACH_KINDS and last in self.axis_kinds(axis, head) \
+                and self.has_simple(axis, head):
+            return head, last
+        return None
+
     def point_kinds(self, name):
         """The calculated positions (entry / leave / release / dismount) a point HAS."""
         return list(self.point_on.get(name, []))
@@ -452,7 +490,8 @@ class PositionStore:
 
     def has(self, axis, name):
         name = self.canonical(axis, name)
-        if self.has_simple(axis, name) or self._split_point(axis, name):
+        if self.has_simple(axis, name) or self._split_point(axis, name) \
+                or self._split_axis(axis, name):
             return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
 
@@ -468,6 +507,14 @@ class PositionStore:
         e = self._entry(axis, name)
         if e:
             return e[1]
+        sa = self._split_axis(axis, name)
+        if sa:                                         # a single axis' entry / leave
+            base = self._entry(axis, sa[0])[1]
+            off = self.axis_approach[axis]["offsets"].get(sa[1])
+            if base is None:
+                return None
+            v = base if off is None else base + off
+            return round(v, 3) if units.is_mm(axis) else int(round(v))
         sp = self._split_point(axis, name)
         if sp:                                         # a point's entry / leave
             base = self._entry(axis, sp[0])[1]
@@ -480,7 +527,11 @@ class PositionStore:
         return self.approach_value(g, n, kind, axis) if kind else self.group_value(g, n, axis)
 
     def get_speed(self, axis, name):
-        e = self._entry(axis, self.canonical(axis, name))
+        name = self.canonical(axis, name)
+        sa = self._split_axis(axis, name)
+        if sa:                                         # entry / leave: the position's speed
+            name = sa[0]
+        e = self._entry(axis, name)
         return e[2] if e else None                     # groups: the axis' default move speed
 
     def set(self, axis, name, pos, speed=None, keep_speed=False):
@@ -683,6 +734,11 @@ def _flatten(d):
     for g, gd in (d.get("groups") or {}).items():
         if isinstance(gd.get("kinds"), list):
             out[f"{g}: has"] = " + ".join(gd["kinds"]) or "nothing"
+    for ax, aa in (d.get("axis_approach") or {}).items():
+        out[f"{ax}: has"] = " + ".join(aa.get("kinds") or []) or "nothing"
+        for k, v in (aa.get("offsets") or {}).items():
+            if v is not None:
+                out[f"{ax}: {k} offset"] = v
     for name, kinds in (d.get("point_kinds") or {}).items():
         out[f"{name}: has"] = " + ".join(kinds) or "nothing"
     for name, kinds in (d.get("point_approach") or {}).items():

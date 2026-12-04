@@ -205,7 +205,7 @@ time**; the next step starts when all of them are homed:
 |---|---|
 | Main Control (**Home ALL**) | asks the check first (toolhead empty, no tubes in the stations), then **step 1:** Z1+Z2, tray collector, gripper → Open, gripper rod → retract; **step 2:** X+Y, pump, tube shaker **Home + position** (straight), excenter shaker, tray carrier. The collector is always home before the carrier moves (the same as the `HOME_ALL` action) |
 | Gantry & toolhead | Z1+Z2 → X+Y (both Z up first, then X and Y together) |
-| Tray carrier & collector | carrier → collector |
+| Tray carrier & collector | collector → carrier (the collector first, out of the chain's way) |
 | Shakers, Pump & TubeOpener | tube shaker → excenter shaker → pump |
 
 Only one Home all runs at a time, and none while Main Control runs. STOP ALL /
@@ -557,6 +557,19 @@ while moving (~0.5 ms), and the stepper library never made up a late step. So in
 "arrive together" move X arrived before Z. The firmware now has its own copy of
 the library (`firmware/lib/AccelStepper/`) that times each step from when it was due,
 so the speeds are exact. Needs the new firmware on the Teensy (Upload firmware).
+
+**Tray carrier positions (2026-12-03):** each tray has ONE absolute position, **Tray 1–4
+position** (where the collector is right under the tray; they started from the old
+"position 1" values, the old names stay for old sequences), plus **entry** and **leave**
+(relative, in steps, the SAME offsets for all four trays). Tick and set them in the card of a
+Tray k position on the Positions tab (Tray carrier & collector). In sequences: e.g. *Tray 2
+position entry*. They use the tray position's own speed. The collector keeps *Collect* and
+*Wait for carrier*.
+
+**Arrive together on every page with two or more motor axes** (tray page, shakers page too),
+also in steps: e.g. carrier 12500 steps leading at 800 steps/s, collector 23800 steps → the
+collector gets 1523 steps/s and both stop together. An empty lead speed = **auto**: the
+position's own speed, else the default.
 
 **Arrive together (sync).** All "arrive together" rows of one step **start and
 finish at the same moment**, so the tool moves in a **straight line** (e.g. the

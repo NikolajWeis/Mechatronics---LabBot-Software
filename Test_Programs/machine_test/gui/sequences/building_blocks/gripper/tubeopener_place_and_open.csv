@@ -6,8 +6,9 @@ step,action,axis,steps,speed,position
 2,GOTO,Y,,sync,TubeOpener tube position entry
 3,GOTO,Z2,,default,TubeOpener tube position entry
 4,GOTO,Y,,6,TubeOpener tube position
-5,SERVO,GRIP,,,Wide open
-6,GOTO,Y,,6,TubeOpener tube position entry
-7,GOTO,Z1,,default,Safe travel height
-7,GOTO,Z2,,default,Safe travel height
-8,SERVO,TUBE,,,TubeOpener Open
+5,SERVO,TUBE,,,TubeOpener Open
+6,SERVO,GRIP,,,Wide open
+7,GOTO,X,,sync 6,TubeOpener tube position leave
+7,GOTO,Z2,,sync,TubeOpener tube position leave
+8,GOTO,Z1,,default,Safe travel height
+8,GOTO,Z2,,default,Safe travel height
