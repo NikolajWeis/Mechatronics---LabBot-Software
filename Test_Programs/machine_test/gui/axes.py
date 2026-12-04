@@ -269,10 +269,13 @@ def canonical_name(axis, name):
 OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Closed",
                               "load": "TubeOpener Load / unload"}}
 
-# Numbered position GROUPS on the gantry (a grid: "Pipette tip 17"). Only 3 points are
-# taught per group: number 1, number 2 and the first number of row 2 (per_row + 1);
-# every other number is calculated (works for a tilted rack too), and single numbers can
-# be corrected by hand. per_row = how many numbers in a row: CHECK on the machine.
+# Numbered position GROUPS on the gantry (a grid: "Pipette tip tray 1 17"). The grid has
+# per_row columns and count / per_row rows (the layout as shown in the Positions tab). The
+# 4 CORNERS are taught (2026-12-04; older files: number 1, 2 and the first of row 2), every
+# other number is calculated, and single numbers can be corrected by hand.
+# numbering (user, 2026-12-04): "rows" = 1, 2, ... along the first row, then the next row;
+# "columns" = 1-12 down the LAST column (the old 8 -> 1, old 96 -> 12), then the column
+# before it, ... (old 89 -> 96). Only the numbers change, not where they are.
 # The previous group's calibrated positions (their src/Python code/settings.json, in mm;
 # both systems zero every axis on its home switch). "Griber" = gripper (Z2), "Pumpe" =
 # pipette head (Z1). Loaded with "Fill from previous group" in the Gantry positions panel:
@@ -324,12 +327,12 @@ DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6,
                                approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                          "release": GRIP_RELEASE_0}),
-    "Pipette tip tray 1": dict(count=96, per_row=8, start=1,
+    "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="columns",
                                approach={"entry": PIPETTE_ENTRY_45}),
-    "Pipette tip tray 2": dict(count=96, per_row=8, start=97,
+    "Pipette tip tray 2": dict(count=96, per_row=8, start=97, numbering="columns",
                                approach={"entry": PIPETTE_ENTRY_45}),
     # entry + release (the dispense point above the well) for job 20, fill final tray
-    "Final tray position": dict(count=96, per_row=8,
+    "Final tray position": dict(count=96, per_row=8, numbering="columns",
                                 approach={"entry": PIPETTE_ENTRY_45,
                                           "release": {"X": -10.0, "Z1": -10.0}}),
 }

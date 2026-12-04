@@ -18,7 +18,7 @@ from tkinter import messagebox, simpledialog, ttk
 import units
 from axes import (AXES, APPROACH_KINDS, AXIS_APPROACH, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS,
                   PAGES, RODS, SERVOS)
-from positions import (SpeedsPanel, _limits, _num, _title, current_value, send_goto,
+from positions import (SpeedsPanel, _limits, grid_cell, _num, _title, current_value, send_goto,
                        send_goto_together)
 from ui import ScrollColumn, autowrap, row_height
 
@@ -1053,7 +1053,7 @@ def show_approach(view, offsets, value_of, label, on=None):
 
 # ============================================================================ groups
 class GroupsView(ttk.Frame):
-    """Numbered groups as a clickable grid. Taught numbers (1, 2, first of row 2) are green,
+    """Numbered groups as a clickable grid. Taught numbers (the 4 corners) are green,
     corrected ones blue, calculated ones light blue."""
 
     def __init__(self, parent, app, axes):
@@ -1140,10 +1140,10 @@ class GroupsView(ttk.Frame):
         approach_box(self, body, "Calculated positions (whole group)",
                      "Offset from each number (mm); empty = same").grid(
             row=0, column=2, sticky="nsew", padx=(8, 0))
-        hl = ttk.Label(self, text="Teach the green numbers: select, jog there, Use current. "
-                             "Corner 1 (1, 2, first of row 2) is enough; also teaching the "
-                             "opposite corner makes every number a best fit through all six. "
-                             "Still off? Correct that number the same way (blue).",
+        hl = ttk.Label(self, text="Teach the 4 green corners: select, jog there, Use current. "
+                             "With all 4 taught, every number is calculated between them "
+                             "(exact at the corners). Still off? Correct that number the "
+                             "same way (blue).",
                   foreground="#666", wraplength=900)
         hl.pack(fill="x", pady=(6, 0), before=body)           # one line above the grid
         autowrap(hl, self)
@@ -1175,8 +1175,9 @@ class GroupsView(ttk.Frame):
             return
         if g and 1 <= v <= 96 and v != self.store.groups[g]["per_row"]:
             self.store.set_per_row(g, v)
-            self.status_var.set(f"{v} per row: the 3rd green number is now "
-                                f"{self.store.teach_map(g)['row2']}. Teach it again.")
+            corners = sorted(self.store.teach_map(g).values())
+            self.status_var.set(f"{v} per row: the green corners are now "
+                                f"{', '.join(map(str, corners))}. Teach them again.")
 
     def refresh(self):
         g = self._group()
@@ -1199,7 +1200,7 @@ class GroupsView(ttk.Frame):
                           relief="sunken" if n == self.num else "raised",
                           bd=3 if n == self.num else 1,
                           command=lambda n=n: self.select(n))
-            row, col = divmod(n - nums[0], grp["per_row"])
+            row, col = grid_cell(grp, n)               # the layout stays; only numbers move
             b.grid(row=row, column=col, padx=1, pady=1)
             self.buttons[n] = b
         self.grid_scroll.fit_width()
@@ -1209,17 +1210,17 @@ class GroupsView(ttk.Frame):
     def _show_fit(self, g):
         grp = self.store.groups[g]
         tm = self.store.teach_map(g)
-        done = sum(1 for k in tm if any(grp[k].get(a) is not None for a in self.axes))
-        corner_b = any(any(grp[k].get(a) is not None for a in self.axes)
-                       for k in ("q1", "q2", "qrow") if k in tm)
-        txt = f"taught {done} of {len(tm)}"
-        mis = [(a, self.store.group_misfit(g, a)) for a in self.axes]
+        corners = [k for k in ("p1", "c_tr", "c_bl", "q1") if k in tm]
+        done = sum(1 for k in corners if any(grp[k].get(a) is not None for a in self.axes))
+        txt = f"corners taught {done} of {len(corners)}"
+        full = [a for a in self.axes if self.store.corners_taught(g, a)]
+        if full:
+            txt += " · " + "/".join(full) + ": between the 4 corners"
+        mis = [(a, self.store.group_misfit(g, a)) for a in self.axes if a not in full]
         mis = [(a, m) for a, m in mis if m is not None]
         if mis:
             txt += " · best fit, taught points off by up to " + ", ".join(
                 f"{a} {m:.2f}" for a, m in mis) + " mm"
-        elif not corner_b:
-            txt += " · corner 1 only (teach the other corner for more accuracy)"
         self.fit_var.set(txt)
 
     def select(self, n, redraw=True):
@@ -1304,6 +1305,12 @@ class GroupsView(ttk.Frame):
         what they have. A correction stores only the axes that differ from the calculation."""
         key = self._teach_key(g, self.num)
         if key:
+            old_fix = self.store.groups[g]["fix"].get(str(self.num))
+            if old_fix:                    # a correction on a corner (e.g. after renumbering):
+                rest = {ax: (None if ax in vals else v) for ax, v in old_fix.items()}
+                self.store.groups[g]["fix"].pop(str(self.num))     # the taught value wins
+                if any(v is not None for v in rest.values()):
+                    self.store.groups[g]["fix"][str(self.num)] = rest
             self.store.set_teach(g, key, {**self.store.groups[g][key], **vals})
             return "taught"
         fix = dict(self.store.groups[g]["fix"].get(str(self.num), {}))
@@ -1319,6 +1326,7 @@ class GroupsView(ttk.Frame):
             return
         key = self._teach_key(g, self.num)
         if key:
+            self.store.groups[g]["fix"].pop(str(self.num), None)
             self.store.set_teach(g, key, {})
         else:
             self.store.set_fix(g, self.num, None)

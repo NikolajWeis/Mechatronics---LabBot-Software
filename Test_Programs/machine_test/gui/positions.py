@@ -8,10 +8,11 @@ PositionStore    saved in gui/positions.json (created from DEFAULT_POSITIONS and
                    defaults   axis -> {"home_speed", "move_speed"} (+ "collect_speed" =
                               "Wait -> collect" for COLLECT_SPEED_AXES)
                    groups     gantry grids ("Pipette tip tray 1" 1-96, tray 2 97-192: "start"
-                              = the first number): number 1, number 2 and the
-                              first of row 2 are taught (p1/p2/row2), optionally also the
-                              opposite corner (q1/q2/qrow: last, last - 1, last of the row
-                              above); the rest is a best-fit grid through them;
+                              = the first number). The teach points are grid CELLS (not
+                              numbers): the 4 corners p1 / c_tr / c_bl / q1 (2026-12-04),
+                              plus the older p2 / row2 / q2 / qrow when they have a value.
+                              All 4 corners of an axis taught = bilinear through them, else
+                              a best-fit grid; "numbering" rows / columns (grid_cell);
                               "fix" = numbers corrected by hand (per axis)
                    seeded     default names already offered (a removed one stays removed)
                    point_approach  gantry point -> {"entry"/"leave": {axis: offset mm}}:
@@ -46,10 +47,39 @@ HISTORY_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "position
 HISTORY_KEEP = 100
 LIMIT = 10_000_000
 SPEED_KINDS = ("home_speed", "move_speed", "collect_speed")   # collect: COLLECT_SPEED_AXES only
-# group teach points. Corner A: number 1, number 2, first of row 2. Corner B (the opposite
-# corner, optional, for accuracy over the whole rack): the last number, the one before it,
-# and the last of the row above.
-TEACH_KEYS = ("p1", "p2", "row2", "q1", "q2", "qrow")
+# group teach points = grid cells. The 4 corners (2026-12-04): p1 = row 1 / column 1,
+# c_tr = row 1 / last column, c_bl = last row / column 1, q1 = last row / last column.
+# Older extra points (shown only while they hold a value): p2 = row 1 / column 2, row2 =
+# row 2 / column 1, q2 = last row / column before last, qrow = row before last / last column.
+TEACH_KEYS = ("p1", "p2", "row2", "q1", "q2", "qrow", "c_tr", "c_bl")
+CORNER_KEYS = ("p1", "c_tr", "c_bl", "q1")
+NUMBERINGS = ("rows", "columns")
+
+
+def grid_size(g):
+    """(rows, columns) of a group."""
+    c = g["per_row"]
+    return -(-g["count"] // c), c
+
+
+def grid_cell(g, n):
+    """Number n -> (row, column), 0-based, in the layout shown on the Positions tab.
+    rows: 1, 2, ... along row 1. columns: 1, 2, ... down the LAST column, then the one before."""
+    i = n - g["start"]
+    rows, cols = grid_size(g)
+    if g.get("numbering") == "columns":
+        back, row = divmod(i, rows)
+        return row, cols - 1 - back
+    return divmod(i, cols)
+
+
+def grid_number(g, row, col):
+    """(row, column) -> its number, or None outside the group."""
+    rows, cols = grid_size(g)
+    if not (0 <= row < rows and 0 <= col < cols):
+        return None
+    i = (cols - 1 - col) * rows + row if g.get("numbering") == "columns" else row * cols + col
+    return i + g["start"] if 0 <= i < g["count"] else None
 
 
 def _int_or_none(v, lo, hi):
@@ -98,6 +128,7 @@ class PositionStore:
         self.point_on = {}
         self.axis_approach = {}
         file_pa, file_pk, file_aa = {}, {}, {}
+        renumbered = False
         src = self.path if os.path.exists(self.path) else self.example
         raw = None
         try:
@@ -119,7 +150,11 @@ class PositionStore:
                     self.defaults.setdefault(ax.upper(), {}).update(
                         {k: d.get(k) for k in SPEED_KINDS if k in d})
                 for name, g in raw.get("groups", {}).items():
-                    self.groups[name] = self._clean_group(name, g)
+                    self.groups[name] = cg = self._clean_group(name, g)
+                    want = DEFAULT_GROUPS.get(name, {}).get("numbering", "rows")
+                    if isinstance(g, dict) and "numbering" not in g and want != cg["numbering"]:
+                        self._renumber(cg, want)          # once: new numbering (2026-12-04)
+                        renumbered = True
                 file_pa = raw.get("point_approach", {}) or {}
                 file_pk = raw.get("point_kinds", {}) or {}
                 file_aa = raw.get("axis_approach", {}) or {}
@@ -131,7 +166,7 @@ class PositionStore:
             except (KeyError, TypeError, AttributeError):
                 pass
         # renamed positions (e.g. "Gripper Open" -> "Open"): rename the entry, keep its value
-        self.renamed = False
+        self.renamed = renumbered                      # renumbered groups: saved once
         for ax, ren in POSITION_RENAMES.items():
             for e in self.data.get(ax, []):
                 if e[0] in ren and not self.has_simple(ax, ren[e[0]]):
@@ -244,7 +279,8 @@ class PositionStore:
         dflt = DEFAULT_GROUPS.get(name, {})
         out = dict(count=int(g.get("count", dflt.get("count", 1))),
                    per_row=max(1, int(g.get("per_row", dflt.get("per_row", 1)))),
-                   start=max(1, int(g.get("start", dflt.get("start", 1)))))
+                   start=max(1, int(g.get("start", dflt.get("start", 1)))),
+                   numbering=g.get("numbering") if g.get("numbering") in NUMBERINGS else "rows")
         for key in TEACH_KEYS:
             out[key] = {ax: g.get(key, {}).get(ax) for ax in GANTRY_AXES}
         out["fix"] = {str(k): {ax: v.get(ax) for ax in GANTRY_AXES}
@@ -268,6 +304,15 @@ class PositionStore:
             out["kinds"] = [k for k in APPROACH_KINDS
                             if any(v is not None for v in out["approach"][k].values())]
         return out
+
+    @staticmethod
+    def _renumber(g, numbering):
+        """Switch a group to another numbering: the corrections ("fix", stored by number) move
+        to the new number of the same cell. Teach points are cells: they stay as they are."""
+        cells = {grid_cell(g, int(n)): v for n, v in g["fix"].items() if str(n).isdigit()}
+        g["numbering"] = numbering
+        g["fix"] = {str(grid_number(g, *rc)): v for rc, v in cells.items()
+                    if grid_number(g, *rc) is not None}
 
     def save(self):
         out = {"positions": {ax: [{"name": n, "pos": p, "speed": s} for n, p, s in lst]
@@ -579,24 +624,63 @@ class PositionStore:
         for key, num in self.teach_map(group).items():
             if num == n and g[key].get(axis) is not None:
                 return g[key][axis]
+        row, col = grid_cell(g, n)
+        v = self._bilinear(group, row, col, axis)
+        if v is not None:
+            return round(v, 3) if units.is_mm(axis) else int(round(v))
         fit = self._group_fit(group, axis)
         if fit is None:
             return None
         a, b, d, cols, rows = fit
-        row, col = divmod(n - g["start"], g["per_row"])
         if (b is None and col not in cols) or (d is None and row not in rows):
             return None                            # that direction isn't taught yet
         v = a + (b or 0) * col + (d or 0) * row
         return round(v, 3) if units.is_mm(axis) else int(round(v))
 
+    def corners_taught(self, group, axis):
+        """True when all 4 corners have a value for this axis (and the grid is a full
+        rectangle of at least 2 x 2): then the grid is bilinear through the corners."""
+        g = self.groups[group]
+        rows, cols = grid_size(g)
+        return (rows >= 2 and cols >= 2 and rows * cols == g["count"]
+                and all(g[k].get(axis) is not None for k in CORNER_KEYS))
+
+    def _bilinear(self, group, row, col, axis):
+        """With all 4 corners taught: the value at (row, col) on the surface through them
+        (exact at every corner; a skewed or tilted rack fits too). Else None."""
+        if not self.corners_taught(group, axis):
+            return None
+        g = self.groups[group]
+        rows, cols = grid_size(g)
+        u, v = col / (cols - 1), row / (rows - 1)
+        a, b, c, d = (float(g[k][axis]) for k in ("p1", "c_tr", "c_bl", "q1"))
+        return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v
+
+    def _teach_cells(self, group):
+        """{teach key: (row, column)}: the 4 corners, then the older extra points that hold
+        a value. A cell is used once (a small group: the corner wins)."""
+        g = self.groups[group]
+        rows, cols = grid_size(g)
+        n = g["count"]
+        # in row order (1-based) -> cell, the same cells as before the new numbering
+        order = (("p1", 1), ("c_tr", cols), ("c_bl", (rows - 1) * cols + 1), ("q1", n),
+                 ("p2", 2), ("row2", cols + 1), ("q2", n - 1), ("qrow", n - cols))
+        out, used = {}, set()
+        for key, idx in order:
+            if key not in CORNER_KEYS and not any(v is not None for v in g[key].values()):
+                continue
+            if 1 <= idx <= n and idx not in used:
+                out[key] = divmod(idx - 1, cols)
+                used.add(idx)
+        return out
+
     def _group_points(self, group, axis):
-        """[(column, row, value)] of the taught numbers that have a value for this axis."""
+        """[(column, row, value)] of the taught cells that have a value for this axis."""
         g = self.groups[group]
         pts = []
-        for key, num in self.teach_map(group).items():
+        for key, (row, col) in self._teach_cells(group).items():
             v = g[key].get(axis)
             if v is not None:
-                row, col = divmod(num - g["start"], g["per_row"])
                 pts.append((col, row, float(v)))
         return pts
 
@@ -639,24 +723,16 @@ class PositionStore:
         None with 3 or fewer points (they always fit exactly)."""
         pts = self._group_points(group, axis)
         fit = self._group_fit(group, axis)
-        if fit is None or len(pts) <= 3:
+        if fit is None or len(pts) <= 3 or self.corners_taught(group, axis):
             return None
         a, b, d, _, _ = fit
         return max(abs(a + (b or 0) * c + (d or 0) * r - v) for c, r, v in pts)
 
     def teach_map(self, group):
-        """{teach key: number}. Corner A: 1, 2, per_row + 1. Corner B: count, count - 1,
-        count - per_row (all + start - 1: tray 2 = 97, 98, 105 ...). A number that is
-        already a teach number (a small group) is used once."""
+        """{teach key: its number in the group's numbering} (the 4 corners + older extra
+        points that hold a value)."""
         g = self.groups[group]
-        c, n, s0 = g["per_row"], g["count"], g["start"] - 1
-        out, used = {}, set()
-        for key, num in (("p1", 1), ("p2", 2), ("row2", c + 1),
-                         ("q1", n), ("q2", n - 1), ("qrow", n - c)):
-            if 1 <= num <= n and num not in used:
-                out[key] = num + s0
-                used.add(num)
-        return out
+        return {key: grid_number(g, *rc) for key, rc in self._teach_cells(group).items()}
 
     def set_teach(self, group, key, values: dict):
         self.groups[group][key] = {ax: values.get(ax) for ax in GANTRY_AXES}
@@ -728,6 +804,7 @@ def _flatten(d):
             out[f"default {k.replace('_', ' ')} ({ax})"] = v
     for g, gd in (d.get("groups") or {}).items():
         out[f"{g}: per row"] = gd.get("per_row")
+        out[f"{g}: numbering"] = gd.get("numbering", "rows")
         for key in TEACH_KEYS:
             for ax, v in (gd.get(key) or {}).items():
                 out[f"{g}: taught {key} ({ax})"] = v
