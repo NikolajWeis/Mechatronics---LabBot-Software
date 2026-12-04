@@ -209,13 +209,9 @@ DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
     # the tray carrier rework (user, 2026-12-03): ONE absolute position per tray (where the
     # collector is right under the tray) + entry / leave (relative, see AXIS_APPROACH). They
-    # start from the old "position 1" values; the old names stay for the old sequences.
+    # start from the old "position 1" values; the old names are dropped (DROPPED_AXIS_POSITIONS).
     "CARRIER": [("Tray 1 position", None, None), ("Tray 2 position", None, None),
-                ("Tray 3 position", None, None), ("Tray 4 position", None, None),
-                ("Tray 1 position 1", 7150, 775), ("Tray 1 position 2", 5150, 1600),
-                ("Tray 2 position 1", None, None), ("Tray 2 position 2", None, None),
-                ("Tray 3 position 1", None, None), ("Tray 3 position 2", None, None),
-                ("Tray 4 position 1", None, None), ("Tray 4 position 2", None, None)],
+                ("Tray 3 position", None, None), ("Tray 4 position", None, None)],
     **{ax: [(n, None, None) for n in GANTRY_POINTS] for ax in GANTRY_AXES},
     "TUBESHAKER": [("TubeShaker tube in and out", None, None),
                    ("TubeShaker Inner", None, None), ("TubeShaker Outer", None, None)],
@@ -241,6 +237,10 @@ AXIS_APPROACH = {
 }
 # the new tray positions start from these old ones (once, when they're first added)
 SEED_FROM = {("CARRIER", f"Tray {k} position"): f"Tray {k} position 1" for k in (1, 2, 3, 4)}
+# old positions that are REMOVED from every positions.json (after SEED_FROM has used them):
+# the carrier only has "Tray k position" + entry / leave now (user, 2026-12-04)
+DROPPED_AXIS_POSITIONS = {"CARRIER": [f"Tray {k} position {p}" for k in (1, 2, 3, 4)
+                                      for p in (1, 2)]}
 
 # renamed positions: old name -> new. positions.json entries are renamed once (keeping their
 # values), and sequences that still use an old name keep working (it's read as the new one)

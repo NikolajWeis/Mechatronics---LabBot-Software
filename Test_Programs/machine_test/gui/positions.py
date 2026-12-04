@@ -3,7 +3,7 @@ positions.py -- named positions and sequence default speeds, per axis.
 
 PositionStore    saved in gui/positions.json (created from DEFAULT_POSITIONS and
                  DEFAULT_SEQ_SPEEDS in axes.py the first time):
-                   positions  axis -> [name, position, speed]   ("Tray 1 position 1", ...)
+                   positions  axis -> [name, position, speed]   ("Tray 1 position", ...)
                               (a servo, e.g. TUBE: the position is an angle in degrees)
                    defaults   axis -> {"home_speed", "move_speed"} (+ "collect_speed" =
                               "Wait -> collect" for COLLECT_SPEED_AXES)
@@ -32,7 +32,7 @@ from tkinter import messagebox, ttk
 import units
 from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
                   AXIS_APPROACH, DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
-                  SEED_FROM, canonical_name,
+                  DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
 
@@ -212,6 +212,12 @@ class PositionStore:
             e, o = self._entry(ax, new), self._entry(ax, old)
             if (ax, new) in self.newly_seeded and e and o and e[1] is None:
                 e[1], e[2] = o[1], o[2]
+        # old positions that are gone for good (e.g. the carrier's "Tray k position 1 / 2")
+        for ax, names in DROPPED_AXIS_POSITIONS.items():
+            before = len(self.data.get(ax, []))
+            self.data[ax] = [e for e in self.data.get(ax, []) if e[0] not in names]
+            if len(self.data[ax]) != before:
+                self.renamed = True              # -> saved once in the new form
 
     def _to_mm(self, file_units):
         """Gantry axes are stored in mm (and mm/s) since 2026-12-02. Values from a file that

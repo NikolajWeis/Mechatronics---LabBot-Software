@@ -1,9 +1,0 @@
-step,action,axis,steps,speed,position
-1,GOTO,COLLECTOR,,default,Collect
-2,GOTO,CARRIER,,default,Tray 2 position 1
-3,GOTO,COLLECTOR,,default,Wait for carrier
-4,GOTO,CARRIER,,default,Tray 3 position 1
-5,GOTO,COLLECTOR,,collect,Collect
-6,GOTO,CARRIER,,default,Tray 3 position 2
-7,GOTO,COLLECTOR,,default,Wait for carrier
-8,HOMEPOS,COLLECTOR,,,

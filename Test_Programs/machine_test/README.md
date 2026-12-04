@@ -560,7 +560,7 @@ so the speeds are exact. Needs the new firmware on the Teensy (Upload firmware).
 
 **Tray carrier positions (2026-12-03):** each tray has ONE absolute position, **Tray 1–4
 position** (where the collector is right under the tray; they started from the old
-"position 1" values, the old names stay for old sequences), plus **entry** and **leave**
+"position 1" values; the old "Tray k position 1 / 2" were REMOVED on 2026-12-04), plus **entry** and **leave**
 (relative, in steps, the SAME offsets for all four trays). Tick and set them in the card of a
 Tray k position on the Positions tab (Tray carrier & collector). In sequences: e.g. *Tray 2
 position entry*. They use the tray position's own speed. The collector keeps *Collect* and
@@ -615,7 +615,7 @@ is an **offset**, e.g. *Tray tube position 1* **+14.142** mm.
 | **position speed** | empty | `auto 800` | the original auto: the position's own speed, otherwise the default. Older files use this and keep behaving as before |
 | **wait→collect** (carrier / collector) | `collect` | `w→c 4000` | the axis's **Wait → collect speed** (third column in the speeds table). If that's empty: the default speed |
 
-The tray files `subsequences_for_tray_1-4/tray_N_collect_v2.csv` use this.
+(The old tray files that used this were deleted on 2026-12-04.)
 - Every row follows the defaults, apart from **tray 1 step 2**, which keeps its
   custom 775 / 5600 so the two axes arrive together.
 - The homing rows use the default home speeds.
@@ -658,15 +658,10 @@ The tray files `subsequences_for_tray_1-4/tray_N_collect_v2.csv` use this.
 |---|---|---|
 | `main_sequences/` | Main Control | Main Control files |
 | `gantry_toolhead/` | Gantry & toolhead | `pick_tube_v1`, `place_tube_v1` (see *Building blocks*) |
-| `tray_carrier_collector/` | Tray carrier & collector | `first_tests/` (`tray_collect_v1`–`v8`, `tray_example`) · `full_sequence/` (`full_sequence_tray_collect_v1`, `v2`) · `subsequences_for_tray_1-4/` (`tray_N_collect_v1`, and `v2` = the same with default speeds, see *Which default an auto row uses*) |
+| `tray_carrier_collector/` | Tray carrier & collector | empty (2026-12-04: the old tray tests were deleted, they used the removed carrier positions; they're in the Git history). The tray blocks are in `building_blocks/tray/` |
 | `shakers_pump_tubeopener/` | Shakers, Pump & TubeOpener | `first_tests/excenterShaker_v1` |
 
-`subsequences_for_tray_1-4/` is `full_sequence_tray_collect_v2` split into
-`tray_1_collect_v1` … `tray_4_collect_v1`.
-- Each ends after its `HOMEPOS`. The rows after the last `HOMEPOS` are in tray 4,
-  and only tray 1 homes.
-- Run 1 → 4 in a row (e.g. on Main Control), and they do exactly what the full
-  sequence does. **To run tray 2, 3 or 4 alone, home first.**
+(The old split tray files `subsequences_for_tray_1-4/` were deleted on 2026-12-04.)
 
 Save new sequences in the folder they belong to, under a new name.
 
@@ -750,7 +745,8 @@ strings them together. They are ordinary sequence CSVs in
 5. positions are named (they follow the Positions tab), speeds follow the defaults unless the
    job needs a slow approach.
 
-The first 29 blocks (one tube): collect / switch / give back trays, pick / place tube 1 in
+The blocks (one tube): tray = 5 blocks (collect tray 1, switch 1→2, 2→3, 3→4, deliver tray 4
+back), pick / place tube 1 in
 the tray, tube shaker (place, shake, ready, pick), excenter shake, tube opener (place & open,
 close & take out, place-close-take out), camera (place, simulated look, pick; pipette tip
 look), pick tip 8, dismount tip, collect MagBeads / buffer / from the tube opener, eject into

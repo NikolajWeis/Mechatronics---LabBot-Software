@@ -9,7 +9,7 @@ Row actions:
     MOVE  <axis>  <steps>  <speed>     move steps RELATIVE to where it is (+ fwd, - back)
     GOTO  <axis>  <pos>    <speed>     go to ABSOLUTE position pos (0 = home); already there = hold.
                                        Or a NAMED position (column "position", e.g.
-                                       "Tray 1 position 1"): looked up in positions.json
+                                       "Tray 1 position"): looked up in positions.json
                                        when the row runs
     HOME  <axis>  -        <speed>     home at that speed, done at HOMED
     HOMEPOS <axis> -       -           home, then move the "After home" steps at the "After home"
@@ -132,7 +132,7 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
               positions=None) -> dict:
     """Validate one row (strings or numbers). Returns a clean dict or raises ValueError.
 
-    A GOTO row can name a position ("position" column, e.g. "Tray 1 position 1")
+    A GOTO row can name a position ("position" column, e.g. "Tray 1 position")
     instead of a number; "" or "Manual" = the number in "steps". With a
     PositionStore in `positions`, the name must exist for that axis."""
     name = str(row.get("position", "") or "").strip()
