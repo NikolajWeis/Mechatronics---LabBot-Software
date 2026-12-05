@@ -199,8 +199,10 @@ GANTRY_POINTS = [
     "Pipette dismount position",   # ONE point + its relative "dismount" (user, 2026-12-03)
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
-    "Camera pipette analysis position", "Centrifuge mounting position",
-    "Centrifuge tube position",    # where the gripper puts the tube in the rotor (user, 2026-12-05)
+    "Camera pipette analysis position",
+    # where the gripper puts the tube in the rotor (user, 2026-12-05); replaces the old
+    # "Centrifuge mounting position" (no longer offered: entry / leave / release are relative)
+    "Centrifuge tube position",
     "Safe travel height",          # Z1 / Z2 while X / Y travel (previous group: Z1 0, Z2 28 mm)
     # building-block plan (2026-12-03): the pipette in the open tube in the tube opener
     # (jobs 13 / 14), and a place away from the centrifuge lid (jobs 16 / 17)
@@ -290,7 +292,6 @@ OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Cl
 # pipette head (Z1). Loaded with "Fill from previous group" in the Gantry positions panel:
 # only EMPTY values are filled, so taught values are never overwritten. Check each one.
 PREVIOUS_GROUP_POINTS = {
-    "Centrifuge mounting position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},
     "Centrifuge tube position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},   # = their loading window
     "Camera tube mounting position": {"X": 528.0, "Y": 279.5, "Z2": 95.0},
     "Pipette dismount position": {"X": 92.0, "Y": 335.5, "Z1": 96.0},
@@ -359,8 +360,6 @@ POINT_APPROACH = {
     "TubeShaker tube position": {"entry": GRIP_ENTRY_45},
     "TubeOpener tube position": {"entry": GRIP_ENTRY_45},
     "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
-    "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
-                                     "release": GRIP_RELEASE_0},
     "Centrifuge tube position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                  "release": GRIP_RELEASE_0},
     "Pipette dismount position": {"dismount": PIPETTE_DISMOUNT_0},    # only dismount (user)

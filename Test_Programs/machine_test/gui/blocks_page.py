@@ -15,6 +15,7 @@ no homing, gantry blocks start and end at Safe travel height, entry -> position 
 leave, station hand-offs end / start at the station's entry.
 """
 
+import copy
 import json
 import os
 import tkinter as tk
@@ -61,22 +62,18 @@ class BlocksPage(ttk.Frame):
         left.grid(row=0, column=0, sticky="nsew", padx=4, pady=4)
         left.columnconfigure(0, weight=1)
         left.rowconfigure(1, weight=1)
-        ttk.Label(left, text="One job per block. Select one to see what it does; Open in "
-                             "editor (or double-click) to change it on the right, then Save "
-                             "CSV there. Main Control adds blocks from its 'Building Blocks' "
-                             "tab.", foreground="#666", wraplength=600, justify="left").grid(
+        ttk.Label(left, text="One job per block. Select one: it opens in the editor on the "
+                             "right, where you change it and Save CSV. Main Control adds "
+                             "blocks from its 'Building Blocks' tab.", foreground="#666", wraplength=600, justify="left").grid(
             row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
         self.tree = ttk.Treeview(left, show="tree", selectmode="browse")
         self.tree.grid(row=1, column=0, sticky="nsew")
         sb = ttk.Scrollbar(left, orient="vertical", command=self.tree.yview)
         sb.grid(row=1, column=1, sticky="ns")
         self.tree.configure(yscrollcommand=sb.set)
-        self.tree.bind("<<TreeviewSelect>>", lambda e: self._selected())
-        self.tree.bind("<Double-1>", lambda e: self.open_selected())
+        self.tree.bind("<<TreeviewSelect>>", lambda e: self._on_select())
         bf = ttk.Frame(left)
         bf.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        self.b_open = ttk.Button(bf, text="Open in editor", command=self.open_selected)
-        self.b_open.pack(side="left", padx=(0, 4))
         ttk.Button(bf, text="New block", command=self.new_block).pack(side="left", padx=(0, 4))
         ttk.Button(bf, text="Refresh", command=self.refresh).pack(side="left")
         self.info_var = tk.StringVar(value="")
@@ -94,7 +91,9 @@ class BlocksPage(ttk.Frame):
                                 servos=list(SERVOS) + list(RODS) + list(LIDS),
                                 folder=BLOCKS_FOLDER)
         self.sp.grid(row=0, column=1, sticky="nsew", padx=4, pady=4)
-        self.sp.on_saved = self.refresh          # a new block shows up in the list at once
+        self.sp.on_saved = self._saved           # a new block shows up in the list at once
+        self.loaded = None                       # the block now in the editor (selection)
+        self.snapshot = []                       # its rows as loaded / saved: unsaved changes?
         self.bind("<Map>", lambda e: self.refresh())
         self.refresh()
 
@@ -138,7 +137,6 @@ class BlocksPage(ttk.Frame):
 
     def _selected(self):
         name = self._picked()
-        self.b_open.configure(state="normal" if name else "disabled")
         self.b_desc.configure(state="normal" if name else "disabled")
         self.desc_text.delete("1.0", "end")
         if not name:
@@ -157,6 +155,28 @@ class BlocksPage(ttk.Frame):
             self.info_var.set(f"{name}: can't be used yet: {exc}")
 
     # ------------------------------------------------------------- actions
+    def _unsaved(self):
+        return bool(self.sp.rows) and self.sp.rows != self.snapshot
+
+    def _on_select(self):
+        """A block was clicked: show its info and open it in the editor at once (user,
+        2026-12-05), unless the editor holds unsaved changes the user wants to keep."""
+        self._selected()
+        name = self._picked()
+        if not name or name == self.loaded:
+            return
+        if self.sp.runner and self.sp.runner.running:
+            self.info_var.set(self.info_var.get() + "   (not opened: a block is running)")
+            return
+        if self.info_var.get().startswith(f"{name}: can't be used yet"):
+            return                               # the info line says why
+        if self._unsaved() and not messagebox.askyesno(
+                "Building Blocks", "The editor has unsaved changes"
+                + (f" ({self.loaded})" if self.loaded else "") + ".\n\nOpen "
+                f"{name} anyway and lose them?"):
+            return
+        self.open_selected()
+
     def open_selected(self):
         name = self._picked()
         if not name:
@@ -165,6 +185,12 @@ class BlocksPage(ttk.Frame):
             messagebox.showwarning("Building Blocks", "A block is running: wait or Stop.")
             return
         self.sp.load_csv(os.path.join(BLOCKS_DIR, name))
+        self.loaded = name
+        self.snapshot = copy.deepcopy(self.sp.rows)
+
+    def _saved(self):
+        self.snapshot = copy.deepcopy(self.sp.rows)
+        self.refresh()
 
     def new_block(self):
         if self.sp.runner and self.sp.runner.running:
@@ -174,6 +200,8 @@ class BlocksPage(ttk.Frame):
                              "want to keep what's in it.)"):
             return
         self.sp.rows = []
+        self.loaded, self.snapshot = None, []
+        self.tree.selection_set(())
         self.sp._refresh()
         self.sp.step_var.set("1")
         self.sp.status_var.set("New block: add rows, then Save CSV (into building_blocks/).")

@@ -40,6 +40,28 @@ def _style(widget):
     s.configure("Card.TLabelframe.Label", font=FONT_B)
 
 
+def _val_txt(ax, v):
+    if v is None:
+        return "empty"
+    return f"{v}°" if ax in SERVOS else f"{units.fmt(ax, v)} {units.unit(ax)}"
+
+
+def sure(parent, what, changes=None, note=""):
+    """'Are you sure?' before a position is changed (user, 2026-12-05). `changes` =
+    [(axis, old, new)]: shown as old -> new. True = go ahead."""
+    lines = []
+    for ax, old, new in changes or []:
+        if old is None and new is None or (old is not None and new is not None
+                                           and abs(old - new) < 1e-9):
+            continue
+        lines.append(f"   {ax}:  {_val_txt(ax, old)}  ->  {_val_txt(ax, new)}")
+    if changes is not None and not lines:
+        return True                                    # nothing would change: no question
+    text = what + ("\n\n" + "\n".join(lines) if lines else "") + (f"\n\n{note}" if note else "")
+    return messagebox.askyesno("Are you sure?", text + "\n\n(Undo is on the Positions tab.)",
+                               parent=parent)
+
+
 def _live(app, axis):
     """The axis' live position as text ('–' when not connected)."""
     if not app.connected():
@@ -563,6 +585,8 @@ class ListView(ttk.Frame):
         offs = self._axis_offsets()
         if offs is None:
             return
+        if not sure(self, "Save the entry / leave offsets? (all trays use them)"):
+            return
         self.store.set_axis_approach(t[0], self.store.axis_approach[t[0]]["kinds"], offs)
         self._show_axis_approach()
         self.status_var.set("Entry / leave offsets saved ✔ (all trays use them)")
@@ -611,7 +635,13 @@ class ListView(ttk.Frame):
             return
         pos, speed, ok = self._read()
         if ok:
-            self.store.set(self.sel[0], self.sel[1], pos, speed)
+            ax, name = self.sel
+            old_sp = self.store.get_speed(ax, name) if ax not in SERVOS else None
+            if not sure(self, f"Change '{name}'?", [(ax, self.store.get(ax, name), pos)],
+                        "" if speed == old_sp or ax in SERVOS else
+                        f"Speed: {old_sp or 'auto'} -> {speed or 'auto'}"):
+                return                     # (only the speed changed: no question)
+            self.store.set(ax, name, pos, speed)
             self.status_var.set("Saved ✔")
 
     def use_current(self):
@@ -622,6 +652,8 @@ class ListView(ttk.Frame):
         if v is None or not self.app.connected():
             messagebox.showwarning("Positions", f"The current position of {ax} isn't known "
                                                 "(connect first).")
+            return
+        if not sure(self, f"Set '{name}' to where {ax} is now?", [(ax, self.store.get(ax, name), v)]):
             return
         self.store.set(ax, name, v, keep_speed=True)
         self.status_var.set(f"Set to the current position ({units.fmt(ax, v) if ax not in SERVOS else v}). "
@@ -789,6 +821,8 @@ class PointsView(ttk.Frame):
         new = read_approach(self)
         if new is None:
             return
+        if not sure(self, f"Save the entry / leave offsets of '{self.sel}'?"):
+            return
         for kind in new:
             self.store.set_point_approach(self.sel, kind, new[kind])
         self._show_approach()
@@ -861,6 +895,9 @@ class PointsView(ttk.Frame):
         if not 1 <= h <= holes:
             self.status_var.set(f"The hole after Index must be 1-{holes}")
             return
+        if not sure(self, f"Save the {self.arc} settings?",
+                    note="The remembered rotor position is cleared: run the Index again."):
+            return
         self.store.set_arc_settings(self.arc, self.arc_cw.get(), h)
         self._show_arc()
         self.status_var.set(f"{self.arc} saved. The rotor position is now unknown: run the "
@@ -902,6 +939,9 @@ class PointsView(ttk.Frame):
         if self._need():
             vals = self._read()
             if vals is not None:
+                if not sure(self, f"Change '{self.sel}'?",
+                            [(ax, self._value(ax, self.sel), vals.get(ax)) for ax in self.axes]):
+                    return
                 self._write(self.sel, vals)
                 self.status_var.set("Saved ✔")
 
@@ -923,6 +963,9 @@ class PointsView(ttk.Frame):
         v = current_value(self.app, ax)
         if v is None:
             return
+        if save and not sure(self, f"Set {ax} of '{self.sel}' to where it is now?",
+                             [(ax, self._value(ax, self.sel), v)]):
+            return
         self.vals[ax].set(units.fmt(ax, v))
         if save:
             self._set_one(ax, v)
@@ -940,8 +983,12 @@ class PointsView(ttk.Frame):
         if not axes:
             messagebox.showwarning("Use current", "Tick the axes to take first.")
             return
+        now = {ax: current_value(self.app, ax) for ax in axes}
+        if not sure(self, f"Set '{self.sel}' to where the gantry is now?",
+                    [(ax, self._value(ax, self.sel), v) for ax, v in now.items() if v is not None]):
+            return
         for ax in axes:
-            v = current_value(self.app, ax)
+            v = now[ax]
             if v is not None:
                 self._set_one(ax, v)
                 self.vals[ax].set(units.fmt(ax, v))
@@ -1325,6 +1372,9 @@ class GroupsView(ttk.Frame):
         if any(v is None for v in vals.values()):
             messagebox.showwarning("Positions", "The current position isn't known.")
             return
+        if not sure(self, f"Set {g} {self.num} to where the gantry is now?",
+                    [(ax, self.store.group_value(g, self.num, ax), v) for ax, v in vals.items()]):
+            return
         what = self._store_axes(g, vals)
         self.select(self.num, redraw=False)
         self.status_var.set(f"Number {self.num}: {' / '.join(axes)} {what} = current position ✔")
@@ -1349,6 +1399,9 @@ class GroupsView(ttk.Frame):
                 vals[ax] = v
         if not vals:
             self.status_var.set("Nothing changed.")
+            return
+        if not sure(self, f"Change {g} {self.num}?",
+                    [(ax, self.store.group_value(g, self.num, ax), v) for ax, v in vals.items()]):
             return
         what = self._store_axes(g, vals)
         self.select(self.num, redraw=False)
@@ -1379,6 +1432,9 @@ class GroupsView(ttk.Frame):
         if not g:
             return
         key = self._teach_key(g, self.num)
+        if not sure(self, f"{'Clear the taught' if key else 'Remove the correction of'} "
+                          f"{g} {self.num}?"):
+            return
         if key:
             self.store.groups[g]["fix"].pop(str(self.num), None)
             self.store.set_teach(g, key, {})
@@ -1402,6 +1458,8 @@ class GroupsView(ttk.Frame):
             return
         new = read_approach(self)
         if new is None:
+            return
+        if not sure(self, f"Save the entry / leave offsets of {g}? (all its numbers use them)"):
             return
         for kind in new:
             self.store.set_approach(g, kind, new[kind])

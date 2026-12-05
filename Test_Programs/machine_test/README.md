@@ -727,10 +727,11 @@ strings them together. They are ordinary sequence CSVs in
 `gui/sequences/building_blocks/` (sub-folders `tray/`, `gripper/`, `stations/`,
 `pipette/`) and are sent to GitHub with the other sequences.
 
+- **Click a block** and it opens in the editor on the right (if the editor has unsaved
+  changes, it asks first).
 - **Left:** the blocks (a tree), what the selected one does (rows, steps, axes) and its
   **description** (what it expects, what it leaves, what to teach first; **Save
-  description** keeps it in `building_blocks/descriptions.json`). **Open in editor** (or
-  double-click), **New block**, **Refresh**.
+  description** keeps it in `building_blocks/descriptions.json`). **New block**, **Refresh**.
 - **Right:** the normal sequence editor, but with **every** axis, servo, rod and the lid, so a
   block can e.g. move Z1 and the pump together. **Save CSV / Load CSV** work in the blocks
   folder; a saved block shows up in the list at once. **Run sequence** tries a block alone.
