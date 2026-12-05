@@ -94,6 +94,31 @@
         "name": "Park",
         "pos": 300.0,
         "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone exit",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge rotor centre",
+        "pos": 487.0,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge index start",
+        "pos": 504.0,
+        "speed": null
       }
     ],
     "Y": [
@@ -156,6 +181,31 @@
         "name": "Park",
         "pos": 300.0,
         "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone exit",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge rotor centre",
+        "pos": 81.0,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge index start",
+        "pos": 80.5,
+        "speed": null
       }
     ],
     "Z1": [
@@ -216,6 +266,31 @@
       },
       {
         "name": "Park",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone exit",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge rotor centre",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge index start",
         "pos": null,
         "speed": null
       }
@@ -280,6 +355,31 @@
         "name": "Park",
         "pos": null,
         "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 1",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone corner 2",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge danger zone exit",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge rotor centre",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Centrifuge index start",
+        "pos": 85.185,
+        "speed": null
       }
     ],
     "TUBESHAKER": [
@@ -303,12 +403,12 @@
       {
         "name": "ExcenterShaker Inner",
         "pos": 1427,
-        "speed": 7200
+        "speed": 4800
       },
       {
         "name": "ExcenterShaker Outer",
         "pos": -262,
-        "speed": 7200
+        "speed": 4800
       }
     ],
     "PUMP": [
@@ -787,7 +887,12 @@
       "TubeOpener tube position",
       "ExcenterShaker pipette position",
       "TubeOpener pipette position",
-      "Park"
+      "Park",
+      "Centrifuge danger zone corner 1",
+      "Centrifuge danger zone corner 2",
+      "Centrifuge danger zone exit",
+      "Centrifuge rotor centre",
+      "Centrifuge index start"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -803,7 +908,12 @@
       "TubeOpener tube position",
       "ExcenterShaker pipette position",
       "TubeOpener pipette position",
-      "Park"
+      "Park",
+      "Centrifuge danger zone corner 1",
+      "Centrifuge danger zone corner 2",
+      "Centrifuge danger zone exit",
+      "Centrifuge rotor centre",
+      "Centrifuge index start"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -819,7 +929,12 @@
       "TubeOpener tube position",
       "ExcenterShaker pipette position",
       "TubeOpener pipette position",
-      "Park"
+      "Park",
+      "Centrifuge danger zone corner 1",
+      "Centrifuge danger zone corner 2",
+      "Centrifuge danger zone exit",
+      "Centrifuge rotor centre",
+      "Centrifuge index start"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -835,7 +950,12 @@
       "TubeOpener tube position",
       "ExcenterShaker pipette position",
       "TubeOpener pipette position",
-      "Park"
+      "Park",
+      "Centrifuge danger zone corner 1",
+      "Centrifuge danger zone corner 2",
+      "Centrifuge danger zone exit",
+      "Centrifuge rotor centre",
+      "Centrifuge index start"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -1147,6 +1267,12 @@
         "release": null,
         "dismount": null
       }
+    }
+  },
+  "arcs": {
+    "Centrifuge rotor": {
+      "clockwise": true,
+      "hole_after_index": 1
     }
   },
   "units": {
