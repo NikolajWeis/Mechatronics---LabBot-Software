@@ -22,7 +22,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from axes import AXES, LIDS, RODS, SEQ_FOLDERS, SERVOS
-from positions import replace_file
+from positions import replace_file, uses_n
 from sequence import SEQ_DIR, SequencePanel, group_rows, load_rows
 
 BLOCKS_FOLDER = SEQ_FOLDERS["blocks"]
@@ -150,7 +150,9 @@ class BlocksPage(ttk.Frame):
                                 getattr(self.app, "positions", None))
             used = sorted({r["axis"] for r in rows if r.get("axis")})
             self.info_var.set(f"{name}: {len(rows)} rows in {len(group_rows(rows))} steps, "
-                              f"uses {', '.join(used) or 'nothing'}")
+                              f"uses {', '.join(used) or 'nothing'}"
+                              + (".  Uses {n}: set N next to Run (Main Control: N on the row)"
+                                 if uses_n(rows) else ""))
         except (OSError, ValueError) as exc:
             self.info_var.set(f"{name}: can't be used yet: {exc}")
 

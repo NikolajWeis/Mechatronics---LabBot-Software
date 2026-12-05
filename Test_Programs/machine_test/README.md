@@ -750,12 +750,29 @@ strings them together. They are ordinary sequence CSVs in
    job needs a slow approach.
 
 The blocks (one tube): tray = 5 blocks (collect tray 1, switch 1→2, 2→3, 3→4, deliver tray 4
-back), pick / place tube 1 in
+back), pick / place tube N in
 the tray, tube shaker (place, shake, ready, pick), excenter shake, tube opener (place & open,
 close & take out, place-close-take out), camera (place, simulated look, pick; pipette tip
-look), pick tip 1, dismount tip, collect MagBeads / buffer / from the tube opener, eject into
-the tube opener / final tray well 1, and the centrifuge (see below).
+look), pick tip N, dismount tip, collect MagBeads / buffer / from the tube opener, eject into
+the tube opener / final tray well N, and the centrifuge (see below).
 `main_sequences/tubeshake_test_blocks_v1.csv` is the tube-shaker test rebuilt from blocks.
+
+### Numbered blocks: N (2026-12-05)
+
+`pick_tube_n_from_tray`, `place_tube_n_in_tray`, `pick_tip_n` and `eject_into_final_tray_n`
+work for any number. Their positions say `{n}` (e.g. `Tray tube position {n} entry`), and the
+number is chosen when the block runs:
+- **Main Control:** the **N** box next to Repeat (Sequence selection) when you add the block,
+  or the **N** field of the selected row (then Update row). The queue shows "× 1, N 5". Saved
+  in the `n` column. A block with `{n}` and no N, or an N that isn't in that tray, is refused
+  (Check / Run).
+- **Building Blocks page (running a block alone):** the **N** box next to Run sequence.
+- **Pipette tips:** `Pipette tip {n}` covers BOTH tip trays: 1-96 = tray 1, 97-192 = tray 2.
+  `Pipette tip 105` works anywhere a position name does.
+- **In the editor:** pick e.g. `Tray tube position # entry` and type **n** in the number box.
+- Old Main Control files that name `pick_tube_1_from_tray`, `place_tube_1_in_tray`,
+  `pick_tip_1` or `eject_into_final_tray_1` still work: they are read as the N block with N 1
+  (the files themselves are not changed).
 
 ### Centrifuge blocks (2026-12-05)
 

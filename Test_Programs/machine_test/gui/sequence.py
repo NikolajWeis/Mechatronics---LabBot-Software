@@ -58,7 +58,7 @@ import units
 
 from axes import (AXES, APPROACH_KINDS, ARCS, COLLECT_SPEED_AXES, DANGER_ZONES, GANTRY_AXES,
                   LIDS, MAX_SPEED, POSITION_RENAMES, RODS, SERVOS, canonical_name)
-from positions import lid_move_refused, zone_state
+from positions import N_TOKEN, apply_n, lid_move_refused, uses_n, zone_state
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
@@ -167,7 +167,12 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
         name = canonical_name(axis, name)          # "Gripper Open" -> "Open" (renamed names)
         dummy = str(SERVOS[axis]["min"]) if action == "SERVO" and axis in SERVOS else "0"
         base = _check_row(dict(row, steps=dummy), allowed_axes, default_step, allowed_servos)
-        if positions is not None and not positions.has(axis, name):
+        if positions is not None and N_TOKEN in name:
+            nums = positions.n_numbers(name)
+            if not nums or not positions.has(axis, name.replace(N_TOKEN, str(nums[0]))):
+                raise ValueError(f"position '{name}': {N_TOKEN} needs a numbered group "
+                                 "(e.g. 'Tray tube position {n} entry')")
+        elif positions is not None and not positions.has(axis, name):
             raise ValueError(f"position '{name}' is not in the {axis} position list "
                              "(add it in Positions first)")
         # a named GOTO may carry an OFFSET in the steps column (mm / steps): position + offset
@@ -553,6 +558,10 @@ class SequenceRunner:
                     return
                 row["_ms"] = ms
             elif row["action"] in ("GOTO", "SERVO") and row.get("position"):   # named: look up now
+                if N_TOKEN in row["position"]:
+                    self._finish(f"Stopped: '{row['position']}' needs N (the number to use)",
+                                 False)
+                    return
                 store = getattr(self.app, "positions", None)
                 target = store.get(row["axis"], row["position"]) if store else None
                 if target is None:
@@ -916,6 +925,10 @@ class SequencePanel(ttk.LabelFrame):
         self.repeat_spin = ttk.Spinbox(run, from_=1, to=1000, textvariable=self.repeat_var, width=5)
         self.repeat_spin.pack(side="left", padx=2)
         self.repeat_var.trace_add("write", lambda *_: app.schedule_save())
+        ttk.Label(run, text="N").pack(side="left", padx=(8, 0))
+        self.n_var = tk.StringVar(value="1")          # the number for {n} (tube / tip / well)
+        self.n_entry = ttk.Entry(run, textvariable=self.n_var, width=5)
+        self.n_entry.pack(side="left", padx=2)
         self.b_run = tk.Button(run, text="▶ Run sequence", command=self.run, bg="#2e8b57", fg="white",
                                font=("Segoe UI", 10, "bold"), activebackground="#25744a")
         self.b_run.pack(side="left", padx=4)
@@ -931,7 +944,7 @@ class SequencePanel(ttk.LabelFrame):
                               self.auto_kind_box] + self.multi_checks + [
                               self.speed_entry, self.b_add, self.b_ins, self.b_upd, self.b_rm,
                               self.b_up, self.b_dn, self.b_ren, self.b_clr, self.b_conv, self.b_load,
-                              self.repeat_spin]
+                              self.repeat_spin, self.n_entry]
 
     # ------------------------------------------------------------- editor
     def _next_step(self):
@@ -1038,7 +1051,7 @@ class SequencePanel(ttk.LabelFrame):
             try:
                 ok = int(float(self.num_var.get())) in nums
             except ValueError:
-                ok = False
+                ok = self.num_var.get().strip().lower() in ("n", N_TOKEN)   # chosen at run time
             if not ok:
                 self.num_var.set(str(nums[0]))           # tray 2 starts at 97
         else:
@@ -1173,7 +1186,7 @@ class SequencePanel(ttk.LabelFrame):
                 out += [f"{n} {k}" for k in store.point_kinds(n)]
             else:                                    # e.g. Tray 2 position entry (carrier)
                 out += [f"{n} {k}" for k in store.axis_kinds(axis, n)]
-        for g in store.group_names(axis):
+        for g in store.group_names(axis) + store.alias_names(axis):
             out.append(f"{g} #")
             out += [f"{g} # {k}" for k in store.approach_kinds(g)]   # "Tray tube position # entry"
         return out
@@ -1187,7 +1200,7 @@ class SequencePanel(ttk.LabelFrame):
         for k in APPROACH_KINDS:
             if txt.endswith(f" # {k}"):
                 head, kind = txt[:-len(k) - 1], k
-        if head.endswith(" #") and store and head[:-2] in store.groups:
+        if head.endswith(" #") and store and store.is_group(head[:-2]):
             return head[:-2], kind
         return None, None
 
@@ -1204,7 +1217,7 @@ class SequencePanel(ttk.LabelFrame):
             try:
                 n = int(float(self.num_var.get()))
             except ValueError:
-                n = 1
+                n = N_TOKEN if self.num_var.get().strip().lower() in ("n", N_TOKEN) else 1
             return f"{group} {n}" + (f" {kind}" if kind else "")
         return self.pos_name_var.get()
 
@@ -1297,6 +1310,10 @@ class SequencePanel(ttk.LabelFrame):
         elif r["action"] in WAYS:
             self.pos_name_var.set(WAYS[r["action"]].get(r["steps"],
                                                         next(iter(WAYS[r["action"]].values()))))
+        elif store and N_TOKEN in (pos or "") and store.n_group(pos)[0]:
+            g, kind = store.n_group(pos)                 # 'Pipette tip {n}' -> box + "n"
+            self.pos_name_var.set(f"{g} #" + (f" {kind}" if kind else ""))
+            self.num_var.set("n")
         elif sg:
             self.pos_name_var.set(f"{sg[0]} #" + (f" {sg[2]}" if sg[2] else ""))
             self.num_var.set(str(sg[1]))
@@ -1640,7 +1657,12 @@ class SequencePanel(ttk.LabelFrame):
             repeat = int(self.repeat_var.get())
         except ValueError:
             repeat = 1
-        self.runner = SequenceRunner(self.app, list(self.rows), repeat,
+        try:                                          # {n} -> the N box (tube / tip / well)
+            rows = apply_n(self.rows, self.n_var.get().strip(), getattr(self.app, "positions", None))
+        except ValueError as exc:
+            messagebox.showwarning("Run", str(exc))
+            return
+        self.runner = SequenceRunner(self.app, rows, repeat,
                                      on_step=self._on_step, on_finish=self._on_finish)
         self._set_editing(False)
         self.runner.start()

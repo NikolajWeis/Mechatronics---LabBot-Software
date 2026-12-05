@@ -34,7 +34,7 @@ from tkinter import messagebox, ttk
 import units
 from axes import (AXES, APPROACH_KINDS, ARCS, DANGER_ZONES, COLLECT_SPEED_AXES, DEFAULT_GROUPS,
                   DEFAULT_POSITIONS,
-                  AXIS_APPROACH, DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
+                  AXIS_APPROACH, DROPPED_POINTS, GROUP_ALIASES, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
                   PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
@@ -103,6 +103,37 @@ def replace_file(tmp, path, tries=10):
                 raise
             time.sleep(0.1)
 
+
+
+N_TOKEN = "{n}"          # in a position name: the number chosen when the block runs
+
+
+def uses_n(rows):
+    """True if a sequence has a position with {n} (pick tube n, pick tip n, ...)."""
+    return any(N_TOKEN in str(r.get("position") or "") for r in rows)
+
+
+def apply_n(rows, n, store):
+    """The rows with {n} replaced by the number n. Raises ValueError (readable) when n is
+    missing or isn't a number of that group."""
+    if not uses_n(rows):
+        return [dict(r) for r in rows]
+    if n in (None, ""):
+        raise ValueError("this sequence uses {n} (a tube / tip / well number): choose N")
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        raise ValueError(f"N must be a whole number, not '{n}'") from None
+    for r in rows:
+        name = str(r.get("position") or "")
+        if N_TOKEN in name and store is not None:
+            nums = store.n_numbers(name)
+            if n not in nums:
+                g, _ = store.n_group(name)
+                raise ValueError(f"N = {n} is not a number of '{g or name}'"
+                                 + (f" ({nums[0]}-{nums[-1]})" if nums else ""))
+    return [dict(r, position=str(r["position"]).replace(N_TOKEN, str(n)))
+            if N_TOKEN in str(r.get("position") or "") else dict(r) for r in rows]
 
 class PositionStore:
     def __init__(self, path=POSITIONS_FILE, example=POSITIONS_EXAMPLE):
@@ -453,17 +484,53 @@ class PositionStore:
         return list(self.groups) if axis in GANTRY_AXES else []
 
     def split_group(self, name):
-        """'Pipette tip 17' -> ('Pipette tip', 17) if that group and number exist, else None."""
+        """'Tray tube position 17' -> ('Tray tube position', 17) if that group and number
+        exist, else None. An alias (GROUP_ALIASES) gives the real group: 'Pipette tip 105' ->
+        ('Pipette tip tray 2', 105)."""
         head, _, num = str(name).rpartition(" ")
-        g = self.groups.get(head)
-        if g and num.isdigit() and g["start"] <= int(num) < g["start"] + g["count"]:
-            return head, int(num)
+        if not num.isdigit():
+            return None
+        for gname in ([head] if head in self.groups else GROUP_ALIASES.get(head, [])):
+            g = self.groups.get(gname)
+            if g and g["start"] <= int(num) < g["start"] + g["count"]:
+                return gname, int(num)
         return None
 
+    def is_group(self, name):
+        """A numbered group or an alias of several (GROUP_ALIASES)."""
+        return name in self.groups or bool(self._alias(name))
+
+    def _alias(self, name):
+        """The real groups of an alias (only those that exist), else []."""
+        if name in self.groups:
+            return []
+        return [g for g in GROUP_ALIASES.get(name, []) if g in self.groups]
+
+    def alias_names(self, axis):
+        """Aliases that give this axis a value (the gantry axes)."""
+        return [a for a in GROUP_ALIASES if axis in GANTRY_AXES and self._alias(a)]
+
     def numbers(self, group):
-        """range of a group's numbers (Pipette tip tray 2: 97..192)."""
+        """The numbers of a group (Pipette tip tray 2: 97..192), or of an alias (all of its
+        groups: Pipette tip = 1..192)."""
+        if group not in self.groups and self._alias(group):
+            return [n for g in self._alias(group) for n in self.numbers(g)]
         g = self.groups[group]
         return range(g["start"], g["start"] + g["count"])
+
+    # ---- {n}: the number is chosen when the block runs (Main Control row / the N box)
+    def n_group(self, name):
+        """'Tray tube position {n} entry' -> ('Tray tube position', 'entry'); no {n} or not a
+        group -> (None, None)."""
+        head, sep, tail = str(name).partition(" " + N_TOKEN)
+        if not sep or not self.is_group(head) or tail not in [""] + [f" {k}" for k in APPROACH_KINDS]:
+            return None, None
+        return head, (tail.strip() or None)
+
+    def n_numbers(self, name):
+        """The numbers N can be for a {n} name (empty: not a usable {n} name)."""
+        g, _ = self.n_group(name)
+        return list(self.numbers(g)) if g else []
 
     # ---- entry / leave of gantry POINTS
     # ---- calculated positions of a single axis (tray carrier: Tray k position entry / leave)
@@ -525,7 +592,10 @@ class PositionStore:
         return (sg[0], sg[1], None) if sg else None
 
     def has_approach(self, group, kind):
-        """True if the group HAS that calculated position (ticked)."""
+        """True if the group HAS that calculated position (ticked); an alias: all of its
+        groups have it."""
+        if group not in self.groups and self._alias(group):
+            return all(self.has_approach(g, kind) for g in self._alias(group))
         return kind in self.groups.get(group, {}).get("kinds", [])
 
     def set_group_kinds(self, group, kinds):

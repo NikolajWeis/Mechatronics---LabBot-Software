@@ -353,6 +353,9 @@ DEFAULT_GROUPS = {
 }
 # replaced groups: dropped from positions.json when nothing in them was taught
 OLD_GROUPS = ["Pipette tip"]
+# one name for several groups that number on from each other (2026-12-05): "Pipette tip 105"
+# = Pipette tip tray 2 105, so ONE block (pick_tip_n, "Pipette tip {n}") covers tips 1-192
+GROUP_ALIASES = {"Pipette tip": ["Pipette tip tray 1", "Pipette tip tray 2"]}
 
 # Entry / leave points of gantry POINTS: "<point> entry" = the point + these offsets (mm),
 # like the groups' (edited in Positions -> Points). Offered once per name.

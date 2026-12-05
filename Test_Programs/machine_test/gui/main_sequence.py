@@ -21,7 +21,9 @@ Parallel RUN rows (same step) must not use the same axis or servo: checked befor
 The subsequence files are read when the run STARTS, and their named positions / auto
 speeds are looked up when each of their rows runs (exactly as on their own page).
 
-Saved as CSV in gui/sequences/main_sequences/ with the header:  step,action,file,value,message
+Saved as CSV in gui/sequences/main_sequences/ with the header:  step,action,file,value,message,n
+(n = the number for a sequence whose positions use {n}, e.g. pick_tube_n_from_tray: which
+tube. Older files have no n column.)
 """
 
 import csv
@@ -31,10 +33,21 @@ from tkinter import filedialog, messagebox, ttk
 
 from axes import (AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
+from positions import apply_n, uses_n
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
-MAIN_FIELDS = ["step", "action", "file", "value", "message"]
+MAIN_FIELDS = ["step", "action", "file", "value", "message", "n"]
+MAX_N = 999
+# blocks that became "n" blocks (2026-12-05): old Main Control files still name the old file;
+# it is read as the new one with that number
+_B = "building_blocks/"
+BLOCK_RENAMES = {
+    _B + "gripper/pick_tube_1_from_tray.csv": (_B + "gripper/pick_tube_n_from_tray.csv", 1),
+    _B + "gripper/place_tube_1_in_tray.csv": (_B + "gripper/place_tube_n_in_tray.csv", 1),
+    _B + "pipette/pick_tip_1.csv": (_B + "pipette/pick_tip_n.csv", 1),
+    _B + "pipette/eject_into_final_tray_1.csv": (_B + "pipette/eject_into_final_tray_n.csv", 1),
+}
 MAIN_DIR = os.path.join(SEQ_DIR, SEQ_FOLDERS["main"])    # Main Control files
 MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN files ("main" = old)
 MAX_REPEAT = 1000
@@ -76,6 +89,7 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
     if ".." in name.split("/") or ":" in name:
         raise ValueError("the sequence file must be inside gui/sequences/")
     message = str(row.get("message", "") or "").strip()
+    n_s = str(row.get("n", "") or "").strip()
     try:
         step = int(float(step_s)) if step_s else int(default_step)
     except ValueError:
@@ -84,11 +98,22 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
         raise ValueError(f"step must be 1-{MAX_STEP}")
     if action not in MAIN_ACTIONS:
         raise ValueError(f"unknown action '{action}' (use {', '.join(MAIN_ACTIONS)})")
-    out = dict(step=step, action=action, file="", value="", message="")
+    out = dict(step=step, action=action, file="", value="", message="", n="")
     if action == "RUN":
         if not name.lower().endswith(".csv"):
             raise ValueError("RUN needs a sequence file (.csv) from gui/sequences/")
+        if name in BLOCK_RENAMES and not os.path.isfile(os.path.join(SEQ_DIR, name)):
+            name, n_old = BLOCK_RENAMES[name]           # e.g. pick_tube_1 -> pick_tube_n, N 1
+            n_s = n_s or str(n_old)
         name = resolve_name(name)
+        if n_s:
+            try:
+                n = int(float(n_s))
+            except ValueError:
+                raise ValueError(f"N must be a whole number, not '{n_s}'") from None
+            if not 1 <= n <= MAX_N:
+                raise ValueError(f"N must be 1-{MAX_N}")
+            out.update(n=n)
         try:
             rep = int(float(value_s)) if value_s else 1
         except ValueError:
@@ -138,6 +163,12 @@ def check_main_sequence(app, rows):
     for r in rows:
         if r["action"] == "RUN" and r["file"] not in subs:
             subs[r["file"]] = load_sub(app, r["file"])
+    for r in rows:                                   # {n} blocks: N chosen and valid
+        if r["action"] == "RUN" and uses_n(subs[r["file"]]):
+            try:
+                apply_n(subs[r["file"]], r.get("n"), getattr(app, "positions", None))
+            except ValueError as exc:
+                raise ValueError(f"Step {r['step']}, {r['file']}: {exc}") from None
     for step, grp in group_rows(rows):
         if any(r["action"] == "HOME_ALL" for r in grp) and len(grp) > 1:
             raise ValueError(f"Step {step}: HOME_ALL must be alone in its step "
@@ -159,7 +190,7 @@ def check_main_sequence(app, rows):
 def describe(r):
     """(what, value) texts for the table."""
     if r["action"] == "RUN":
-        return r["file"], f"× {r['value']}"
+        return r["file"], f"× {r['value']}" + (f", N {r['n']}" if r.get("n") not in ("", None) else "")
     if r["action"] == "WAIT":
         return "", f"{r['value']} ms"
     if r["action"] == "PAUSE":
@@ -198,6 +229,9 @@ class SequenceLibrary(ttk.LabelFrame):
         self.rep_var = tk.StringVar(value="1")
         ttk.Spinbox(bf, from_=1, to=MAX_REPEAT, textvariable=self.rep_var, width=5).pack(
             side="left", padx=(2, 8))
+        ttk.Label(bf, text="N").pack(side="left")
+        self.n_var = tk.StringVar(value="1")          # for {n} blocks: which tube / tip / well
+        ttk.Entry(bf, textvariable=self.n_var, width=5).pack(side="left", padx=(2, 8))
         self.b_add = ttk.Button(bf, text="Add to queue", command=lambda: self.add(False))
         self.b_add.pack(side="left", padx=2)
         self.b_par = ttk.Button(bf, text="Add to selected step", command=lambda: self.add(True))
@@ -285,7 +319,9 @@ class SequenceLibrary(ttk.LabelFrame):
             else:
                 rows = load_sub(self.app, name)
                 self.info_var.set(f"{name}: {len(rows)} rows in {len(group_rows(rows))} steps, "
-                                  f"uses {', '.join(sorted(used_names(rows))) or 'no axes'}")
+                                  f"uses {', '.join(sorted(used_names(rows))) or 'no axes'}"
+                                  + (".  Uses {n}: choose N (the tube / tip / well number)"
+                                     if uses_n(rows) else ""))
                 lines = [f"{r['step']:>3}  {r['action']:<7} {r.get('axis', ''):<10} "
                          f"{r.get('position') or r.get('steps', '')}"
                          + (f"   speed {r['speed']}" if r.get('speed') not in ('', None) else "")
@@ -305,7 +341,7 @@ class SequenceLibrary(ttk.LabelFrame):
         name = self._picked()
         if not name or self._current().key == "main":
             return
-        self.panel.add_file(name, self.rep_var.get() or "1", parallel)
+        self.panel.add_file(name, self.rep_var.get() or "1", parallel, self.n_var.get().strip())
 
     def open_main(self):
         name = self._picked()
@@ -365,8 +401,14 @@ class MasterRunner:
             elif act == "PAUSE":
                 self._open_pause(k, row["message"])
             elif act == "RUN":
-                self._start_child(k, [dict(r) for r in self.subs[row["file"]]],
-                                  int(row["value"]), row["file"])
+                label = row["file"] + (f" (N {row['n']})" if row.get("n") not in ("", None) else "")
+                try:
+                    sub = apply_n(self.subs[row["file"]], row.get("n"),
+                                  getattr(self.app, "positions", None))
+                except ValueError as exc:
+                    self._finish(f"Stopped in {row['file']}: {exc}", False)
+                    return
+                self._start_child(k, sub, int(row["value"]), label)
             elif act == "HOME_ALL":
                 hrows, bad = home_rows(HOME_EVERYTHING_ORDER, self.app.home_speed)
                 if bad:
@@ -530,7 +572,8 @@ class MainSequencePanel(ttk.LabelFrame):
         self.file_var = tk.StringVar(value="")
         self.value_var = tk.StringVar(value="1")
         self.msg_var = tk.StringVar(value="")
-        for col, text in enumerate(("Step", "Action", "Repeat × / ms", "Message (PAUSE)")):
+        self.n_var = tk.StringVar(value="")
+        for col, text in enumerate(("Step", "Action", "Repeat × / ms", "Message (PAUSE)", "N")):
             ttk.Label(ed, text=text).grid(row=0, column=col, sticky="w")
         self.step_spin = ttk.Spinbox(ed, from_=1, to=MAX_STEP, textvariable=self.step_var, width=5)
         self.step_spin.grid(row=1, column=0, **pad)
@@ -541,6 +584,8 @@ class MainSequencePanel(ttk.LabelFrame):
         self.value_entry.grid(row=1, column=2, **pad)
         self.msg_entry = ttk.Entry(ed, textvariable=self.msg_var, width=26)
         self.msg_entry.grid(row=1, column=3, **pad)
+        self.n_entry = ttk.Entry(ed, textvariable=self.n_var, width=5)   # {n} blocks
+        self.n_entry.grid(row=1, column=4, **pad)
         self.file_lbl = ttk.Label(ed, text="", foreground="#2a6099")
         self.file_lbl.grid(row=2, column=0, columnspan=4, sticky="w", padx=3)
         self.action_box.bind("<<ComboboxSelected>>", lambda e: self._editor_state())
@@ -579,21 +624,26 @@ class MainSequencePanel(ttk.LabelFrame):
         self.rowconfigure(0, weight=1)
 
         self.edit_controls = [self.step_spin, self.action_box, self.value_entry, self.msg_entry,
+                              self.n_entry,
                               self.b_add, self.b_ins, self.b_upd, self.b_rm, self.b_up, self.b_dn,
                               self.b_ren, self.b_clr, self.b_load, self.b_check, self.repeat_spin]
         self.library = None                      # SequenceLibrary (right half), set by the page
         self._editor_state()
 
     # ------------------------------------------------------------- from the library
-    def add_file(self, name, repeat, parallel=False):
+    def add_file(self, name, repeat, parallel=False, n=""):
         """Add a saved sequence to the queue: a new step at the end, or (parallel) into the
         step of the selected row, if it uses other axes than what runs there."""
         if self.runner and self.runner.running:
             messagebox.showwarning("Main Control", "Main Control is running: wait or Stop.")
             return False
         try:
-            row = check_main_row(dict(step=1, action="RUN", file=name, value=repeat))
+            row = check_main_row(dict(step=1, action="RUN", file=name, value=repeat, n=n))
             sub = load_sub(self.app, row["file"])
+            if uses_n(sub):
+                apply_n(sub, row["n"], getattr(self.app, "positions", None))
+            else:
+                row["n"] = ""                          # N means nothing to this sequence
         except ValueError as exc:
             messagebox.showwarning("Add to queue", str(exc))
             return False
@@ -627,7 +677,8 @@ class MainSequencePanel(ttk.LabelFrame):
         else:
             row["step"] = self._next_step()
         self._set_rows(self.rows + [row], select_row=row)
-        self.status_var.set(f"Added {name} × {row['value']} as step {row['step']}"
+        self.status_var.set(f"Added {name} × {row['value']}"
+                            + (f", N {row['n']}" if row["n"] != "" else "") + f" as step {row['step']}"
                             + (" (at the same time)" if parallel else ""))
         return True
 
@@ -651,6 +702,7 @@ class MainSequencePanel(ttk.LabelFrame):
                                 "RUN: pick the sequence on the right" if act == "RUN" else "")
         self.value_entry.configure(state="normal" if act in ("RUN", "WAIT") else "disabled")
         self.msg_entry.configure(state="normal" if act == "PAUSE" else "disabled")
+        self.n_entry.configure(state="normal" if act == "RUN" else "disabled")
         if act == "RUN" and not self.value_var.get().strip():
             self.value_var.set("1")
         if act == "RUN":
@@ -669,7 +721,8 @@ class MainSequencePanel(ttk.LabelFrame):
             return
         steps = len(group_rows(rows))
         self.detail_var.set(f"{name}: {len(rows)} rows in {steps} steps, uses "
-                            f"{', '.join(sorted(used_names(rows))) or 'no axes (WAIT only)'}")
+                            f"{', '.join(sorted(used_names(rows))) or 'no axes (WAIT only)'}"
+                            + (".  Uses {n}: set N" if uses_n(rows) else ""))
 
     def _next_step(self):
         return max((r["step"] for r in self.rows), default=0) + 1
@@ -678,7 +731,7 @@ class MainSequencePanel(ttk.LabelFrame):
         try:
             return check_main_row(dict(step=self.step_var.get(), action=self.action_var.get(),
                                        file=self.file_var.get(), value=self.value_var.get(),
-                                       message=self.msg_var.get()))
+                                       message=self.msg_var.get(), n=self.n_var.get()))
         except ValueError as exc:
             messagebox.showwarning("Invalid row", str(exc))
             return None
@@ -698,6 +751,7 @@ class MainSequencePanel(ttk.LabelFrame):
             self.file_var.set(r["file"])
         self.value_var.set(str(r["value"]))
         self.msg_var.set(r["message"])
+        self.n_var.set(str(r.get("n", "")))
         self._editor_state()
 
     def _refresh(self, select=None, active_step=None):
