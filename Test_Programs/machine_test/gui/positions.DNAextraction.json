@@ -458,6 +458,7 @@
       "count": 36,
       "per_row": 6,
       "start": 1,
+      "numbering": "rows",
       "p1": {
         "X": 134.68,
         "Y": 340.19,
@@ -489,6 +490,18 @@
         "Z2": null
       },
       "qrow": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_tr": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_bl": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -531,6 +544,7 @@
       "count": 96,
       "per_row": 8,
       "start": 1,
+      "numbering": "columns",
       "p1": {
         "X": null,
         "Y": null,
@@ -562,6 +576,18 @@
         "Z2": null
       },
       "qrow": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_tr": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_bl": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -603,6 +629,7 @@
       "count": 96,
       "per_row": 8,
       "start": 1,
+      "numbering": "columns",
       "p1": {
         "X": 44.08,
         "Y": 294.26,
@@ -639,8 +666,20 @@
         "Z1": null,
         "Z2": null
       },
+      "c_tr": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_bl": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
       "fix": {
-        "8": {
+        "1": {
           "X": 98.83,
           "Y": null,
           "Z1": 70.78,
@@ -682,6 +721,7 @@
       "count": 96,
       "per_row": 8,
       "start": 97,
+      "numbering": "columns",
       "p1": {
         "X": null,
         "Y": null,
@@ -713,6 +753,18 @@
         "Z2": null
       },
       "qrow": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_tr": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "c_bl": {
         "X": null,
         "Y": null,
         "Z1": null,
