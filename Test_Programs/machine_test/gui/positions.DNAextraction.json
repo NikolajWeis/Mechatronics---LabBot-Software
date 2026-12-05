@@ -57,7 +57,7 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": 565.91,
+        "pos": 468.73,
         "speed": null
       },
       {
@@ -72,7 +72,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": null,
+        "pos": 544.74,
         "speed": null
       },
       {
@@ -87,22 +87,12 @@
       },
       {
         "name": "TubeOpener pipette position",
-        "pos": null,
+        "pos": 265.4,
         "speed": null
       },
       {
         "name": "Park",
         "pos": 300.0,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (gripper)",
-        "pos": 416.0,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (pipette)",
-        "pos": 538.0,
         "speed": null
       }
     ],
@@ -129,7 +119,7 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": 231.63,
+        "pos": 171.52,
         "speed": null
       },
       {
@@ -144,7 +134,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": null,
+        "pos": 281.45,
         "speed": null
       },
       {
@@ -159,22 +149,12 @@
       },
       {
         "name": "TubeOpener pipette position",
-        "pos": null,
+        "pos": 146.34,
         "speed": null
       },
       {
         "name": "Park",
         "pos": 300.0,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (gripper)",
-        "pos": 326.0,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (pipette)",
-        "pos": 326.0,
         "speed": null
       }
     ],
@@ -201,7 +181,7 @@
       },
       {
         "name": "Buffer (CD2) solution pipette position",
-        "pos": 121.562,
+        "pos": 92.683,
         "speed": null
       },
       {
@@ -216,7 +196,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": null,
+        "pos": 93.297,
         "speed": null
       },
       {
@@ -231,22 +211,12 @@
       },
       {
         "name": "TubeOpener pipette position",
-        "pos": null,
+        "pos": 95.323,
         "speed": null
       },
       {
         "name": "Park",
         "pos": null,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (gripper)",
-        "pos": null,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (pipette)",
-        "pos": 69.0,
         "speed": null
       }
     ],
@@ -288,7 +258,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
@@ -303,21 +273,11 @@
       },
       {
         "name": "TubeOpener pipette position",
-        "pos": null,
+        "pos": 49.203,
         "speed": null
       },
       {
         "name": "Park",
-        "pos": null,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (gripper)",
-        "pos": 104.0,
-        "speed": null
-      },
-      {
-        "name": "Tube opener (pipette)",
         "pos": null,
         "speed": null
       }
@@ -342,24 +302,24 @@
     "EXSHAKER": [
       {
         "name": "ExcenterShaker Inner",
-        "pos": null,
-        "speed": null
+        "pos": 1427,
+        "speed": 7200
       },
       {
         "name": "ExcenterShaker Outer",
-        "pos": null,
-        "speed": null
+        "pos": -262,
+        "speed": 7200
       }
     ],
     "PUMP": [
       {
         "name": "Pump Neutral",
-        "pos": null,
+        "pos": 0.0,
         "speed": null
       },
       {
         "name": "Pump fill 5 ml",
-        "pos": null,
+        "pos": 18.038,
         "speed": null
       },
       {
@@ -666,9 +626,9 @@
         "Z2": null
       },
       "c_tr": {
-        "X": 96.6,
+        "X": 98.6,
         "Y": 294.26,
-        "Z1": 71.04,
+        "Z1": 73.04,
         "Z2": null
       },
       "c_bl": {
@@ -686,9 +646,9 @@
           "Z2": null
         },
         "leave": {
-          "X": -50.0,
+          "X": -60.0,
           "Y": null,
-          "Z1": -50.0,
+          "Z1": -60.0,
           "Z2": null
         },
         "release": {
@@ -1112,6 +1072,32 @@
         "Z1": null,
         "Z2": null
       }
+    },
+    "Camera pipette analysis position": {
+      "entry": {
+        "X": -60.0,
+        "Y": null,
+        "Z1": -60.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
     }
   },
   "point_kinds": {
@@ -1144,6 +1130,9 @@
     "TubeOpener pipette position": [
       "entry",
       "release"
+    ],
+    "Camera pipette analysis position": [
+      "entry"
     ]
   },
   "axis_approach": {
