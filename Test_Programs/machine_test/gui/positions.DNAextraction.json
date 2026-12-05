@@ -424,17 +424,17 @@
       },
       {
         "name": "Pump MagBeads volume",
-        "pos": null,
+        "pos": 15.0,
         "speed": null
       },
       {
         "name": "Pump buffer volume",
-        "pos": null,
+        "pos": 15.0,
         "speed": null
       },
       {
         "name": "Pump tube liquid volume",
-        "pos": null,
+        "pos": 15.0,
         "speed": null
       }
     ],
