@@ -3,7 +3,7 @@
     "COLLECTOR": [
       {
         "name": "Collect",
-        "pos": 23750,
+        "pos": 24000,
         "speed": 5600
       },
       {
@@ -76,8 +76,8 @@
         "speed": null
       },
       {
-        "name": "Centrifuge mounting position",
-        "pos": 539.0,
+        "name": "Centrifuge tube position",
+        "pos": 536.72,
         "speed": null
       },
       {
@@ -97,17 +97,17 @@
       },
       {
         "name": "Centrifuge danger zone corner 1",
-        "pos": null,
+        "pos": 366.28,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone corner 2",
-        "pos": null,
+        "pos": 561.75,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone exit",
-        "pos": null,
+        "pos": 513.15,
         "speed": null
       },
       {
@@ -163,8 +163,8 @@
         "speed": null
       },
       {
-        "name": "Centrifuge mounting position",
-        "pos": 81.0,
+        "name": "Centrifuge tube position",
+        "pos": 81.76,
         "speed": null
       },
       {
@@ -184,17 +184,17 @@
       },
       {
         "name": "Centrifuge danger zone corner 1",
-        "pos": null,
+        "pos": 176.33,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone corner 2",
-        "pos": null,
+        "pos": 0.01,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone exit",
-        "pos": null,
+        "pos": 218.78,
         "speed": null
       },
       {
@@ -250,7 +250,7 @@
         "speed": null
       },
       {
-        "name": "Centrifuge mounting position",
+        "name": "Centrifuge tube position",
         "pos": null,
         "speed": null
       },
@@ -337,8 +337,8 @@
         "speed": null
       },
       {
-        "name": "Centrifuge mounting position",
-        "pos": 107.5,
+        "name": "Centrifuge tube position",
+        "pos": 110.31,
         "speed": null
       },
       {
@@ -358,17 +358,17 @@
       },
       {
         "name": "Centrifuge danger zone corner 1",
-        "pos": null,
+        "pos": 91.493,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone corner 2",
-        "pos": null,
+        "pos": 8.223,
         "speed": null
       },
       {
         "name": "Centrifuge danger zone exit",
-        "pos": null,
+        "pos": 47.758,
         "speed": null
       },
       {
@@ -892,7 +892,8 @@
       "Centrifuge danger zone corner 2",
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
-      "Centrifuge index start"
+      "Centrifuge index start",
+      "Centrifuge tube position"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -913,7 +914,8 @@
       "Centrifuge danger zone corner 2",
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
-      "Centrifuge index start"
+      "Centrifuge index start",
+      "Centrifuge tube position"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -934,7 +936,8 @@
       "Centrifuge danger zone corner 2",
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
-      "Centrifuge index start"
+      "Centrifuge index start",
+      "Centrifuge tube position"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -955,7 +958,8 @@
       "Centrifuge danger zone corner 2",
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
-      "Centrifuge index start"
+      "Centrifuge index start",
+      "Centrifuge tube position"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -1048,7 +1052,7 @@
         "X": null,
         "Y": null,
         "Z1": null,
-        "Z2": null
+        "Z2": -30.0
       },
       "release": {
         "X": null,
@@ -1063,30 +1067,30 @@
         "Z2": null
       }
     },
-    "Centrifuge mounting position": {
+    "Centrifuge tube position": {
       "entry": {
         "X": 30.0,
         "Y": null,
         "Z1": null,
-        "Z2": -30.0
+        "Z2": -40.0
       },
       "leave": {
-        "X": -30.0,
+        "X": -25.0,
         "Y": null,
         "Z1": null,
         "Z2": -30.0
       },
       "release": {
-        "X": null,
+        "X": -10.0,
         "Y": null,
         "Z1": null,
-        "Z2": 0.0
+        "Z2": -10.0
       },
       "dismount": {
-        "X": null,
+        "X": -25.0,
         "Y": null,
         "Z1": null,
-        "Z2": null
+        "Z2": -35.0
       }
     },
     "Pipette dismount position": {
@@ -1218,6 +1222,32 @@
         "Z1": null,
         "Z2": null
       }
+    },
+    "Centrifuge index start": {
+      "entry": {
+        "X": -25.0,
+        "Y": 100.0,
+        "Z1": null,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
     }
   },
   "point_kinds": {
@@ -1230,9 +1260,10 @@
     ],
     "Camera tube mounting position": [
       "entry",
+      "leave",
       "release"
     ],
-    "Centrifuge mounting position": [
+    "Centrifuge tube position": [
       "entry",
       "leave",
       "release"
@@ -1252,6 +1283,9 @@
       "release"
     ],
     "Camera pipette analysis position": [
+      "entry"
+    ],
+    "Centrifuge index start": [
       "entry"
     ]
   },
