@@ -200,6 +200,7 @@ GANTRY_POINTS = [
     "Buffer (CD2) solution pipette position",
     "Camera tube mounting position", "Camera pipetting position",
     "Camera pipette analysis position", "Centrifuge mounting position",
+    "Centrifuge tube position",    # where the gripper puts the tube in the rotor (user, 2026-12-05)
     "Safe travel height",          # Z1 / Z2 while X / Y travel (previous group: Z1 0, Z2 28 mm)
     # building-block plan (2026-12-03): the pipette in the open tube in the tube opener
     # (jobs 13 / 14), and a place away from the centrifuge lid (jobs 16 / 17)
@@ -242,6 +243,9 @@ AXIS_APPROACH = {
 }
 # the new tray positions start from these old ones (once, when they're first added)
 SEED_FROM = {("CARRIER", f"Tray {k} position"): f"Tray {k} position 1" for k in (1, 2, 3, 4)}
+# the centrifuge tube position (2026-12-05) starts from the centrifuge mounting position
+SEED_FROM.update({(ax, "Centrifuge tube position"): "Centrifuge mounting position"
+                  for ax in GANTRY_AXES})
 # old positions that are REMOVED from every positions.json (after SEED_FROM has used them):
 # the carrier only has "Tray k position" + entry / leave now (user, 2026-12-04)
 DROPPED_AXIS_POSITIONS = {"CARRIER": [f"Tray {k} position {p}" for k in (1, 2, 3, 4)
@@ -287,6 +291,7 @@ OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Cl
 # only EMPTY values are filled, so taught values are never overwritten. Check each one.
 PREVIOUS_GROUP_POINTS = {
     "Centrifuge mounting position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},
+    "Centrifuge tube position": {"X": 539.0, "Y": 81.0, "Z2": 107.5},   # = their loading window
     "Camera tube mounting position": {"X": 528.0, "Y": 279.5, "Z2": 95.0},
     "Pipette dismount position": {"X": 92.0, "Y": 335.5, "Z1": 96.0},
     "Buffer (CD2) solution pipette position": {"X": 576.0, "Y": 228.0, "Z1": 129.0},
@@ -356,6 +361,8 @@ POINT_APPROACH = {
     "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
     "Centrifuge mounting position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                      "release": GRIP_RELEASE_0},
+    "Centrifuge tube position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
+                                 "release": GRIP_RELEASE_0},
     "Pipette dismount position": {"dismount": PIPETTE_DISMOUNT_0},    # only dismount (user)
     "ExcenterShaker pipette position": {"entry": PIPETTE_ENTRY_45},
     "Buffer (CD2) solution pipette position": {"entry": PIPETTE_ENTRY_45},

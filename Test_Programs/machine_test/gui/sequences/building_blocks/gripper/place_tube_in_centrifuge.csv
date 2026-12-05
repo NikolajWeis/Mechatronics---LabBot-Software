@@ -1,11 +1,11 @@
 step,action,axis,steps,speed,position
 1,GOTO,Z1,,default,Safe travel height
 1,GOTO,Z2,,default,Safe travel height
-2,GOTO,X,,sync lead,Centrifuge mounting position leave
-2,GOTO,Y,,sync,Centrifuge mounting position leave
-3,GOTO,Z2,,default,Centrifuge mounting position leave
-4,GOTO,X,,sync 6,Centrifuge mounting position release
-4,GOTO,Z2,,sync,Centrifuge mounting position release
+2,GOTO,X,,sync lead,Centrifuge tube position leave
+2,GOTO,Y,,sync,Centrifuge tube position leave
+3,GOTO,Z2,,default,Centrifuge tube position leave
+4,GOTO,X,,sync 6,Centrifuge tube position release
+4,GOTO,Z2,,sync,Centrifuge tube position release
 5,SERVO,GRIP,,,Wide open
 6,GOTO,Z1,,default,Safe travel height
 6,GOTO,Z2,,default,Safe travel height

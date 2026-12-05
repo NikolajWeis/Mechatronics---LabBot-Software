@@ -764,7 +764,7 @@ the tube opener / final tray well 1, and the centrifuge (see below).
 | `stations/centrifuge_run` | the spin, simulated: `WAIT 1000` |
 | `stations/centrifuge_index` | rod extended at *Centrifuge index start*, `ARC` 360° (36 chords of 10°, 7.5 mm/s), rod retracted, safe height. Afterwards the GUI knows which hole is at the window |
 | `stations/centrifuge_go_to_position_1` … `_12` | rod extended at the calculated *Centrifuge rotor catch*, `ARC hole N` (30° per hole), rod retracted. Already there = no turn |
-| `gripper/place_tube_in_centrifuge` / `pick_tube_from_centrifuge` | like the tray place / pick, at *Centrifuge mounting position* |
+| `gripper/place_tube_in_centrifuge` / `pick_tube_from_centrifuge` | like the tray place / pick, at *Centrifuge tube position* (its entry / leave / release; the point started from the *Centrifuge mounting position* values) |
 
 `main_sequences/centrifuge_test_v1.csv` strings them together (one tube in, spin, out again).
 
