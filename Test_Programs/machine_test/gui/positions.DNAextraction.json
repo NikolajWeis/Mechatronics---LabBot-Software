@@ -546,9 +546,9 @@
       "start": 1,
       "numbering": "columns",
       "p1": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 137.95,
+        "Y": 336.38,
+        "Z1": 77.64,
         "Z2": null
       },
       "p2": {
@@ -564,9 +564,9 @@
         "Z2": null
       },
       "q1": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 184.37,
+        "Y": 238.22,
+        "Z1": 35.41,
         "Z2": null
       },
       "q2": {
@@ -582,15 +582,15 @@
         "Z2": null
       },
       "c_tr": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 183.2,
+        "Y": 336.38,
+        "Z1": 33.542,
         "Z2": null
       },
       "c_bl": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 137.93,
+        "Y": 238.22,
+        "Z1": 77.207,
         "Z2": null
       },
       "fix": {},
@@ -621,8 +621,7 @@
         }
       },
       "kinds": [
-        "entry",
-        "release"
+        "entry"
       ]
     },
     "Pipette tip tray 1": {
@@ -667,9 +666,9 @@
         "Z2": null
       },
       "c_tr": {
-        "X": null,
-        "Y": null,
-        "Z1": null,
+        "X": 96.6,
+        "Y": 294.26,
+        "Z1": 71.04,
         "Z2": null
       },
       "c_bl": {
@@ -678,14 +677,7 @@
         "Z1": null,
         "Z2": null
       },
-      "fix": {
-        "1": {
-          "X": 98.83,
-          "Y": null,
-          "Z1": 70.78,
-          "Z2": null
-        }
-      },
+      "fix": {},
       "approach": {
         "entry": {
           "X": -20.0,
@@ -694,9 +686,9 @@
           "Z2": null
         },
         "leave": {
-          "X": -60.0,
+          "X": -50.0,
           "Y": null,
-          "Z1": -60.0,
+          "Z1": -50.0,
           "Z2": null
         },
         "release": {
