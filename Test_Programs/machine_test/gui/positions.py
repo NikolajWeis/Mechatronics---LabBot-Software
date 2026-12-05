@@ -25,13 +25,15 @@ The Positions tab that edits all of this is positions_page.py.
 """
 
 import json
+import math
 import os
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 import units
-from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, DEFAULT_GROUPS, DEFAULT_POSITIONS,
+from axes import (AXES, APPROACH_KINDS, ARCS, DANGER_ZONES, COLLECT_SPEED_AXES, DEFAULT_GROUPS,
+                  DEFAULT_POSITIONS,
                   AXIS_APPROACH, DROPPED_POINTS, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
@@ -115,6 +117,11 @@ class PositionStore:
         self.point_on: dict[str, list] = {}            # gantry point -> the kinds it HAS (ticked)
         self.axis_approach: dict[str, dict] = {}       # single axis -> {kinds, offsets} (AXIS_APPROACH)
         self.newly_seeded: set = set()                 # (axis, name) added in this load
+        self.arcs: dict[str, dict] = {}                # ARCS name -> {clockwise, hole_after_index}
+        # which hole is at the centrifuge's loading window (ARCS name -> 1..12 / None). NOT
+        # saved: unknown at start, after a STOP during an ARC and after a disconnect
+        self.rotor: dict = {}
+        self.rotor_listeners = []
         self.listeners = []
         self.load()
 
@@ -123,6 +130,7 @@ class PositionStore:
         self.data = {ax: [[n, p, s] for n, p, s in lst] for ax, lst in DEFAULT_POSITIONS.items()}
         self.defaults = {ax: dict(d) for ax, d in DEFAULT_SEQ_SPEEDS.items()}
         self.groups = {}
+        self.arcs = {n: dict(clockwise=True, hole_after_index=1) for n in ARCS}
         self.seeded = {}
         self.point_approach = {}
         self.point_on = {}
@@ -158,6 +166,12 @@ class PositionStore:
                 file_pa = raw.get("point_approach", {}) or {}
                 file_pk = raw.get("point_kinds", {}) or {}
                 file_aa = raw.get("axis_approach", {}) or {}
+                for n, a in (raw.get("arcs") or {}).items():
+                    if n in self.arcs and isinstance(a, dict):
+                        self.arcs[n] = dict(clockwise=bool(a.get("clockwise", True)),
+                                            hole_after_index=_int_or_none(
+                                                a.get("hole_after_index"), 1,
+                                                ARCS[n]["holes"]) or 1)
                 # old file without "seeded": the names it has count as offered already
                 self.seeded = {ax: list(v) for ax, v in raw.get("seeded", {}).items()}
                 if "seeded" not in raw:
@@ -323,6 +337,7 @@ class PositionStore:
                "point_approach": self.point_approach,
                "point_kinds": self.point_on,
                "axis_approach": self.axis_approach,
+               "arcs": self.arcs,
                "units": {ax: "mm" for ax in STEPS_PER_MM}}      # gantry values are mm(/s)
         self._write_text(json.dumps(out, indent=2))
 
@@ -544,6 +559,8 @@ class PositionStore:
         if self.has_simple(axis, name) or self._split_point(axis, name) \
                 or self._split_axis(axis, name):
             return True
+        if self.catch_arc(name) and axis in ("X", "Y", "Z2"):
+            return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
 
     def _entry(self, axis, name):
@@ -571,6 +588,10 @@ class PositionStore:
             base = self._entry(axis, sp[0])[1]
             off = self.point_approach[sp[0]][sp[1]].get(axis)
             return None if base is None else (base if off is None else round(base + off, 3))
+        arc = self.catch_arc(name)
+        if arc:
+            p = self.catch_point(arc)
+            return None if p is None else p.get(axis)
         sg = self.split_name(name) if axis in GANTRY_AXES else None
         if not sg:
             return None
@@ -605,6 +626,65 @@ class PositionStore:
     def remove(self, axis, name):
         self.data[axis] = [e for e in self.data.get(axis, []) if e[0] != name]
         self.changed()
+
+    # ---------------------------------------------------------------- arcs (centrifuge rotor)
+    def catch_arc(self, name):
+        """'Centrifuge rotor catch' -> 'Centrifuge rotor' (its ARCS name), else None."""
+        return next((n for n, a in ARCS.items() if a["catch"] == name), None)
+
+    def arc_geometry(self, arc):
+        """(centre x, centre y, radius, start angle in degrees, rod Z2) in mm from the two
+        taught points. Raises ValueError with a readable reason."""
+        a = ARCS[arc]
+        cx, cy = (self.get(ax, a["centre"]) for ax in ("X", "Y"))
+        sx, sy, z2 = (self.get(ax, a["start"]) for ax in ("X", "Y", "Z2"))
+        if None in (cx, cy):
+            raise ValueError(f"'{a['centre']}' X / Y is not set (Positions tab)")
+        if None in (sx, sy, z2):
+            raise ValueError(f"'{a['start']}' X / Y / Z2 is not set (Positions tab)")
+        r = math.hypot(sx - cx, sy - cy)
+        if r < 1:
+            raise ValueError(f"'{a['start']}' is on the centre: no circle")
+        return cx, cy, r, math.degrees(math.atan2(sy - cy, sx - cx)), z2
+
+    def arc_dir(self, arc):
+        """-1 = clockwise (the previous group's default), +1 = counter-clockwise."""
+        return -1 if self.arcs.get(arc, {}).get("clockwise", True) else 1
+
+    def hole_after_index(self, arc):
+        return self.arcs.get(arc, {}).get("hole_after_index", 1)
+
+    def set_arc_settings(self, arc, clockwise, hole_after_index):
+        self.arcs[arc] = dict(clockwise=bool(clockwise), hole_after_index=int(hole_after_index))
+        self.set_rotor(arc, None)               # the meaning of the hole numbers changed
+        self.changed()
+
+    def catch_angle(self, arc, hole):
+        """Where the rotor's catch is (degrees) while `hole` is at the window."""
+        _, _, _, a0, _ = self.arc_geometry(arc)
+        holes = ARCS[arc]["holes"]
+        turned = (hole - self.hole_after_index(arc)) % holes
+        return a0 + self.arc_dir(arc) * turned * 360.0 / holes
+
+    def catch_point(self, arc):
+        """{X, Y, Z2} of the catch now (mm), or None (rotor unknown / circle not taught)."""
+        hole = self.rotor.get(arc)
+        if hole is None:
+            return None
+        try:
+            cx, cy, r, _, z2 = self.arc_geometry(arc)
+            ang = math.radians(self.catch_angle(arc, hole))
+        except ValueError:
+            return None
+        return {"X": round(cx + r * math.cos(ang), 3), "Y": round(cy + r * math.sin(ang), 3),
+                "Z2": z2}
+
+    def set_rotor(self, arc, hole):
+        """Which hole is at the window now (None = unknown); tells the rotor listeners."""
+        if self.rotor.get(arc) != hole:
+            self.rotor[arc] = hole
+            for fn in list(self.rotor_listeners):
+                fn()
 
     # ---------------------------------------------------------------- groups (grids)
     def group_value(self, group, n, axis):
@@ -945,3 +1025,38 @@ class SpeedsPanel(ttk.LabelFrame):
         v = None if txt == "" else units.number(axis, txt)
         if txt == "" or units.speed_ok(axis, v):     # ignore half-typed / invalid input
             self.store.set_default(axis, kind, v)
+
+
+# --------------------------------------------------------------------- centrifuge lid zone
+def zone_state(app, zone):
+    """('inside' | 'outside', None) or ('unknown' | 'untaught', reason) for a DANGER_ZONES
+    rectangle and where X / Y are now (they must be homed: before that it isn't known)."""
+    z = DANGER_ZONES[zone]
+    store = app.positions
+    corners = [(store.get("X", c), store.get("Y", c)) for c in z["corners"]]
+    if any(v is None for c in corners for v in c):
+        return "untaught", f"the corners of the {zone} are not taught (Positions tab)"
+    xy = []
+    for ax in ("X", "Y"):
+        p = app.panels.get(ax)
+        if p is None or not app.connected() or not getattr(p, "homed", False):
+            return "unknown", f"{ax} is not homed, so the gantry might be in the {zone}: home X and Y first"
+        xy.append(units.from_steps(ax, p.pos_steps))
+    (x1, y1), (x2, y2) = corners
+    inside = min(x1, x2) <= xy[0] <= max(x1, x2) and min(y1, y2) <= xy[1] <= max(y1, y2)
+    return ("inside" if inside else "outside"), None
+
+
+def lid_move_refused(app, lid="LID"):
+    """Why the centrifuge lid may not move now (the gantry is in its danger zone, or X / Y
+    are unknown), or None. A zone whose corners aren't taught doesn't lock (yet)."""
+    for zone, z in DANGER_ZONES.items():
+        if z.get("lid") != lid:
+            continue
+        state, why = zone_state(app, zone)
+        if state == "inside":
+            return (f"the gantry is inside the {zone}: move X / Y out first (the lid could "
+                    "hit the toolhead)")
+        if state == "unknown":
+            return why
+    return None

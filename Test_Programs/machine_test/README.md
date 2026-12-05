@@ -253,6 +253,9 @@ This works like the previous group's `Centrifuge.cpp`.
   that the dots change when you press the switches by hand.
 - In sequences: `LID` with **Open** or **Close** (`OPEN` / `CLOSE` in the CSV). The
   max time comes from the panel when the row runs.
+- **Lock (2026-12-05):** Open and Close are refused while the gantry is inside the
+  centrifuge's danger zone, or while X / Y aren't homed (see *Centrifuge blocks*). The
+  bottom line shows which rotor hole is at the loading window.
 
 ### Gripper (Gantry & toolhead page)
 
@@ -749,9 +752,43 @@ The blocks (one tube): tray = 5 blocks (collect tray 1, switch 1→2, 2→3, 3�
 back), pick / place tube 1 in
 the tray, tube shaker (place, shake, ready, pick), excenter shake, tube opener (place & open,
 close & take out, place-close-take out), camera (place, simulated look, pick; pipette tip
-look), pick tip 8, dismount tip, collect MagBeads / buffer / from the tube opener, eject into
-the tube opener / final tray well 1. The centrifuge (load, index, spin, unload) comes later.
+look), pick tip 1, dismount tip, collect MagBeads / buffer / from the tube opener, eject into
+the tube opener / final tray well 1, and the centrifuge (see below).
 `main_sequences/tubeshake_test_blocks_v1.csv` is the tube-shaker test rebuilt from blocks.
+
+### Centrifuge blocks (2026-12-05)
+
+| Block | What it does |
+|---|---|
+| `stations/centrifuge_open_lid` / `centrifuge_close_lid` | Z1+Z2 to safe height, `CLEARZONE` (only if X/Y are inside the danger zone: X+Y to the zone's exit point), then `LID OPEN` / `CLOSE` |
+| `stations/centrifuge_run` | the spin, simulated: `WAIT 1000` |
+| `stations/centrifuge_index` | rod extended at *Centrifuge index start*, `ARC` 360° (36 chords of 10°, 7.5 mm/s), rod retracted, safe height. Afterwards the GUI knows which hole is at the window |
+| `stations/centrifuge_go_to_position_1` … `_12` | rod extended at the calculated *Centrifuge rotor catch*, `ARC hole N` (30° per hole), rod retracted. Already there = no turn |
+| `gripper/place_tube_in_centrifuge` / `pick_tube_from_centrifuge` | like the tray place / pick, at *Centrifuge mounting position* |
+
+`main_sequences/centrifuge_test_v1.csv` strings them together (one tube in, spin, out again).
+
+- **Danger zone:** a rectangle from two taught points (*Centrifuge danger zone corner 1 / 2*,
+  X/Y only) plus *Centrifuge danger zone exit*. While X/Y are inside it, or X/Y aren't homed,
+  the lid does NOT move: the lid panel's Open / Close (and keys E / D) show a warning and LID
+  rows stop the sequence. While the corners aren't taught there is no lock, but `CLEARZONE`
+  stops with "not taught".
+- **Rotor circle:** *Centrifuge rotor centre* (X/Y) and *Centrifuge index start* (X/Y/Z2 = the
+  rod height). Radius and start angle come from these two points. They hold the previous
+  group's values (centre 485 / 81, start 502 / 81, Z2 61 = radius 17 mm at 0°), all marked
+  "TODO: measure" by them: fine-tune on the machine.
+- **Settings** (Positions tab, the card of either rotor point): *Turn clockwise* (the previous
+  group's default) and *Hole at the window after Index* (default 1). Saving resets the
+  remembered hole.
+- **Remembered hole:** shown in the lid panel. Unknown at start, after a STOP during a turn and
+  after a disconnect: run the Index block again. It isn't saved.
+- **Sequence actions** (pages with X and Y): `CLEARZONE` (position = the zone, speed =
+  default or mm/s) and `ARC` (position = the circle, value = degrees or `hole N`, speed empty
+  = 7.5 mm/s). Both use X and Y (Main Control's parallel check counts them) and an ARC must be
+  alone in its step.
+- **First machine run:** teach the zone corners + exit, check the rotor points, run the Index
+  with the rod **retracted** first (a dry run of the circle), then extended, hand on Stop. If
+  the rotor is pushed the wrong way, untick *Turn clockwise*.
 Blocks whose positions aren't taught yet load fine but stop at that row with "not set";
 their description says what to teach.
 

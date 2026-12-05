@@ -31,7 +31,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from axes import (AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
-from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows
+from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
 MAIN_FIELDS = ["step", "action", "file", "value", "message"]
@@ -125,8 +125,8 @@ def load_sub(app, name):
 
 
 def used_names(rows):
-    """Axes and servos a sequence uses."""
-    return {r["axis"] for r in rows if r.get("axis")}
+    """Axes and servos a sequence uses (CLEARZONE / ARC rows: X and Y)."""
+    return {ax for r in rows for ax in row_axes(r)}
 
 
 def check_main_sequence(app, rows):

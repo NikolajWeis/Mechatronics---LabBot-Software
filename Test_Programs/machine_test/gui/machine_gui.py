@@ -551,6 +551,8 @@ class MachineGUI:
         self.jogging.clear()
         for p in self.panels.values():
             p.homed = None                            # unknown until connected again
+        for arc in list(self.positions.rotor):        # the centrifuge rotor: Index again
+            self.positions.set_rotor(arc, None)
         if self.link:
             self.link.close()
         self.link = None

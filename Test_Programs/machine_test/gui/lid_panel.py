@@ -14,13 +14,19 @@ every move the status shows how long it took, so set it a few seconds above that
 A sequence row "LID Open/Close" uses this panel's max time when it runs.
 Firmware: LID OPEN|CLOSE <ms>, LID S, LID INV 0|1, LID ?  ->  LID OK | LID POS ... |
 LID SW <open> <closed> | LID DONE | LID ERR <why>
+
+Lock (2026-12-05): Open and Close are refused while the gantry is inside the centrifuge's
+DANGER ZONE (two taught corners, axes.py DANGER_ZONES) or X / Y aren't homed. The last line
+shows which rotor hole is at the loading window (remembered by the GUI after Index / Go to
+position N; unknown after a restart, a STOP during a turn or a disconnect).
 """
 
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
-from axes import KEY_HINTS, LIDS
+from axes import ARCS, KEY_HINTS, LIDS
+from positions import lid_move_refused
 
 MAX_MS = 60000          # firmware LID_TIMEOUT_MAX
 
@@ -88,6 +94,13 @@ class LidPanel(ttk.LabelFrame):
         self.status_lbl = ttk.Label(self, textvariable=self.status_var, foreground="#555",
                                     wraplength=440)
         self.status_lbl.grid(row=4, column=0, columnspan=6, sticky="w", **pad)
+        self.rotor_var = tk.StringVar(value="")          # which hole is at the loading window
+        ttk.Label(self, textvariable=self.rotor_var, foreground="#2a6099").grid(
+            row=5, column=0, columnspan=6, sticky="w", **pad)
+        store = getattr(app, "positions", None)
+        if store is not None:
+            store.rotor_listeners.append(self.show_rotor)
+        self.show_rotor()
         self.controls = [self.b_open, self.b_close, self.b_stop, self.e_timeout, self.c_swap]
 
     # ------------------------------------------------------------- settings
@@ -121,7 +134,21 @@ class LidPanel(ttk.LabelFrame):
         """An Open / Close was sent (from the panel, a key or a sequence row)."""
         self.t_start = time.time()
 
+    def show_rotor(self):
+        store = getattr(self.app, "positions", None)
+        parts = []
+        for arc in ARCS:
+            hole = store.rotor.get(arc) if store is not None else None
+            parts.append(f"{arc}: hole {hole} at the window" if hole else
+                         f"{arc}: position unknown (run the Index block)")
+        self.rotor_var.set("  ·  ".join(parts))
+
     def run(self, which):
+        why = lid_move_refused(self.app, self.name)
+        if why:                                  # the lid could hit the toolhead
+            self.status(f"Not moved: {why}", error=True)
+            messagebox.showwarning("Centrifuge lid", f"The lid was not moved:\n\n{why}.")
+            return
         ms = self.timeout_ms()
         if ms and self.app.send(f"{self.name} {which} {ms}"):
             self.started()

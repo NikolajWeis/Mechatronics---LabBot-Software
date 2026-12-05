@@ -4,8 +4,8 @@ step,action,axis,steps,speed,position
 2,GOTO,X,,sync lead,Final tray position 1 entry
 2,GOTO,Y,,sync,Final tray position 1 entry
 3,GOTO,Z1,,default,Final tray position 1 entry
-4,GOTO,X,,sync 5,Final tray position 1 release
-4,GOTO,Z1,,sync,Final tray position 1 release
+4,GOTO,X,,sync 5,Final tray position 1
+4,GOTO,Z1,,sync,Final tray position 1
 5,GOTO,PUMP,,default,Pump Neutral
 6,WAIT,,1000,,
 7,GOTO,X,,sync 5,Final tray position 1 entry

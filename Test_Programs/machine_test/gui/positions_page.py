@@ -16,8 +16,8 @@ import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
 import units
-from axes import (AXES, APPROACH_KINDS, AXIS_APPROACH, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS, LIDS,
-                  PAGES, RODS, SERVOS)
+from axes import (AXES, APPROACH_KINDS, ARCS, AXIS_APPROACH, GANTRY_AXES, KEY_ACTIONS, KEY_HINTS,
+                  LIDS, PAGES, RODS, SERVOS)
 from positions import (SpeedsPanel, _limits, grid_cell, _num, _title, current_value, send_goto,
                        send_goto_together)
 from ui import ScrollColumn, autowrap, row_height
@@ -741,6 +741,23 @@ class PointsView(ttk.Frame):
                              "Empty = not used.",
                   foreground="#777", wraplength=420).grid(row=r + 1, column=0, columnspan=5,
                                                          sticky="w", pady=(4, 0))
+        # the centrifuge rotor (ARCS): shown only on the card of its centre / index start point
+        self.arc_box = ttk.LabelFrame(card, text="Centrifuge rotor (Index / Go to position)",
+                                      padding=6)
+        self.arc_box.grid(row=r + 2, column=0, columnspan=5, sticky="ew", pady=(8, 0))
+        self.arc_cw = tk.BooleanVar(value=True)
+        self.arc_hole = tk.StringVar(value="1")
+        ttk.Checkbutton(self.arc_box, text="Turn clockwise (untick = counter-clockwise)",
+                        variable=self.arc_cw).grid(row=0, column=0, columnspan=3, sticky="w")
+        ttk.Label(self.arc_box, text="Hole at the window after Index").grid(row=1, column=0,
+                                                                         sticky="w")
+        ttk.Entry(self.arc_box, textvariable=self.arc_hole, width=4).grid(row=1, column=1, padx=4)
+        ttk.Button(self.arc_box, text="Save rotor", command=self.save_arc).grid(row=1, column=2)
+        self.arc_info = tk.StringVar(value="")
+        ttk.Label(self.arc_box, textvariable=self.arc_info, foreground="#555",
+                  wraplength=400).grid(row=2, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        self.arc_box.grid_remove()
+        self.arc = None
         approach_box(self, self, "Calculated positions",
                      "Offset from the point (mm); empty = same").grid(
             row=0, column=2, sticky="nsew", padx=(8, 0))
@@ -810,7 +827,44 @@ class PointsView(ttk.Frame):
             v = self._value(ax, self.sel)
             self.vals[ax].set("" if v is None else units.fmt(ax, v))
         self._show_approach()
+        self._show_arc()
         self.status_var.set("")
+
+    # ---------------------------------------------------------------- centrifuge rotor
+    def _show_arc(self):
+        self.arc = next((n for n, a in ARCS.items() if self.sel in (a["centre"], a["start"])),
+                        None)
+        if not self.arc:
+            self.arc_box.grid_remove()
+            return
+        self.arc_box.grid()
+        self.arc_cw.set(self.store.arc_dir(self.arc) < 0)
+        self.arc_hole.set(str(self.store.hole_after_index(self.arc)))
+        try:
+            cx, cy, r, a0, z2 = self.store.arc_geometry(self.arc)
+            geo = (f"Circle: centre X {cx:g} / Y {cy:g}, radius {r:.2f} mm, start angle "
+                   f"{a0:.1f} deg, rod height Z2 {z2:g}.")
+        except ValueError as e:
+            geo = f"Circle not complete: {e}."
+        hole = self.store.rotor.get(self.arc)
+        self.arc_info.set(geo + (f" Now: hole {hole} at the window." if hole else
+                                 " Now: unknown (run the Index block)."))
+
+    def save_arc(self):
+        if not self.arc:
+            return
+        holes = ARCS[self.arc]["holes"]
+        try:
+            h = int(self.arc_hole.get().strip())
+        except ValueError:
+            h = 0
+        if not 1 <= h <= holes:
+            self.status_var.set(f"The hole after Index must be 1-{holes}")
+            return
+        self.store.set_arc_settings(self.arc, self.arc_cw.get(), h)
+        self._show_arc()
+        self.status_var.set(f"{self.arc} saved. The rotor position is now unknown: run the "
+                            "Index block again.")
 
     def update_live(self):
         for ax in self.axes:

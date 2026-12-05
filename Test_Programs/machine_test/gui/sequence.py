@@ -25,7 +25,16 @@ Row actions:
                                        when the row runs, like HOMEPOS); done at ROD DONE
     LID   <lid>   OPEN|CLOSE -         centrifuge lid: open (press Open, then motor to the open
                                        switch) / close (motor to the closed switch); timeout
-                                       from the lid PANEL; done at LID DONE
+                                       from the lid PANEL; done at LID DONE. Refused while the
+                                       gantry is in the lid's danger zone (or X / Y unknown)
+    CLEARZONE -   -        <speed>     position column = a DANGER_ZONES name: if X / Y are
+                                       inside that rectangle, X + Y go to its exit point
+                                       (arriving together); outside = nothing. Uses X and Y
+    ARC   -       <deg> | hole N  <mm/s>  position column = an ARCS name (the centrifuge rotor):
+                                       drag around the circle in short X + Y pieces, slowly
+                                       ("360" = the index; "hole 5" = turn the rotor until hole
+                                       5 is at the window, from the hole the GUI remembers).
+                                       Must be alone in its step; uses X and Y
 
 Named positions can also be a NUMBER in a gantry group: "Pipette tip 17" (positions.py
 calculates it from 3 taught numbers). On the gantry page, ticking X/Y/Z1/Z2 adds one GOTO
@@ -40,14 +49,16 @@ so they run exactly as before (one row after another).
 """
 
 import csv
+import math
 import os
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import units
 
-from axes import (AXES, APPROACH_KINDS, COLLECT_SPEED_AXES, GANTRY_AXES, LIDS, MAX_SPEED,
-                  POSITION_RENAMES, RODS, SERVOS, canonical_name)
+from axes import (AXES, APPROACH_KINDS, ARCS, COLLECT_SPEED_AXES, DANGER_ZONES, GANTRY_AXES,
+                  LIDS, MAX_SPEED, POSITION_RENAMES, RODS, SERVOS, canonical_name)
+from positions import lid_move_refused, zone_state
 
 COLLECT = "collect"          # row speed = the axis' "Wait -> collect" default speed (tray axes)
 DEFAULT = "default"          # row speed = the axis' default move / home speed (NOT the position's)
@@ -103,7 +114,9 @@ def plan_sync(items):
     t = max(times + [i["dist"] / MAX_SPEED for i in moving])
     return [max(1, int(round(i["dist"] / t))) if i["dist"] else None for i in items]
 
-ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID"]
+ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID", "CLEARZONE",
+               "ARC"]
+XY_ACTIONS = ("CLEARZONE", "ARC")    # no axis column: they drive X and Y (centrifuge, 2026-12-05)
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
 ROD_WAYS = {"EXT": "Extend", "RET": "Retract"}     # ROD rows: steps column -> editor text
 LID_WAYS = {"OPEN": "Open", "CLOSE": "Close"}      # LID rows (centrifuge lid)
@@ -117,7 +130,15 @@ def page_actions(axes, servos):
     return [a for a in ALL_ACTIONS
             if (a != "HOMEPOS" or homepos_axes(axes))
             and (a != "SERVO" or any(s in SERVOS for s in servos))
-            and (a not in DEVICES or any(s in DEVICES[a] for s in servos))]
+            and (a not in DEVICES or any(s in DEVICES[a] for s in servos))
+            and (a not in XY_ACTIONS or ("X" in axes and "Y" in axes))]
+
+
+def row_axes(r):
+    """The axes / devices a row uses (CLEARZONE and ARC: X and Y)."""
+    if r.get("action") in XY_ACTIONS:
+        return ("X", "Y")
+    return (r["axis"],) if r.get("axis") else ()
 
 
 def homepos_axes(axes):
@@ -139,6 +160,8 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
     if name.lower() == "manual":
         name = ""
     action = str(row.get("action", "")).strip().upper()
+    if action in XY_ACTIONS:
+        return _check_xy_row(row, allowed_axes, default_step)
     if name and action in ("GOTO", "SERVO"):
         axis = str(row.get("axis", "") or "").strip().upper()
         name = canonical_name(axis, name)          # "Gripper Open" -> "Open" (renamed names)
@@ -158,6 +181,69 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
     if name:
         raise ValueError(f"only GOTO and SERVO rows can use a named position ('{name}')")
     return dict(_check_row(row, allowed_axes, default_step, allowed_servos), position="")
+
+
+def _row_step(row, default_step):
+    step_s = str(row.get("step", "") or "").strip()
+    try:
+        step = int(float(step_s)) if step_s else int(default_step)
+    except ValueError:
+        raise ValueError(f"step must be a whole number, not '{step_s}'") from None
+    if not 1 <= step <= MAX_STEP:
+        raise ValueError(f"step must be 1-{MAX_STEP}")
+    return step
+
+
+def _check_xy_row(row: dict, allowed_axes, default_step: int = 1) -> dict:
+    """CLEARZONE / ARC rows: no axis, the position column names the zone / the circle."""
+    action = str(row.get("action", "")).strip().upper()
+    step = _row_step(row, default_step)
+    if "X" not in allowed_axes or "Y" not in allowed_axes:
+        raise ValueError(f"{action} needs X and Y on this page")
+    name = str(row.get("position", "") or "").strip()
+    steps_s = str(row.get("steps", "") or "").strip()
+    speed_s = str(row.get("speed", "") or "").strip()
+    lo, hi = units.speed_limits("X")
+    if action == "CLEARZONE":
+        if name not in DANGER_ZONES:
+            raise ValueError(f"CLEARZONE needs a danger zone in the position column "
+                             f"({', '.join(DANGER_ZONES)})")
+        if speed_s == "" or speed_s.lower() in ("auto", DEFAULT, "dflt"):
+            speed = DEFAULT
+        else:
+            speed = units.number("X", speed_s)
+            if not units.speed_ok("X", speed):
+                raise ValueError(f"CLEARZONE speed must be {units.fmt('X', lo)}-"
+                                 f"{units.fmt('X', hi)} mm/s (or default)")
+        return dict(step=step, action=action, axis="", steps="", speed=speed, position=name)
+    if name not in ARCS:
+        raise ValueError(f"ARC needs a circle in the position column ({', '.join(ARCS)})")
+    holes = ARCS[name]["holes"]
+    low = steps_s.lower()
+    if low.startswith("hole"):
+        try:
+            n = int(low[4:].strip(" :#"))
+        except ValueError:
+            n = 0
+        if not 1 <= n <= holes:
+            raise ValueError(f"ARC 'hole N' needs N = 1-{holes}")
+        steps = f"hole {n}"
+    else:
+        try:
+            deg = float(steps_s.replace(",", "."))
+        except ValueError:
+            raise ValueError("ARC needs degrees (e.g. 360) or 'hole N' in the value column") from None
+        if not 0 < deg <= 3600:
+            raise ValueError("ARC needs 1-3600 degrees")
+        steps = int(deg) if deg == int(deg) else deg
+    if speed_s == "" or speed_s.lower() in ("auto", DEFAULT, "dflt"):
+        speed = ""                                    # the circle's own speed (ARCS)
+    else:
+        speed = units.number("X", speed_s)
+        if not units.speed_ok("X", speed):
+            raise ValueError(f"ARC speed must be {units.fmt('X', lo)}-{units.fmt('X', hi)} mm/s "
+                             "along the circle (empty = the circle's own)")
+    return dict(step=step, action="ARC", axis="", steps=steps, speed=speed, position=name)
 
 
 def _check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=()) -> dict:
@@ -311,13 +397,17 @@ def check_sequence(rows):
     """Whole-sequence rule: an axis can only be used once in the same step."""
     seen = {}
     for r in rows:
-        if not r["axis"]:
-            continue
-        key = (r["step"], r["axis"])
-        if key in seen:
-            raise ValueError(f"{r['axis']} is used twice in step {r['step']}. One axis can do only "
-                             "one thing per step: put the second one in another step.")
-        seen[key] = True
+        for ax in row_axes(r):
+            key = (r["step"], ax)
+            if key in seen:
+                xy = " (CLEARZONE and ARC use X and Y)" if r["action"] in XY_ACTIONS or \
+                    seen[key] in XY_ACTIONS else ""
+                raise ValueError(f"{ax} is used twice in step {r['step']}{xy}. One axis can do "
+                                 "only one thing per step: put the second one in another step.")
+            seen[key] = r["action"]
+    for st, grp in group_rows(rows):
+        if any(r["action"] == "ARC" for r in grp) and len(grp) > 1:
+            raise ValueError(f"step {st}: an ARC must be alone in its step")
 
 
 def moves_to_gotos(rows):
@@ -384,6 +474,7 @@ class SequenceRunner:
         self.waits = {}              # row index -> after() id of WAIT rows still counting
         self.gi = 0                  # index of the current step group
         self.rep = 1
+        self.arc = None              # an ARC being driven: {name, chords, end_hole}
 
     def start(self):
         if not self.groups:
@@ -406,6 +497,30 @@ class SequenceRunner:
         step, rows = self.groups[self.gi]
         self.on_step(self.gi, step, rows, self.rep)
         self.pending, self.waits, self.followups = {}, {}, {}
+        rows = list(rows)
+        for row in [r for r in rows if r["action"] == "CLEARZONE"]:   # where is the gantry NOW
+            state, why = zone_state(self.app, row["position"])
+            if state not in ("inside", "outside"):
+                self._finish(f"Stopped: CLEARZONE: {why}", False)
+                return
+            rows.remove(row)
+            if state == "inside":                    # -> the exit point, arriving together
+                ex = DANGER_ZONES[row["position"]]["exit"]
+                lead = SYNC_LEAD if row["speed"] in ("", DEFAULT) else \
+                    f"{SYNC} {units.fmt('X', row['speed'])}"
+                rows += [dict(step=row["step"], action="GOTO", axis="X", steps="", speed=lead,
+                              position=ex),
+                         dict(step=row["step"], action="GOTO", axis="Y", steps="", speed=SYNC,
+                              position=ex)]
+        arcs = [r for r in rows if r["action"] == "ARC"]
+        if arcs:                                     # alone in its step: chord after chord
+            try:
+                self.arc = self._plan_arc(arcs[0])
+            except ValueError as exc:
+                self._finish(f"Stopped: ARC {arcs[0]['position']}: {exc}", False)
+                return
+            self._next_chord()
+            return
         for row in rows:                                  # HOMEPOS: read the panel values now
             if row["action"] == "HOMEPOS":
                 panel = self.app.panels.get(row["axis"])
@@ -427,6 +542,10 @@ class SequenceRunner:
                     return
                 row["_rod"] = vals
             elif row["action"] == "LID":                  # timeout from the lid panel now
+                why = lid_move_refused(self.app, row["axis"])
+                if why:
+                    self._finish(f"Stopped: lid {row['steps'].lower()} refused: {why}", False)
+                    return
                 panel = getattr(self.app, "lid_panels", {}).get(row["axis"])
                 ms = panel.timeout_ms(quiet=True) if panel else None
                 if ms is None:
@@ -439,6 +558,9 @@ class SequenceRunner:
                 if target is None:
                     why = ("is not set" if store and store.has(row["axis"], row["position"])
                            else "is not in the position list")
+                    if store and store.catch_arc(row["position"]):
+                        why = ("is not known: run the centrifuge Index block first (or the "
+                               "rotor centre / index start are not taught)")
                     self._finish(f"Stopped: {row['axis']} position '{row['position']}' {why}",
                                  False)
                     return
@@ -495,6 +617,75 @@ class SequenceRunner:
                     self.app.send(f"{row['axis']} G {row.pop('_goto')}")
                 else:
                     self.app.send(f"{row['axis']} M {row.pop('_move')}")
+        if not self.pending and not self.waits:          # nothing to wait for (e.g. CLEARZONE
+            self.app.root.after(0, self._check_group_done)   # while outside the zone)
+
+    # ------------------------------------------------------------- ARC (centrifuge rotor)
+    def _plan_arc(self, row):
+        """The chords of an ARC row: [(x steps, y steps, x speed, y speed)], from where X / Y
+        are now. Raises ValueError with a readable reason."""
+        store = self.app.positions
+        name = row["position"]
+        a = ARCS[name]
+        cx, cy, r, a0, _ = store.arc_geometry(name)
+        d = store.arc_dir(name)
+        holes = a["holes"]
+        pos = []
+        for ax in ("X", "Y"):
+            p = self.app.panels.get(ax)
+            if p is None or not getattr(p, "homed", False):
+                raise ValueError(f"{ax} is not homed")
+            pos.append(units.from_steps(ax, p.pos_steps))
+        x, y = pos
+        tol = 0.5                                       # mm
+        if str(row["steps"]).startswith("hole"):
+            n = int(str(row["steps"])[4:])
+            hole = store.rotor.get(name)
+            if hole is None:
+                raise ValueError("the rotor position is unknown: run the Index block first")
+            start = store.catch_angle(name, hole)
+            deg = ((n - hole) % holes) * 360.0 / holes
+            end_hole = n
+            sx, sy = cx + r * math.cos(math.radians(start)), cy + r * math.sin(math.radians(start))
+            if math.hypot(x - sx, y - sy) > tol:
+                raise ValueError(f"X / Y are not at the rotor's catch ({sx:.2f}, {sy:.2f}): go "
+                                 f"to '{a['catch']}' first")
+        else:
+            deg = float(row["steps"])
+            if abs(math.hypot(x - cx, y - cy) - r) > tol:
+                raise ValueError(f"X / Y ({x:.2f}, {y:.2f}) are not on the circle (r {r:.2f} "
+                                 f"around {cx:.2f}, {cy:.2f}): go to '{a['start']}' first")
+            start = math.degrees(math.atan2(y - cy, x - cx))
+            ix, iy = cx + r * math.cos(math.radians(a0)), cy + r * math.sin(math.radians(a0))
+            at_index = math.hypot(x - ix, y - iy) <= tol
+            end_hole = store.hole_after_index(name) if at_index and deg >= 360 - 1e-6 else None
+        speed = row["speed"] or a["speed"]               # mm/s along the circle
+        seg = 360.0 / a["segments"]
+        chords, px, py, i = [], x, y, 1
+        while deg > 1e-9 and (i - 1) * seg < deg - 1e-9:
+            ang = math.radians(start + d * min(i * seg, deg))
+            tx, ty = cx + r * math.cos(ang), cy + r * math.sin(ang)
+            t = max(math.hypot(tx - px, ty - py) / speed, 1e-6)
+            chords.append((units.to_steps("X", tx), units.to_steps("Y", ty),
+                           max(1, int(round(units.to_sps("X", abs(tx - px) / t)))),
+                           max(1, int(round(units.to_sps("Y", abs(ty - py) / t))))))
+            px, py, i = tx, ty, i + 1
+        store.set_rotor(name, None)                      # turning: unknown until it's done
+        return dict(name=name, chords=chords, end_hole=end_hole, total=len(chords))
+
+    def _next_chord(self):
+        """Drive the next straight piece of the ARC (X and Y arrive together)."""
+        tx, ty, vx, vy = self.arc["chords"].pop(0) if self.arc["chords"] else (None,) * 4
+        if tx is not None:
+            for ax, tgt, v in (("X", tx, vx), ("Y", ty, vy)):
+                p = self.app.panels.get(ax)
+                if p is not None and p.pos_steps == tgt:
+                    continue
+                self.pending[ax] = "DONE"
+                self.app.send(f"{ax} V {v}")
+                self.app.send(f"{ax} G {tgt}")
+        if not self.pending:
+            self.app.root.after(0, self._check_group_done)
 
     def _arrive_together(self, rows):
         """'sync' rows of one step: every axis starts now and ARRIVES at the same moment, so
@@ -518,6 +709,12 @@ class SequenceRunner:
 
     def _check_group_done(self):
         if self.running and not self.pending and not self.waits:
+            if self.arc is not None:                     # an ARC: the next piece, or done
+                if self.arc["chords"]:
+                    self._next_chord()
+                    return
+                self.app.positions.set_rotor(self.arc["name"], self.arc["end_hole"])
+                self.arc = None
             self.gi += 1
             self._start_group()
 
@@ -549,6 +746,7 @@ class SequenceRunner:
     def _finish(self, msg, ok, stop_others=False):
         busy = list(self.pending)
         self.running = False
+        self.arc = None                     # an unfinished ARC: the rotor stays unknown
         self.pending = {}
         for wid in self.waits.values():
             self.app.root.after_cancel(wid)
@@ -739,9 +937,53 @@ class SequencePanel(ttk.LabelFrame):
     def _next_step(self):
         return max((r["step"] for r in self.rows), default=0) + 1
 
+    def _fill_xy_editor(self, action):
+        """The editor for CLEARZONE / ARC: no axis, the Position box = the zone / circle."""
+        opts = list(DANGER_ZONES) if action == "CLEARZONE" else list(ARCS)
+        self.axis_box.configure(state="disabled")
+        self.pos_box.configure(values=opts, state="readonly")
+        if self.pos_name_var.get() not in opts:
+            self.pos_name_var.set(opts[0])
+        name = self.pos_name_var.get()
+        self.num_spin.configure(state="disabled")
+        self.auto_kind_box.configure(state="disabled")
+        if self.sync_chk is not None:
+            self.sync_var.set(False)
+            self.sync_chk.configure(state="disabled")
+            self.lead_chk.configure(state="disabled")
+            self.sync_hint.configure(text="")
+        if action == "CLEARZONE":
+            self.steps_var.set("")
+            self.steps_entry.configure(state="disabled")
+            self.auto_chk.configure(state="normal")
+            if self.auto_speed_var.get():
+                sp, _ = resolve_speed(self.app, dict(action="GOTO", axis="X", speed=DEFAULT))
+                self.speed_var.set("" if sp is None else units.fmt("X", sp))
+                self.speed_entry.configure(state="disabled")
+            else:
+                self.speed_entry.configure(state="normal")
+            self.named_var.set(f"inside the zone: X + Y to '{DANGER_ZONES[name]['exit']}' "
+                               "(together); outside: nothing")
+            return
+        self.steps_entry.configure(state="normal")
+        try:
+            _check_xy_row(dict(action="ARC", steps=self.steps_var.get(), position=name),
+                          ["X", "Y"])
+        except ValueError:
+            self.steps_var.set("360")
+        self.auto_chk.configure(state="disabled")
+        self.speed_entry.configure(state="normal")
+        if not self.speed_var.get().strip():
+            self.speed_var.set(units.fmt("X", ARCS[name]["speed"]))
+        self.named_var.set("value: degrees (360 = index) or 'hole N';  speed: mm/s along the "
+                           "circle")
+
     def _fill_default_speed(self):
         action = self.action_var.get()
         store = getattr(self.app, "positions", None)
+        if action in XY_ACTIONS:
+            self._fill_xy_editor(action)
+            return
         # SERVO picks from the page's angle servos, ROD / LID from its rods / lids, the rest
         # from the axes
         names = ([s for s in self.servos if s in SERVOS] if action == "SERVO"
@@ -980,6 +1222,20 @@ class SequencePanel(ttk.LabelFrame):
 
     def _editor_rows(self):
         """The row(s) the editor describes: one per ticked axis, else one for the Axis box."""
+        act = self.action_var.get()
+        if act in XY_ACTIONS:                               # CLEARZONE / ARC: one row, no axis
+            if act == "CLEARZONE":
+                speed = DEFAULT if self.auto_speed_var.get() else self.speed_var.get()
+            else:
+                speed = self.speed_var.get()
+            try:
+                return [check_row(dict(step=self.step_var.get(), action=act, axis="",
+                                       steps=self.steps_var.get() if act == "ARC" else "",
+                                       speed=speed, position=self.pos_name_var.get()),
+                                  self.axes, allowed_servos=self.servos)]
+            except ValueError as exc:
+                messagebox.showwarning("Invalid row", str(exc))
+                return None
         name = self._position_from_editor()
         multi = self._ticked_axes()
         if multi and not name:
@@ -1034,7 +1290,11 @@ class SequencePanel(ttk.LabelFrame):
         store = getattr(self.app, "positions", None)
         sg = store.split_name(pos) if (pos and store and not store.has_simple(r["axis"], pos)) \
             else None
-        if r["action"] in WAYS:
+        if r["action"] in XY_ACTIONS:
+            self.pos_name_var.set(pos)
+            if r["action"] == "CLEARZONE":
+                self.auto_speed_var.set(r["speed"] in ("", DEFAULT))
+        elif r["action"] in WAYS:
             self.pos_name_var.set(WAYS[r["action"]].get(r["steps"],
                                                         next(iter(WAYS[r["action"]].values()))))
         elif sg:
@@ -1061,6 +1321,11 @@ class SequencePanel(ttk.LabelFrame):
             self.speed_var.set("" if n is None else units.fmt(r["axis"], n))
         elif sync_number(r["speed"]) is not None:
             self.speed_var.set(r["speed"])                # "sync 16": edit it as typed
+        elif r["action"] in XY_ACTIONS:
+            if r["speed"] not in ("", DEFAULT):
+                self.speed_var.set(units.fmt("X", r["speed"]))
+            elif r["action"] == "ARC":
+                self.speed_var.set(units.fmt("X", ARCS[r["position"]]["speed"]))
         elif r["speed"] not in AUTO_LABELS:
             self.speed_var.set(units.fmt(r["axis"], r["speed"]) if r["axis"] in AXES
                                else str(r["speed"]))
@@ -1076,6 +1341,9 @@ class SequencePanel(ttk.LabelFrame):
             new, items, rows = {}, [], []
             for r in grp:
                 ax, act = r.get("axis"), r["action"]
+                if act in XY_ACTIONS:                    # where X / Y end: known at run time
+                    new.update({a: None for a in ("X", "Y") if a in pos})
+                    continue
                 if act not in ("MOVE", "GOTO", "HOME", "HOMEPOS") or ax not in pos:
                     continue
                 tgt = None
@@ -1144,6 +1412,12 @@ class SequencePanel(ttk.LabelFrame):
                 steps = f"{'⇥ extend' if r['steps'] == 'EXT' else '⇤ retract'} (panel time)"
             elif r["action"] == "LID":
                 steps = f"{'▲ open' if r['steps'] == 'OPEN' else '▼ close'} (to the switch)"
+            elif r["action"] == "CLEARZONE":
+                steps = f"out of {r['position']} if inside"
+            elif r["action"] == "ARC":
+                what = (f"to {r['steps']}" if str(r["steps"]).startswith("hole")
+                        else f"{r['steps']}°")
+                steps = f"⟳ {r['position']} {what}"
             else:
                 steps = units.fmt_signed(r["axis"], r["steps"])
             speed = r["speed"]
@@ -1170,8 +1444,15 @@ class SequencePanel(ttk.LabelFrame):
                 pass                                       # "sync 16" as it is
             elif r["action"] in SPEED_ACTIONS and speed not in ("", None):
                 speed = units.fmt(r["axis"], speed)
+            if r["action"] == "CLEARZONE":
+                speed = "dflt" if speed in ("", DEFAULT) else units.fmt("X", speed)
+            elif r["action"] == "ARC":
+                speed = (f"{units.fmt('X', ARCS[r['position']]['speed'])} (circle)"
+                         if speed in ("", None) else units.fmt("X", speed))
             tag = "active" if r["step"] == active_step else ("odd" if shade else "even")
-            iid = self.tree.insert("", "end", values=(r["step"], r["action"], r["axis"] or "–",
+            iid = self.tree.insert("", "end", values=(r["step"], r["action"],
+                                                      "X+Y" if r["action"] in XY_ACTIONS
+                                                      else r["axis"] or "–",
                                                       steps, speed), tags=(tag,))
             if i == select:
                 self.tree.selection_set(iid)

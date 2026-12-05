@@ -204,6 +204,11 @@ GANTRY_POINTS = [
     # building-block plan (2026-12-03): the pipette in the open tube in the tube opener
     # (jobs 13 / 14), and a place away from the centrifuge lid (jobs 16 / 17)
     "TubeOpener pipette position", "Park",
+    # centrifuge blocks (2026-12-05): the lid's XY danger zone (a rectangle between two
+    # corners; inside it the lid may not move) + where to go when inside, and the rotor
+    # circle for indexing (centre + where the rod starts, at rod height Z2)
+    "Centrifuge danger zone corner 1", "Centrifuge danger zone corner 2",
+    "Centrifuge danger zone exit", "Centrifuge rotor centre", "Centrifuge index start",
 ]
 DEFAULT_POSITIONS = {
     "COLLECTOR": [("Collect", 24200, 5600), ("Wait for carrier", 23750, 5600)],
@@ -287,6 +292,10 @@ PREVIOUS_GROUP_POINTS = {
     "Buffer (CD2) solution pipette position": {"X": 576.0, "Y": 228.0, "Z1": 129.0},
     "Safe travel height": {"Z1": 0.0, "Z2": 28.0},        # their z1/z2_safe_travel_mm
     "Park": {"X": 300.0, "Y": 300.0},
+    # their centrifuge_loader.py (all "TODO: measure"): centre 485 / 81, radius 17 mm at 0 deg,
+    # rod height Z2 61 -> the index start = centre + 17 mm in X
+    "Centrifuge rotor centre": {"X": 485.0, "Y": 81.0},
+    "Centrifuge index start": {"X": 502.0, "Y": 81.0, "Z2": 61.0},
     "Tube opener (gripper)": {"X": 416.0, "Y": 326.0, "Z2": 104.0},
     "Tube opener (pipette)": {"X": 538.0, "Y": 326.0, "Z1": 69.0},
     "Old sample tray 1 (gripper)": {"X": 349.5, "Y": 234.5, "Z2": 110.0},
@@ -405,3 +414,22 @@ LIDS = {
 DEFAULT_AXIS_SETTINGS = dict(speed="400", home_speed="100", steps="200",
                              invert=False, home_dir=-1,
                              pos_steps="0", pos_speed="100")    # Home + position
+
+
+# Centrifuge (2026-12-05). The lid's XY DANGER ZONE: the rectangle between two taught gantry
+# points. While X/Y are inside it (or unknown: not homed), the GUI refuses every lid move
+# (panel, keys, sequence LID rows). Sequence action CLEARZONE: inside -> X+Y to the exit point.
+DANGER_ZONES = {
+    "Centrifuge danger zone": dict(corners=("Centrifuge danger zone corner 1",
+                                            "Centrifuge danger zone corner 2"),
+                                   exit="Centrifuge danger zone exit", lid="LID"),
+}
+# The rotor CIRCLE for the sequence action ARC (like the previous group's index_rotor): the
+# extended gripper rod is dragged around the rotor in short straight pieces (segments per
+# 360 deg), slowly (speed mm/s along the path; the rod is fragile). Radius and start angle
+# come from the two points. "catch" = a calculated gantry position: where the rotor's catch
+# is now (index start + the holes turned since the last index), Z2 = rod height.
+ARCS = {
+    "Centrifuge rotor": dict(centre="Centrifuge rotor centre", start="Centrifuge index start",
+                             catch="Centrifuge rotor catch", segments=36, holes=12, speed=7.5),
+}
