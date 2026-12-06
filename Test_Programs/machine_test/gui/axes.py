@@ -374,6 +374,7 @@ POINT_APPROACH = {
     "TubeShaker tube position": {"entry": GRIP_ENTRY_45},
     "TubeOpener tube position": {"entry": GRIP_ENTRY_45},
     "Camera tube mounting position": {"entry": GRIP_ENTRY_45},
+    "Camera pipetting position": {"entry": PIPETTE_ENTRY_45},      # collect_liquid_from_camera
     "Centrifuge tube position": {"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                  "release": GRIP_RELEASE_0},
     "Pipette dismount position": {"dismount": PIPETTE_DISMOUNT_0},    # only dismount (user)

@@ -23,7 +23,10 @@ Row actions:
                                       inner part in its own Main Control file and RUN it)
 
 N column of a RUN row: a number, or a formula with n (the loop counter) and TUBES: n, n+1,
-n+96, 2*n-1. Empty inside a loop = n. A RUN of a Main Control FILE (main_sequences/...) runs
+n+96, 2*n-1. Empty inside a loop = n.
+HOLE (user, 2026-12-06) = the balanced centrifuge hole for tube n when TUBES tubes go in
+(balanced_holes: 2 -> 1, 7; 3 -> 1, 5, 9; 4 -> 1, 4, 7, 10; ...; more than 12 = batches of 12,
+each balanced on its own). Written as the N of centrifuge_go_to_position_n inside the loop. A RUN of a Main Control FILE (main_sequences/...) runs
 that file's steps there (alone in its step); its n = the row's N (empty = the n around it).
 
 Before a run (and on Check) the program is UNROLLED into plain steps (expand_program): every
@@ -41,13 +44,16 @@ tube. Older files have no n column.)
 
 import ast
 import copy
+import functools
+import itertools
+import math
 import csv
 import os
 import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import (AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
+from axes import (ARCS, AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
 from positions import N_TOKEN, apply_n, uses_n
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
@@ -77,6 +83,67 @@ MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN fi
 MAX_REPEAT = 1000
 
 
+# ----------------------------------------------------------------- centrifuge holes
+ROTOR_HOLES = ARCS["Centrifuge rotor"]["holes"]
+
+
+@functools.lru_cache(maxsize=None)
+def balanced_holes(k, holes=ROTOR_HOLES):
+    """(hole numbers ascending, off_centre) for k tubes in a rotor with `holes` holes.
+    Every set of k holes that contains hole 1 is tried: the one whose weight is closest to
+    the centre wins (off_centre = |sum of the unit vectors|, 0 = balanced), then the most
+    even spread (biggest smallest gap, then smallest biggest gap), then the lowest numbers.
+    2 -> 1, 7; 3 -> 1, 5, 9; 4 -> 1, 4, 7, 10. 1 and 11 tubes can't be balanced."""
+    if not 1 <= k <= holes:
+        raise ValueError(f"{k} tubes don't fit in {holes} holes")
+    best = None
+    for c in itertools.combinations(range(holes), k):
+        if c[0] != 0:
+            break                                   # combinations are sorted: hole 1 first
+        x = sum(math.cos(2 * math.pi * h / holes) for h in c)
+        y = sum(math.sin(2 * math.pi * h / holes) for h in c)
+        gaps = [(c[(i + 1) % k] - c[i]) % holes or holes for i in range(k)]
+        key = (round(math.hypot(x, y), 6), -min(gaps), max(gaps))
+        if best is None or key < best[0]:
+            best = (key, c)
+    return tuple(h + 1 for h in best[1]), best[0][0]
+
+
+def centrifuge_batches(tubes, holes=ROTOR_HOLES):
+    """[(first tube, last tube, hole numbers, off_centre)]: batches of `holes` tubes."""
+    out = []
+    for first in range(1, tubes + 1, holes):
+        last = min(tubes, first + holes - 1)
+        hs, off = balanced_holes(last - first + 1, holes)
+        out.append((first, last, hs, off))
+    return out
+
+
+def hole_for(n, tubes, holes=ROTOR_HOLES):
+    """The centrifuge hole of tube n (1..tubes) when `tubes` tubes go through."""
+    if not 1 <= n <= tubes:
+        raise ValueError(f"HOLE: tube n = {n} is not one of the {tubes} tubes (Tubes box)")
+    for first, last, hs, _ in centrifuge_batches(tubes, holes):
+        if first <= n <= last:
+            return hs[n - first]
+
+
+def holes_text(tubes):
+    """'holes 1, 5, 9' / 'tubes 1-12: holes 1-12; tubes 13-14: holes 1, 7' (+ NOT balanced)."""
+    parts = []
+    bs = centrifuge_batches(tubes)
+    for first, last, hs, off in bs:
+        h = ", ".join(map(str, hs)) if len(hs) < ROTOR_HOLES else f"1-{ROTOR_HOLES}"
+        t = "" if len(bs) == 1 else f"tubes {first}-{last}: "
+        parts.append(f"{t}holes {h}" + (" (NOT balanced)" if off > 0 else ""))
+    return "; ".join(parts)
+
+
+def unbalanced_batches(tubes):
+    """[(first tube, last tube, holes)] of the batches that can't be balanced (1 / 11 tubes)."""
+    return [(f, l, hs) for f, l, hs, off in centrifuge_batches(tubes) if off > 0]
+
+
 # ----------------------------------------------------------------- n formulas
 _ALLOWED_OPS = (ast.Add, ast.Sub, ast.Mult)
 
@@ -85,6 +152,7 @@ def _norm_expr(text):
     """'N + 1' -> 'n + 1', 'tubes' -> 'TUBES' (written the same way every time)."""
     s = re.sub(r"\s+", "", str(text))
     s = re.sub(r"(?i)\btubes\b", "TUBES", s)
+    s = re.sub(r"(?i)\bhole\b", "HOLE", s)
     return re.sub(r"\bN\b", "n", s)
 
 
@@ -102,7 +170,7 @@ def _check_tree(node, names):
     return False
 
 
-def parse_expr(text, names=("n", "TUBES")):
+def parse_expr(text, names=("n", "TUBES", "HOLE")):
     """A whole number or a formula with + - * and the names (n, TUBES). Returns it written
     the normal way ('n+1'). Raises ValueError (readable)."""
     s = _norm_expr(text)
@@ -123,7 +191,7 @@ def expr_uses(text, name):
 def eval_expr(text, n, tubes):
     """The value of a formula. n None = not inside a loop: a formula with n is refused."""
     s = parse_expr(text)
-    if expr_uses(s, "n") and n is None:
+    if (expr_uses(s, "n") or expr_uses(s, "HOLE")) and n is None:
         raise ValueError(f"N = {s} uses n, but n is only known inside a LOOP (or in a Main "
                          "Control file run with an N)")
 
@@ -138,6 +206,8 @@ def eval_expr(text, n, tubes):
             return -ev(node.operand) if isinstance(node.op, ast.USub) else ev(node.operand)
         if isinstance(node, ast.Constant):
             return node.value
+        if node.id == "HOLE":
+            return hole_for(n, tubes)
         return n if node.id == "n" else tubes
     return int(ev(ast.parse(s, mode="eval")))
 
@@ -155,6 +225,33 @@ def parse_range(text):
 def loop_range(value, tubes):
     a, b = (eval_expr(p, None, tubes) for p in parse_range(value).split(".."))
     return a, b
+
+
+def uses_hole(rows, depth=0):
+    """True if a RUN row's N uses HOLE, here or in a Main Control file this program runs."""
+    for r in rows:
+        if r.get("action") != "RUN":
+            continue
+        if expr_uses(r.get("n") or "", "HOLE"):
+            return True
+        if is_main_file(r.get("file", "")) and depth < MAX_DEPTH:
+            try:
+                if uses_hole(load_main_rows(os.path.join(SEQ_DIR, r["file"])), depth + 1):
+                    return True
+            except (OSError, ValueError):
+                pass
+    return False
+
+
+def balance_warning(tubes):
+    """The text of the 'not balanced' warning, or '' (2 and more = balanced, except 11)."""
+    bad = unbalanced_batches(tubes)
+    if not bad:
+        return ""
+    lines = [f"tube {f}" + (f"-{l}" if l > f else "") + f" in hole{'s' if len(hs) > 1 else ''} "
+             + ", ".join(map(str, hs)) for f, l, hs in bad]
+    return ("The centrifuge will NOT be balanced: " + "; ".join(lines) + ". "
+            f"Every number of tubes from 2 to {ROTOR_HOLES} balances, except {ROTOR_HOLES - 1}.")
 
 
 def is_main_file(name):
@@ -857,6 +954,10 @@ class MainSequencePanel(ttk.LabelFrame):
         self.tubes_spin = ttk.Spinbox(run, from_=1, to=MAX_TUBES, textvariable=self.tubes_var,
                                       width=4)
         self.tubes_spin.pack(side="left", padx=2)
+        # the centrifuge holes HOLE gives for this number of tubes (shown when HOLE is used)
+        self.holes_var = tk.StringVar(value="")
+        self.holes_label = ttk.Label(run, textvariable=self.holes_var, foreground="#555")
+        self.holes_label.pack(side="left", padx=(2, 6))
         self.tubes_var.trace_add("write", lambda *_: (app.schedule_save(), self._refresh()))
         self.b_run = tk.Button(run, text="▶ Run Main Control", command=self.run, bg="#2e8b57",
                                fg="white", font=("Segoe UI", 11, "bold"), activebackground="#25744a")
@@ -870,7 +971,9 @@ class MainSequencePanel(ttk.LabelFrame):
         ttk.Label(self, text="Choose sequences on the right (Sequence selection). Same step = "
                              "at the same time (different axes only). PAUSE waits for Continue; "
                              "HOME_ALL homes every axis. LOOP 1..TUBES ... END_LOOP repeats the "
-                             "steps between them for n = 1, 2, ...; N can be n, n+1, 2*n-1.",
+                             "steps between them for n = 1, 2, ...; N can be n, n+1, 2*n-1. N = HOLE (in "
+                             "centrifuge_go_to_position_n) = the balanced centrifuge hole of "
+                             "tube n for the Tubes box (2 tubes: 1, 7; 3: 1, 5, 9; ...).",
                   foreground="#777", wraplength=600, justify="left").grid(
             row=6, column=0, columnspan=7, sticky="w", **pad)
         self.columnconfigure(0, weight=1)
@@ -1056,6 +1159,11 @@ class MainSequencePanel(ttk.LabelFrame):
 
     def _refresh(self, select=None, active_step=None):
         self._remember()
+        if hasattr(self, "holes_var"):
+            t = self.tubes()
+            self.holes_var.set(f"Centrifuge: {holes_text(t)}" if uses_hole(self.rows) else "")
+            self.holes_label.configure(
+                foreground="#c0392b" if unbalanced_batches(t) else "#555")
         self.tree.delete(*self.tree.get_children())
         shade, last = 1, None
         inside = False
@@ -1157,6 +1265,10 @@ class MainSequencePanel(ttk.LabelFrame):
         msg = ("Everything is OK: every file loads, parallel steps use different axes"
                + (f", and every loop pass was checked (Tubes = {self.tubes()}: {len(flat)} "
                   "steps in all, every N in its group and taught)." if loops else "."))
+        if uses_hole(self.rows):
+            warn = balance_warning(self.tubes())
+            msg += f"\n\nCentrifuge (HOLE): {holes_text(self.tubes())}." + (
+                f"\nWARNING: {warn}" if warn else "")
         messagebox.showinfo("Check", msg + ("\n\n" + "\n".join(lines) if lines else ""))
         self.status_var.set("✔ " + msg)
 
@@ -1291,6 +1403,11 @@ class MainSequencePanel(ttk.LabelFrame):
         except ValueError as exc:
             messagebox.showwarning("Cannot run", str(exc))
             self.status_var.set(f"✖ {exc}")
+            return
+        warn = balance_warning(self.tubes()) if uses_hole(self.rows) else ""
+        if warn and not messagebox.askokcancel(
+                "Centrifuge not balanced", warn + "\n\nRun anyway?", icon="warning"):
+            self.status_var.set("Not started: the centrifuge would not be balanced.")
             return
         try:
             repeat = int(self.repeat_var.get())
