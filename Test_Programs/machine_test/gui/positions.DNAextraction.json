@@ -518,7 +518,7 @@
       "count": 36,
       "per_row": 6,
       "start": 1,
-      "numbering": "rows",
+      "numbering": "columns",
       "p1": {
         "X": 134.68,
         "Y": 340.19,
@@ -960,7 +960,7 @@
       "count": 36,
       "per_row": 6,
       "start": 1,
-      "numbering": "rows",
+      "numbering": "columns",
       "p1": {
         "X": 259.39,
         "Y": 340.4,
@@ -1266,10 +1266,10 @@
         "Z2": -30.0
       },
       "release": {
-        "X": null,
+        "X": -30.0,
         "Y": null,
         "Z1": null,
-        "Z2": -3.0
+        "Z2": -30.0
       },
       "dismount": {
         "X": null,
