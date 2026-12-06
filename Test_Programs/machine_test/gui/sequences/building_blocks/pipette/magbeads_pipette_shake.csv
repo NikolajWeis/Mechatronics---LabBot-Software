@@ -9,4 +9,6 @@ step,action,axis,steps,speed,position
 8,GOTO,PUMP,,,Pipette shake outer
 9,GOTO,PUMP,,,Pipette shake inner
 10,GOTO,PUMP,,,Pipette shake outer
-21,GOTO,PUMP,,,Pump Neutral
+11,GOTO,PUMP,,,Pump Neutral
+12,GOTO,X,,sync lead,TubeOpener pipette position entry
+12,GOTO,Z1,,sync,TubeOpener pipette position entry

@@ -363,7 +363,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": 27.0,
+        "pos": null,
         "speed": null
       },
       {
@@ -378,7 +378,7 @@
       },
       {
         "name": "Open tube travel height",
-        "pos": 45.0,
+        "pos": 65.0,
         "speed": null
       },
       {

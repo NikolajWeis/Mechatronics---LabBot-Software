@@ -7,3 +7,5 @@ step,action,axis,steps,speed,position
 4,GOTO,X,,sync 5,TubeOpener pipette position release
 4,GOTO,Z1,,sync,TubeOpener pipette position release
 5,GOTO,PUMP,,,Pump Neutral
+6,GOTO,Z1,,sync,TubeOpener pipette position
+6,GOTO,X,,sync lead,TubeOpener pipette position
