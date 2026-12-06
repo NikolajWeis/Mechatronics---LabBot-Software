@@ -67,7 +67,7 @@
       },
       {
         "name": "Camera pipetting position",
-        "pos": 552.7,
+        "pos": 554.64,
         "speed": null
       },
       {
@@ -154,7 +154,7 @@
       },
       {
         "name": "Camera pipetting position",
-        "pos": 279.68,
+        "pos": 280.56,
         "speed": null
       },
       {
@@ -241,7 +241,7 @@
       },
       {
         "name": "Camera pipetting position",
-        "pos": 98.882,
+        "pos": 78.963,
         "speed": null
       },
       {
@@ -1278,6 +1278,32 @@
         "Z2": null
       }
     },
+    "Camera pipetting position": {
+      "entry": {
+        "X": -35.0,
+        "Y": null,
+        "Z1": -35.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
+    },
     "Centrifuge tube position": {
       "entry": {
         "X": 30.0,
@@ -1473,6 +1499,9 @@
       "entry",
       "leave",
       "release"
+    ],
+    "Camera pipetting position": [
+      "entry"
     ],
     "Centrifuge tube position": [
       "entry",
