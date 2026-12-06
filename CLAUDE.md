@@ -119,6 +119,11 @@ table and the copy in README.md in sync.
 - **Sequence and firmware pitfalls in `machine_test`:**
   - **Step timing (2026-12-03):** the firmware uses `firmware/lib/AccelStepper/` (a copy of 1.64, not `lib_deps`) with ONE patch in `runSpeed()`: the next step is timed from when the step was due (`_lastStepTime += _stepInterval`, catch-up up to max(3 steps, 1 ms)). The original lost every late step (the ~0.5 ms MCP23017 read every 1 ms while moving), so axes ran slower than set and Z1/Z2/pump (400 steps/mm) lost more than X/Y: "arrive together" moves didn't. Don't switch back to the registry library.
   - `M` is relative and adds up; use `G` for absolute positions.
+  - Endstop protection (2026-12-06, user): a move toward home stops with `ERR endstop hit`
+    on a pressed switch, EXCEPT a `G`/`M` whose target is at or above 0 on a homed axis
+    (`toZeroOk`): it finishes at its target, so e.g. Pump Neutral = 0.00 works although the
+    switch triggers a little before 0. The position is not re-zeroed. Jogs (F/B), targets
+    below 0 and unhomed axes are still stopped. SimLink does the same.
   - After homing, the firmware sends `HOMED` and then `DONE`. A runner must
     wait for both, or the late `DONE` ends the next move of that axis.
   - Every motion command must set `a.wasMoving = true`. Otherwise a motion

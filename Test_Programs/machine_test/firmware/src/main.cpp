@@ -320,6 +320,9 @@ void setEnabled(bool on) {
 // Max travel (MAX): how far a position is from home, positive = away from the switch.
 long awayOf(Axis& a, long pos) { return -(long)a.homeDir * pos; }
 bool maxOn(Axis& a) { return a.maxTravel > 0 && a.homed; }
+// a move toward home may continue on a pressed switch when it ends at or above 0
+// (homed: 0 = where the switch was found, so the axis only goes back to its home)
+bool toZeroOk(Axis& a, long target) { return a.homed && awayOf(a, target) >= 0; }
 // true (and an ERR) if moving in direction d to position target would pass the max
 bool pastMax(Axis& a, int8_t d, long target) {
     if (!maxOn(a) || d != -a.homeDir || awayOf(a, target) <= a.maxTravel) return false;
@@ -698,7 +701,10 @@ void service(Axis& a) {
             Motor& m = mot(a, i);
             long dtg = m.st.distanceToGo();
             int dir = (a.mode == RUN) ? a.runDir : (dtg > 0 ? 1 : (dtg < 0 ? -1 : 0));
-            if (a.limit && m.hit && dir == a.homeDir) {
+            // a GOTO/M to a target at or above 0 (homed) may finish on a pressed switch:
+            // the switch triggers a little before 0 (user, 2026-12-06)
+            if (a.limit && m.hit && dir == a.homeDir &&
+                !(a.mode == MOVE && toZeroOk(a, m.st.targetPosition()))) {
                 stopAxis(a);
                 reply(a, "ERR endstop hit");
                 break;
@@ -801,10 +807,13 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         long n = atol(arg);
         if (n == 0) { reply(a, "OK"); return; }
         int8_t d = (n > 0) ? 1 : -1;
-        if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
         {
             AccelStepper& s0 = mot(a, 0).st;
             long base0 = (a.mode == MOVE) ? s0.targetPosition() : s0.currentPosition();
+            if (a.limit && anyHit(a) && d == a.homeDir && !toZeroOk(a, base0 + n)) {
+                reply(a, "ERR endstop hit");
+                return;
+            }
             if (pastMax(a, d, base0 + n)) return;
         }
         for (uint8_t i = 0; i < a.n; i++) {
@@ -825,7 +834,10 @@ void handleAxis(Axis& a, const char* cmd, const char* arg) {
         long cur = mot(a, 0).st.currentPosition();
         if (target == cur) { reply(a, "OK"); reportPos(a); reply(a, "DONE"); return; }
         int8_t d = (target > cur) ? 1 : -1;
-        if (a.limit && anyHit(a) && d == a.homeDir) { reply(a, "ERR endstop hit"); return; }
+        if (a.limit && anyHit(a) && d == a.homeDir && !toZeroOk(a, target)) {
+            reply(a, "ERR endstop hit");
+            return;
+        }
         if (pastMax(a, d, target)) return;
         for (uint8_t i = 0; i < a.n; i++) {     // X: both motors move by the same amount
             AccelStepper& s = mot(a, i).st;

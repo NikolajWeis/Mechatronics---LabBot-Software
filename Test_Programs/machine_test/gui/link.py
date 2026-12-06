@@ -149,6 +149,11 @@ class SimLink:
     def _max_on(a):
         return a.max_travel > 0 and a.homed
 
+    @staticmethod
+    def _to_zero_ok(a, target):
+        """Like the firmware: a move ending at or above 0 may pass a pressed switch."""
+        return a.homed and -a.home_dir * target >= 0
+
     def _past_max(self, a, d, target):
         """Like the firmware's pastMax: True (and an ERR) if the move would pass MAX."""
         if not self._max_on(a) or d != -a.home_dir or -a.home_dir * target <= a.max_travel:
@@ -217,10 +222,11 @@ class SimLink:
             if n == 0:
                 self._reply(a, "OK")
                 return
-            if a.limit and a.hit and (1 if n > 0 else -1) == a.home_dir:
+            base = a.target if a.mode == "MOVE" else a.pos
+            if (a.limit and a.hit and (1 if n > 0 else -1) == a.home_dir
+                    and not self._to_zero_ok(a, round(base) + n)):
                 self._reply(a, "ERR endstop hit")
                 return
-            base = a.target if a.mode == "MOVE" else a.pos
             if self._past_max(a, 1 if n > 0 else -1, round(base) + n):
                 return
             a.target = round(base) + n
@@ -243,7 +249,8 @@ class SimLink:
                 self._pos(a)
                 self._reply(a, "DONE")
                 return
-            if a.limit and a.hit and (1 if target > cur else -1) == a.home_dir:
+            if (a.limit and a.hit and (1 if target > cur else -1) == a.home_dir
+                    and not self._to_zero_ok(a, target)):
                 self._reply(a, "ERR endstop hit")
                 return
             if self._past_max(a, 1 if target > cur else -1, target):
@@ -531,7 +538,8 @@ class SimLink:
                 self._reply(a, "ERR homing failed: switch not found")
                 self._stop(a)
                 return
-        elif a.limit and a.hit and moving_dir == a.home_dir:
+        elif (a.limit and a.hit and moving_dir == a.home_dir
+              and not (a.mode == "MOVE" and self._to_zero_ok(a, a.target))):
             self._reply(a, "ERR endstop hit")
             self._stop(a)
             return
