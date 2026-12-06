@@ -1,9 +1,9 @@
 step,action,axis,steps,speed,position
-1,GOTO,Z1,,default,Safe travel height
-1,GOTO,Z2,,default,Safe travel height
+1,GOTO,Z1,,,Safe travel height
+1,GOTO,Z2,,,Safe travel height
 2,GOTO,X,,sync lead,TubeShaker tube position entry
 2,GOTO,Y,,sync,TubeShaker tube position entry
-3,GOTO,Z2,,default,TubeShaker tube position entry
+3,GOTO,Z2,,,TubeShaker tube position entry
 4,GOTO,X,,sync 6,TubeShaker tube position
 4,GOTO,Z2,,sync,TubeShaker tube position
 5,SERVO,GRIP,,,Wide open

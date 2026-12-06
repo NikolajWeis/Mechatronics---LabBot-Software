@@ -4,5 +4,5 @@ step,action,axis,steps,speed,position
 2,SERVO,GRIP,,,Closed
 3,GOTO,X,,sync 6,TubeShaker tube position entry
 3,GOTO,Z2,,sync,TubeShaker tube position entry
-4,GOTO,Z1,,default,Safe travel height
-4,GOTO,Z2,,default,Safe travel height
+4,GOTO,Z1,,,Safe travel height
+4,GOTO,Z2,,,Safe travel height

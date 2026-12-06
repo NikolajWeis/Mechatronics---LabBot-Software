@@ -1,15 +1,15 @@
 step,action,axis,steps,speed,position
-1,GOTO,Z1,,default,Safe travel height
-1,GOTO,Z2,,default,Safe travel height
-1,GOTO,PUMP,,default,Pump Neutral
+1,GOTO,Z1,,,Safe travel height
+1,GOTO,Z2,,,Safe travel height
+1,GOTO,PUMP,,,Pump Neutral
 2,GOTO,X,,sync lead,ExcenterShaker pipette position entry
 2,GOTO,Y,,sync,ExcenterShaker pipette position entry
-3,GOTO,Z1,,default,ExcenterShaker pipette position entry
+3,GOTO,Z1,,,ExcenterShaker pipette position entry
 4,GOTO,X,,sync 5,ExcenterShaker pipette position
 4,GOTO,Z1,,sync,ExcenterShaker pipette position
-5,GOTO,PUMP,,default,Pump MagBeads volume
+5,GOTO,PUMP,,,Pump MagBeads volume
 6,WAIT,,1000,,
 7,GOTO,X,,sync 5,ExcenterShaker pipette position entry
 7,GOTO,Z1,,sync,ExcenterShaker pipette position entry
-8,GOTO,Z1,,default,Safe travel height
-8,GOTO,Z2,,default,Safe travel height
+8,GOTO,Z1,,,Safe travel height
+8,GOTO,Z2,,,Safe travel height
