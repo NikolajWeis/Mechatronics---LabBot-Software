@@ -86,6 +86,11 @@
         "speed": null
       },
       {
+        "name": "Open tube travel height",
+        "pos": null,
+        "speed": null
+      },
+      {
         "name": "TubeOpener pipette position",
         "pos": 265.4,
         "speed": null
@@ -169,6 +174,11 @@
       },
       {
         "name": "Safe travel height",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Open tube travel height",
         "pos": null,
         "speed": null
       },
@@ -260,6 +270,11 @@
         "speed": null
       },
       {
+        "name": "Open tube travel height",
+        "pos": null,
+        "speed": null
+      },
+      {
         "name": "TubeOpener pipette position",
         "pos": 97.323,
         "speed": null
@@ -344,6 +359,11 @@
       {
         "name": "Safe travel height",
         "pos": 27.0,
+        "speed": null
+      },
+      {
+        "name": "Open tube travel height",
+        "pos": 60.0,
         "speed": null
       },
       {
@@ -1104,7 +1124,8 @@
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
       "Centrifuge index start",
-      "Centrifuge tube position"
+      "Centrifuge tube position",
+      "Open tube travel height"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -1126,7 +1147,8 @@
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
       "Centrifuge index start",
-      "Centrifuge tube position"
+      "Centrifuge tube position",
+      "Open tube travel height"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -1148,7 +1170,8 @@
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
       "Centrifuge index start",
-      "Centrifuge tube position"
+      "Centrifuge tube position",
+      "Open tube travel height"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -1170,7 +1193,8 @@
       "Centrifuge danger zone exit",
       "Centrifuge rotor centre",
       "Centrifuge index start",
-      "Centrifuge tube position"
+      "Centrifuge tube position",
+      "Open tube travel height"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -1436,9 +1460,9 @@
     },
     "Camera pipette analysis position": {
       "entry": {
-        "X": -60.0,
+        "X": -100.0,
         "Y": null,
-        "Z1": -60.0,
+        "Z1": -100.0,
         "Z2": null
       },
       "leave": {
