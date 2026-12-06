@@ -153,6 +153,7 @@ ping -c 2 github.com
 |---|---|
 | `import tkinter, serial` gives an error | `sudo apt update && sudo apt install -y python3-tk python3-serial` (use apt, not pip) |
 | `git: command not found` | `sudo apt install -y git` |
+| The **Camera** tab says OpenCV / NumPy / Pillow is missing | `sudo apt install -y python3-opencv python3-numpy python3-pil python3-pil.imagetk`, then restart the GUI. Check: `python3 -c "import cv2, numpy, PIL.ImageTk"`. The camera itself: `ls /dev/video*` (camera no. 0 = `/dev/video0`) |
 | `dialout` isn't among the words from `groups` | `sudo usermod -aG dialout $USER`, then `sudo reboot` (needed to open the Teensy's port) |
 | `ping` says "unknown host" or "unreachable" | Connect to Wi-Fi via the network icon at the top right, or plug in a network cable |
 

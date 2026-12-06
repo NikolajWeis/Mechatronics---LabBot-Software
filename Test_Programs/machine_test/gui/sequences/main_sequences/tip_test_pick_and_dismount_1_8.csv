@@ -1,0 +1,6 @@
+step,action,file,value,message,n
+1,HOME_ALL,,,,
+2,LOOP,,1..8,,
+3,RUN,building_blocks/pipette/pick_tip_n.csv,1,,n
+4,RUN,building_blocks/pipette/dismount_tip.csv,1,,
+5,END_LOOP,,,,

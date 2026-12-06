@@ -60,7 +60,7 @@ CORNER_KEYS = ("p1", "c_tr", "c_bl", "q1")
 # p1 -> p2 (along the row) + row2 (along the column), q1 -> q2 + qrow (the older keys, same
 # cells), top-right -> tr_h + tr_v, bottom-left -> bl_h + bl_v
 NEIGHBOUR_KEYS = ("p2", "row2", "tr_h", "tr_v", "bl_h", "bl_v", "q2", "qrow")
-NUMBERINGS = ("rows", "columns")
+NUMBERINGS = ("rows", "columns", "rows_rtl")
 
 
 def grid_size(g):
@@ -71,12 +71,16 @@ def grid_size(g):
 
 def grid_cell(g, n):
     """Number n -> (row, column), 0-based, in the layout shown on the Positions tab.
-    rows: 1, 2, ... along row 1. columns: 1, 2, ... down the LAST column, then the one before."""
+    rows: 1, 2, ... along row 1. columns: 1, 2, ... down the LAST column, then the one before.
+    rows_rtl: 1, 2, ... along row 1 from the RIGHT (1 top right), then row 2 from the right."""
     i = n - g["start"]
     rows, cols = grid_size(g)
     if g.get("numbering") == "columns":
         back, row = divmod(i, rows)
         return row, cols - 1 - back
+    if g.get("numbering") == "rows_rtl":
+        row, c = divmod(i, cols)
+        return row, cols - 1 - c
     return divmod(i, cols)
 
 
@@ -85,7 +89,13 @@ def grid_number(g, row, col):
     rows, cols = grid_size(g)
     if not (0 <= row < rows and 0 <= col < cols):
         return None
-    i = (cols - 1 - col) * rows + row if g.get("numbering") == "columns" else row * cols + col
+    numbering = g.get("numbering")
+    if numbering == "columns":
+        i = (cols - 1 - col) * rows + row
+    elif numbering == "rows_rtl":
+        i = row * cols + (cols - 1 - col)
+    else:
+        i = row * cols + col
     return i + g["start"] if 0 <= i < g["count"] else None
 
 
@@ -218,9 +228,11 @@ class PositionStore:
                         {k: d.get(k) for k in SPEED_KINDS if k in d})
                 for name, g in raw.get("groups", {}).items():
                     self.groups[name] = cg = self._clean_group(name, g)
+                    # the numbering is set in axes.py (DEFAULT_GROUPS): a file with another
+                    # one is renumbered once (2026-12-04 columns, 2026-12-06 tip trays rows_rtl)
                     want = DEFAULT_GROUPS.get(name, {}).get("numbering", "rows")
-                    if isinstance(g, dict) and "numbering" not in g and want != cg["numbering"]:
-                        self._renumber(cg, want)          # once: new numbering (2026-12-04)
+                    if isinstance(g, dict) and name in DEFAULT_GROUPS and                             want != cg["numbering"]:
+                        self._renumber(cg, want)
                         renumbered = True
                 file_pa = raw.get("point_approach", {}) or {}
                 file_pk = raw.get("point_kinds", {}) or {}

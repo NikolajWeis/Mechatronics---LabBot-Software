@@ -28,3 +28,4 @@ Test_Programs/*/gui/settings.json
 Test_Programs/machine_test/gui/positions.json
 Test_Programs/machine_test/gui/positions_history/
 *.tmp
+Test_Programs/machine_test/gui/camera_images/

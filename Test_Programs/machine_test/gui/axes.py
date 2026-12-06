@@ -287,6 +287,8 @@ OLD_SERVO_PRESETS = {"TUBE": {"open": "TubeOpener Open", "close": "TubeOpener Cl
 # numbering (user, 2026-12-04): "rows" = 1, 2, ... along the first row, then the next row;
 # "columns" = 1-12 down the LAST column (the old 8 -> 1, old 96 -> 12), then the column
 # before it, ... (old 89 -> 96). Only the numbers change, not where they are.
+# "rows_rtl" (user, 2026-12-06, the tip trays): 1 top right, 8 top left (right to left along
+# a row), then the next row down: 9 under 1. (Before: columns, 1-12 down the right column.)
 # The previous group's calibrated positions (their src/Python code/settings.json, in mm;
 # both systems zero every axis on its home switch). "Griber" = gripper (Z2), "Pumpe" =
 # pipette head (Z1). Loaded with "Fill from previous group" in the Gantry positions panel:
@@ -344,9 +346,9 @@ DEFAULT_GROUPS = {
                                          "release": GRIP_RELEASE_0}),
     # neighbours=True (user, 2026-12-06): 3 teach points in every corner (the corner tip +
     # the tip next to it along the row and along the column) = 12; every tip = best fit
-    "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="columns",
+    "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="rows_rtl",
                                approach={"entry": PIPETTE_ENTRY_45}, neighbours=True),
-    "Pipette tip tray 2": dict(count=96, per_row=8, start=97, numbering="columns",
+    "Pipette tip tray 2": dict(count=96, per_row=8, start=97, numbering="rows_rtl",
                                approach={"entry": PIPETTE_ENTRY_45}, neighbours=True),
     # entry + release (the dispense point above the well) for job 20, fill final tray
     "Final tray position": dict(count=96, per_row=8, numbering="columns",

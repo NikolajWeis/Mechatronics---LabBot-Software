@@ -1,0 +1,626 @@
+"""
+camera_page.py -- the Camera tab (user, 2026-12-06): calibration and test runs of the
+station camera, in two halves:
+
+  Line detection (left)   the line between the liquid and the pellet in a tube, with the
+                          previous group's method (line_detector.py). Calibrated by clicking
+                          the tube axis (bottom + top point) in the camera image: the tube
+                          sits on a fixed seat, which we moved a bit in +X (room for the
+                          pipette tip in the picture), so the tube is elsewhere in the image
+                          than in their phase_detector.py. Scan now = one measurement.
+  Tip analysis (right)    later: is the liquid in the pipette tip clear, or is there pellet
+                          in it (from the light; the buddy's grums.py is the starting point).
+
+The top bar is shared: camera on / off, Open image (test with a saved picture), Save image.
+Settings (camera number, calibration) are saved in settings.json under "camera".
+
+Needs OpenCV, NumPy and Pillow. Without them the GUI still starts and this tab says what
+to install. Raspberry Pi:
+    sudo apt install python3-opencv python3-numpy python3-pil python3-pil.imagetk
+Laptop:
+    python -m pip install opencv-python numpy pillow
+"""
+
+import os
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import filedialog, messagebox, ttk
+
+from ui import ScrollColumn
+
+try:
+    import cv2
+    import numpy as np
+    from PIL import Image, ImageTk
+
+    from camera import Camera
+    from line_detector import PREVIOUS_GROUP, LineConfig, depth_from_top, draw_overlay, find_line
+    MISSING = ""
+except ImportError as _exc:                     # the GUI must start without them
+    MISSING = str(_exc)
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+IMAGE_DIR = os.path.join(HERE, "camera_images")      # Save image / Open image start here
+LIVE_MS = 100                                         # live view: about 10 pictures a second
+MAX_RESULTS = 200
+DEFAULT_ASPIRATE_OFFSET = 3.0                         # theirs: vision_z_offset_mm (recipe)
+
+DEFAULT_SETTINGS = {
+    "index": 0,
+    "detect_live": True,
+    "line": {"bottom": list(PREVIOUS_GROUP["bottom"]) if not MISSING else [384, 438],
+             "top": list(PREVIOUS_GROUP["top"]) if not MISSING else [199, 253],
+             "scan_length_mm": 20.0, "tube_length_mm": 40.0, "threshold": 3.0,
+             "aspirate_offset_mm": DEFAULT_ASPIRATE_OFFSET, "resolution": None},
+}
+
+
+def read_image(path):
+    """cv2.imread that also works with non-ASCII paths on Windows (e.g. 'område')."""
+    data = np.fromfile(path, dtype=np.uint8)
+    img = cv2.imdecode(data, cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("not an image OpenCV can read")
+    return img
+
+
+def write_image(path, img):
+    ext = os.path.splitext(path)[1] or ".png"
+    ok, buf = cv2.imencode(ext, img)
+    if not ok:
+        raise ValueError(f"can't save as {ext}")
+    buf.tofile(path)
+
+
+class ImageView(ttk.Frame):
+    """A canvas showing an OpenCV image scaled to fit. Clicks are reported in IMAGE pixels."""
+
+    def __init__(self, parent, on_click=None):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(self, bg="#202020", highlightthickness=0, height=240,
+                                cursor="crosshair")
+        self.canvas.pack(fill="both", expand=True)
+        self.item = None
+        self.text = self.canvas.create_text(10, 10, anchor="nw", fill="#bbb", text="")
+        self.photo = None
+        self.scale, self.ox, self.oy = 1.0, 0, 0
+        self.size = None                         # (w, h) of the image shown
+        self.on_click = on_click
+        self.canvas.bind("<Button-1>", self._click)
+
+    def message(self, text):
+        self.canvas.itemconfigure(self.text, text=text)
+        self.canvas.tag_raise(self.text)
+
+    def show(self, img):
+        cw, ch = max(10, self.canvas.winfo_width()), max(10, self.canvas.winfo_height())
+        h, w = img.shape[:2]
+        s = min(cw / w, ch / h)
+        nw, nh = max(1, int(w * s)), max(1, int(h * s))
+        small = cv2.resize(img, (nw, nh), interpolation=cv2.INTER_AREA if s < 1
+                           else cv2.INTER_LINEAR)
+        self.photo = ImageTk.PhotoImage(Image.fromarray(cv2.cvtColor(small, cv2.COLOR_BGR2RGB)))
+        self.scale, self.ox, self.oy, self.size = s, (cw - nw) // 2, (ch - nh) // 2, (w, h)
+        if self.item is None:
+            self.item = self.canvas.create_image(self.ox, self.oy, anchor="nw", image=self.photo)
+        else:
+            self.canvas.coords(self.item, self.ox, self.oy)
+            self.canvas.itemconfigure(self.item, image=self.photo)
+        self.canvas.itemconfigure(self.text, text="")
+
+    def clear(self):
+        if self.item is not None:
+            self.canvas.delete(self.item)
+            self.item, self.photo, self.size = None, None, None
+
+    def _click(self, e):
+        if self.size is None or self.on_click is None:
+            return
+        x = round((e.x - self.ox) / self.scale)
+        y = round((e.y - self.oy) / self.scale)
+        w, h = self.size
+        if 0 <= x < w and 0 <= y < h:
+            self.on_click(x, y)
+
+
+class CameraPage(ttk.Frame):
+    def __init__(self, parent, app):
+        super().__init__(parent)
+        self.app = app
+        st = app.settings.get("camera")
+        st = st if isinstance(st, dict) else {}
+        self.cfg_raw = {**DEFAULT_SETTINGS["line"], **(st.get("line") or {})}
+        self.columnconfigure((0, 1), weight=1, uniform="half")
+        self.rowconfigure(1, weight=1)
+        if MISSING:
+            self._build_missing()
+            return
+        self.camera = Camera()
+        self.opening = False
+        self.source = "none"                    # "live" | "file" | "result" | "none"
+        self.still = None                       # the image shown when not live
+        self.still_name = ""
+        self.last_frame = None                  # the last picture shown (raw)
+        self.last_result = None
+        self.results = {}                       # tree iid -> (frame, result, cfg)
+        self.picking = None                     # "bottom" | "top" while waiting for a click
+        self.done = queue.Queue()               # worker threads -> Tk (Tk isn't thread-safe)
+        self._build_top(st)
+        self._build_line()
+        self._build_tip()
+        self._show_cfg()
+        self.after(LIVE_MS, self._tick)
+
+    # ------------------------------------------------------------------ layout
+    def _build_missing(self):
+        f = ttk.Frame(self, padding=20)
+        f.grid(row=0, column=0, columnspan=2, sticky="nw")
+        ttk.Label(f, text="The Camera tab needs OpenCV, NumPy and Pillow.",
+                  font=("Segoe UI", 13, "bold")).pack(anchor="w")
+        ttk.Label(f, text=f"Missing: {MISSING}", foreground="#b00").pack(anchor="w", pady=4)
+        ttk.Label(f, justify="left", text=(
+            "Raspberry Pi (in a terminal, then restart the GUI):\n"
+            "    sudo apt install python3-opencv python3-numpy python3-pil python3-pil.imagetk\n\n"
+            "Laptop:\n"
+            "    python -m pip install opencv-python numpy pillow")).pack(anchor="w", pady=6)
+
+    def _build_top(self, st):
+        f = ttk.Frame(self)
+        f.grid(row=0, column=0, columnspan=2, sticky="ew", padx=4, pady=(4, 0))
+        ttk.Label(f, text="Camera no.").pack(side="left")
+        self.index_var = tk.StringVar(value=str(st.get("index", 0)))
+        sb = ttk.Spinbox(f, from_=0, to=9, width=3, textvariable=self.index_var,
+                         command=self.app.schedule_save)
+        sb.pack(side="left", padx=(2, 6))
+        self.b_cam = ttk.Button(f, text="Start camera", command=self.toggle_camera)
+        self.b_cam.pack(side="left")
+        self.b_live = ttk.Button(f, text="Back to live", command=self.back_to_live)
+        self.b_live.pack(side="left", padx=(6, 0))
+        ttk.Button(f, text="Open image...", command=self.open_image).pack(side="left", padx=6)
+        ttk.Button(f, text="Save image...", command=self.save_image).pack(side="left")
+        self.status_var = tk.StringVar(value="Camera off. Start camera, or Open image to test "
+                                             "with a saved picture.")
+        ttk.Label(f, textvariable=self.status_var, foreground="#2a6099").pack(
+            side="left", padx=10)
+
+    def _build_line(self):
+        lf = ttk.LabelFrame(self, text="Line detection  (liquid / pellet line in the tube)",
+                            padding=6)
+        lf.grid(row=1, column=0, sticky="nsew", padx=4, pady=4)
+        lf.columnconfigure(0, weight=1)
+        lf.rowconfigure(0, weight=3)
+        lf.rowconfigure(3, weight=2)
+        self.view = ImageView(lf, on_click=self._image_click)
+        self.view.grid(row=0, column=0, sticky="nsew")
+
+        bar = ttk.Frame(lf)
+        bar.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        self.b_scan = ttk.Button(bar, text="Scan now", command=self.scan_now)
+        self.b_scan.pack(side="left")
+        self.live_var = tk.BooleanVar(value=bool(
+            (self.app.settings.get("camera") or {}).get("detect_live", True)))
+        ttk.Checkbutton(bar, text="Show the line live", variable=self.live_var,
+                        command=self._changed).pack(side="left", padx=8)
+        self.result_var = tk.StringVar(value="")
+        self.result_lbl = tk.Label(bar, textvariable=self.result_var, font=("Segoe UI", 12, "bold"))
+        self.result_lbl.pack(side="left", padx=8)
+
+        # the jump along the tube axis (left = bottom point, right = top point), with the
+        # threshold: helps choosing the threshold
+        self.plot = tk.Canvas(lf, height=70, bg="white", highlightthickness=1,
+                              highlightbackground="#ccc")
+        self.plot.grid(row=2, column=0, sticky="ew", pady=(4, 0))
+
+        scroll = ScrollColumn(lf)
+        scroll.grid(row=3, column=0, sticky="nsew", pady=(6, 0))
+        c = scroll.inner
+        c.columnconfigure(0, weight=1)
+
+        cal = ttk.LabelFrame(c, text="Calibration (pixels in the camera image)", padding=6)
+        cal.grid(row=0, column=0, sticky="ew")
+        ttk.Label(cal, foreground="#666", wraplength=560, justify="left", text=(
+            "Put a tube with a clear line on the seat. Click 'Pick in image', then click the "
+            "tube's centre line at the BOTTOM of the scanned part, then the same for the TOP. "
+            "The green line must follow the tube's middle. The scanned part is 'Scan length' "
+            "mm long and its top is 'Tube length - Scan length' mm below the tube's top "
+            "(previous group: 20 of 40 mm).")).grid(row=0, column=0, columnspan=6, sticky="w")
+        self.pt_vars = {}
+        for r, (key, label) in enumerate((("bottom", "Bottom point"), ("top", "Top point")),
+                                         start=1):
+            ttk.Label(cal, text=label).grid(row=r, column=0, sticky="w", pady=2)
+            vx, vy = tk.StringVar(), tk.StringVar()
+            for col, (t, v) in enumerate((("x", vx), ("y", vy))):
+                ttk.Label(cal, text=t).grid(row=r, column=1 + 2 * col, sticky="e", padx=(6, 2))
+                e = ttk.Spinbox(cal, from_=0, to=9999, increment=1, width=6, textvariable=v,
+                                command=self._fields_changed)
+                e.grid(row=r, column=2 + 2 * col, sticky="w")
+                e.bind("<FocusOut>", lambda ev: self._fields_changed())
+                e.bind("<Return>", lambda ev: self._fields_changed())
+            ttk.Button(cal, text="Pick in image",
+                       command=lambda k=key: self.start_pick(k)).grid(row=r, column=5, padx=6)
+            self.pt_vars[key] = (vx, vy)
+        self.num_vars = {}
+        nums = (("scan_length_mm", "Scan length (mm)"), ("tube_length_mm", "Tube length (mm)"),
+                ("threshold", "Threshold (signal)"),
+                ("aspirate_offset_mm", "Aspirate above the line (mm)"))
+        nf = ttk.Frame(cal)
+        nf.grid(row=3, column=0, columnspan=6, sticky="w", pady=(4, 0))
+        for i, (key, label) in enumerate(nums):
+            ttk.Label(nf, text=label).grid(row=i // 2, column=(i % 2) * 2, sticky="w",
+                                           padx=(0 if i % 2 == 0 else 14, 4), pady=2)
+            v = tk.StringVar()
+            e = ttk.Entry(nf, textvariable=v, width=7)
+            e.grid(row=i // 2, column=(i % 2) * 2 + 1, sticky="w")
+            e.bind("<FocusOut>", lambda ev: self._fields_changed())
+            e.bind("<Return>", lambda ev: self._fields_changed())
+            self.num_vars[key] = v
+        bf = ttk.Frame(cal)
+        bf.grid(row=4, column=0, columnspan=6, sticky="w", pady=(6, 0))
+        ttk.Button(bf, text="Previous group's values",
+                   command=self.previous_values).pack(side="left")
+        self.cal_var = tk.StringVar(value="")
+        self.cal_lbl = ttk.Label(bf, textvariable=self.cal_var, foreground="#666")
+        self.cal_lbl.pack(side="left", padx=8)
+
+        rf = ttk.LabelFrame(c, text="Scans (double-click one to see its picture again)",
+                            padding=6)
+        rf.grid(row=1, column=0, sticky="ew", pady=(6, 0))
+        rf.columnconfigure(0, weight=1)
+        cols = ("time", "source", "line", "aspirate", "strength")
+        self.tree = ttk.Treeview(rf, columns=cols, show="headings", height=5)
+        for col, text, w in (("time", "Time", 80), ("source", "Picture", 150),
+                             ("line", "Line (mm from top)", 140),
+                             ("aspirate", "Aspirate at (mm from top)", 170),
+                             ("strength", "Strength", 80)):
+            self.tree.heading(col, text=text)
+            self.tree.column(col, width=w, anchor="w")
+        self.tree.grid(row=0, column=0, sticky="ew")
+        tsb = ttk.Scrollbar(rf, orient="vertical", command=self.tree.yview)
+        tsb.grid(row=0, column=1, sticky="ns")
+        self.tree.configure(yscrollcommand=tsb.set)
+        self.tree.bind("<Double-1>", lambda e: self.show_result())
+        ttk.Button(rf, text="Clear list", command=self.clear_results).grid(
+            row=1, column=0, sticky="w", pady=(4, 0))
+        scroll.fit_width()
+
+    def _build_tip(self):
+        tf = ttk.LabelFrame(self, text="Tip analysis  (liquid in the pipette tip)", padding=10)
+        tf.grid(row=1, column=1, sticky="nsew", padx=4, pady=4)
+        ttk.Label(tf, justify="left", foreground="#666", wraplength=560, text=(
+            "Coming in a later step.\n\n"
+            "Used when no clear line is found: the liquid is pipetted anyway, the tip is held "
+            "in front of the camera, and the picture (the light through the tip) shows whether "
+            "the liquid in it is clear or has pellet in it.\n\n"
+            "Starting point: the buddy's grums.py (an area of the tip compared with a picture "
+            "of a clear tip). Save image... here can already be used to collect pictures of "
+            "clear and not-clear tips for it.")).pack(anchor="nw")
+
+    # ------------------------------------------------------------------ settings
+    def settings(self):
+        if MISSING:
+            return {"index": 0, "detect_live": True, "line": self.cfg_raw}
+        try:
+            idx = int(self.index_var.get())
+        except ValueError:
+            idx = 0
+        return {"index": idx, "detect_live": bool(self.live_var.get()), "line": self.cfg_raw}
+
+    def _changed(self):
+        self.app.schedule_save()
+
+    def cfg(self):
+        c = self.cfg_raw
+        return LineConfig(bottom=tuple(int(v) for v in c["bottom"]),
+                          top=tuple(int(v) for v in c["top"]),
+                          scan_length_mm=float(c["scan_length_mm"]),
+                          tube_length_mm=float(c["tube_length_mm"]),
+                          threshold=float(c["threshold"]))
+
+    def _show_cfg(self):
+        c = self.cfg_raw
+        for key in ("bottom", "top"):
+            vx, vy = self.pt_vars[key]
+            vx.set(str(int(c[key][0])))
+            vy.set(str(int(c[key][1])))
+        for key, v in self.num_vars.items():
+            v.set(f"{float(c[key]):g}")
+        self._cal_note()
+
+    def _cal_note(self, frame_size=None):
+        res = self.cfg_raw.get("resolution")
+        txt, colour = "", "#666"
+        if res:
+            txt = f"Calibrated on a {res[0]} x {res[1]} picture."
+            if frame_size and tuple(frame_size) != tuple(res):
+                txt = (f"This picture is {frame_size[0]} x {frame_size[1]}, the calibration "
+                       f"is for {res[0]} x {res[1]}: calibrate again.")
+                colour = "#c06000"
+        self.cal_var.set(txt)
+        self.cal_lbl.configure(foreground=colour)
+
+    def _fields_changed(self):
+        c = dict(self.cfg_raw)
+        try:
+            for key in ("bottom", "top"):
+                vx, vy = self.pt_vars[key]
+                c[key] = [int(float(vx.get())), int(float(vy.get()))]
+            for key, v in self.num_vars.items():
+                c[key] = float(v.get().replace(",", "."))
+        except ValueError:
+            self._show_cfg()                         # not a number: back to the saved value
+            return
+        if c["scan_length_mm"] <= 0 or c["tube_length_mm"] <= 0 or c["threshold"] < 0:
+            self._show_cfg()
+            return
+        if c["bottom"] == c["top"]:
+            self._show_cfg()
+            return
+        if c != self.cfg_raw:
+            if (c["bottom"], c["top"]) != (self.cfg_raw["bottom"], self.cfg_raw["top"]) \
+                    and self.last_frame is not None:
+                h, w = self.last_frame.shape[:2]
+                c["resolution"] = [w, h]
+            self.cfg_raw = c
+            self._show_cfg()
+            self._redraw_still()
+            self._changed()
+
+    def previous_values(self):
+        if not messagebox.askyesno("Camera", "Put back the previous group's values?\n\n"
+                                   "Bottom (384, 438), top (199, 253), scan 20 mm of a 40 mm "
+                                   "tube, threshold 3.0, aspirate 3 mm above the line.\n\n"
+                                   "(Our seat is moved, so the points will need a new "
+                                   "calibration.)", parent=self):
+            return
+        self.cfg_raw = {**DEFAULT_SETTINGS["line"], "resolution": None}
+        self._show_cfg()
+        self._redraw_still()
+        self._changed()
+
+    # ------------------------------------------------------------------ calibration
+    def start_pick(self, key):
+        if self.last_frame is None:
+            messagebox.showinfo("Camera", "No picture yet: Start camera or Open image first.",
+                                parent=self)
+            return
+        self.picking = key
+        self.status_var.set(f"Click the tube's centre line at the {key.upper()} of the scanned "
+                            f"part (in the picture).")
+
+    def _image_click(self, x, y):
+        if not self.picking:
+            return
+        key, self.picking = self.picking, None
+        vx, vy = self.pt_vars[key]
+        vx.set(str(x))
+        vy.set(str(y))
+        self._fields_changed()
+        self.status_var.set(f"{key.capitalize()} point = ({x}, {y}).")
+
+    # ------------------------------------------------------------------ camera
+    def toggle_camera(self):
+        if self.opening:
+            return
+        if self.camera.is_open:
+            self.camera.close()
+            self.b_cam.configure(text="Start camera")
+            if self.source == "live":
+                self.source = "none"
+            self.status_var.set("Camera off.")
+            return
+        try:
+            idx = int(self.index_var.get())
+        except ValueError:
+            idx = 0
+        self.opening = True
+        self.b_cam.configure(text="Opening...", state="disabled")
+        self.status_var.set(f"Opening camera {idx}...")
+
+        def work():
+            try:
+                self.camera.open(idx)
+                err = ""
+            except Exception as exc:              # noqa: BLE001 (shown to the user)
+                err = str(exc)
+            self.done.put(lambda: self._opened(err))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _opened(self, err):
+        self.opening = False
+        self.b_cam.configure(state="normal",
+                             text="Stop camera" if not err else "Start camera")
+        if err:
+            self.status_var.set(err)
+            return
+        self.source = "live"
+        f = self.camera.latest()
+        size = f"{f.shape[1]} x {f.shape[0]}" if f is not None else "?"
+        self.status_var.set(f"Camera {self.camera.index} on ({size}).")
+        self.app.log(f"Camera {self.camera.index} on ({size})")
+
+    def back_to_live(self):
+        if not self.camera.is_open:
+            self.status_var.set("The camera is off: Start camera first.")
+            return
+        self.source = "live"
+        self.status_var.set(f"Live (camera {self.camera.index}).")
+
+    def close(self):
+        """Called when the GUI closes."""
+        if not MISSING:
+            self.camera.close()
+
+    def _tick(self):
+        try:
+            while not self.done.empty():
+                self.done.get_nowait()()
+            if self.camera.error and self.camera.cap is not None and not self.camera.is_open:
+                self.status_var.set(self.camera.error)
+                self.camera.close()
+                self.b_cam.configure(text="Start camera")
+                if self.source == "live":
+                    self.source = "none"
+            if self.source == "live" and self.app.current_page() == "camera":
+                frame = self.camera.latest()
+                if frame is not None:
+                    self._show(frame, detect=self.live_var.get(), keep=False)
+        finally:
+            self.after(LIVE_MS, self._tick)
+
+    # ------------------------------------------------------------------ show / scan
+    def _show(self, frame, detect=True, keep=True):
+        """Show a picture (with the line if detect). keep = also put it in the result line."""
+        self.last_frame = frame
+        cfg = self.cfg()
+        h, w = frame.shape[:2]
+        self._cal_note((w, h))
+        if detect:
+            res = find_line(frame, cfg)
+            self.view.show(draw_overlay(frame, res, cfg))
+            self._plot(res, cfg)
+            if keep or self.source == "live":
+                self._result_text(res)
+            return res
+        shown = frame.copy()
+        cv2.line(shown, cfg.bottom, cfg.top, (0, 220, 80), 2)
+        self.view.show(shown)
+        return None
+
+    def _redraw_still(self):
+        if self.source in ("file", "result") and self.still is not None:
+            self._show(self.still, detect=True)
+
+    def _result_text(self, res):
+        if res.found:
+            asp = round(res.depth_mm - float(self.cfg_raw["aspirate_offset_mm"]), 1)
+            self.result_var.set(f"Line {res.depth_mm} mm from top, aspirate at {asp} mm "
+                                f"(strength {res.strength:.1f})")
+            self.result_lbl.configure(fg="#1d7a2e")
+        else:
+            self.result_var.set(f"No clear line (strength {res.strength:.1f} < "
+                                f"{float(self.cfg_raw['threshold']):g})")
+            self.result_lbl.configure(fg="#c0392b")
+
+    def _plot(self, res, cfg):
+        c = self.plot
+        c.delete("all")
+        w, h = max(50, c.winfo_width()), max(30, c.winfo_height())
+        if res.jumps is None or len(res.jumps) < 2:
+            return
+        top = max(float(np.max(res.jumps)), cfg.threshold * 1.5, 1.0)
+        n = len(res.jumps)
+
+        def y(v):
+            return h - 4 - (h - 16) * min(v, top) / top
+        pts = []
+        for i, v in enumerate(res.jumps):
+            pts += [4 + (w - 8) * i / (n - 1), y(float(v))]
+        c.create_line(*pts, fill="#2a6099")
+        ty = y(cfg.threshold)
+        c.create_line(4, ty, w - 4, ty, fill="#c0392b", dash=(4, 3))
+        c.create_text(w - 6, ty - 2, anchor="se", fill="#c0392b", text="threshold",
+                      font=("Segoe UI", 8))
+        c.create_text(6, 2, anchor="nw", fill="#666", font=("Segoe UI", 8),
+                      text="jump along the tube: bottom point (left) -> top point (right)")
+        if res.found:
+            i = int(round(res.fraction * (n - 1)))
+            x = 4 + (w - 8) * i / (n - 1)
+            c.create_line(x, 12, x, h - 2, fill="#1d7a2e", width=2)
+
+    def scan_now(self):
+        cfg_copy = dict(self.cfg_raw)
+        if self.source == "live" and self.camera.is_open:
+            self.b_scan.configure(state="disabled")
+
+            def work():
+                frame = self.camera.fresh_frame()
+                self.done.put(lambda: self._scanned(frame, f"camera {self.camera.index}",
+                                                    cfg_copy))
+            threading.Thread(target=work, daemon=True).start()
+        elif self.still is not None:
+            self._scanned(self.still, self.still_name, cfg_copy)
+        else:
+            messagebox.showinfo("Camera", "No picture: Start camera or Open image first.",
+                                parent=self)
+
+    def _scanned(self, frame, source, cfg_raw):
+        self.b_scan.configure(state="normal")
+        if frame is None:
+            self.status_var.set("Scan: no new picture from the camera.")
+            return
+        cfg = self.cfg()
+        res = find_line(frame, cfg)
+        if self.source != "live":
+            self._show(frame, detect=True)
+        self._result_text(res)
+        asp = (round(res.depth_mm - float(cfg_raw["aspirate_offset_mm"]), 1)
+               if res.found else None)
+        iid = self.tree.insert("", 0, values=(
+            time.strftime("%H:%M:%S"), source,
+            f"{res.depth_mm}" if res.found else "no clear line",
+            f"{asp}" if asp is not None else "-", f"{res.strength:.1f}"),
+            tags=("ok" if res.found else "bad",))
+        self.tree.tag_configure("bad", foreground="#c0392b")
+        self.results[iid] = (frame, source)
+        kids = self.tree.get_children()
+        for old in kids[MAX_RESULTS:]:
+            self.tree.delete(old)
+            self.results.pop(old, None)
+        self.app.log(f"Camera scan ({source}): " + (
+            f"line {res.depth_mm} mm from top, strength {res.strength:.1f}" if res.found
+            else f"no clear line, strength {res.strength:.1f}"))
+
+    def show_result(self):
+        sel = self.tree.selection()
+        if not sel or sel[0] not in self.results:
+            return
+        frame, source = self.results[sel[0]]
+        self.source, self.still, self.still_name = "result", frame, source
+        self._show(frame, detect=True)
+        self.status_var.set(f"Showing the scan picture ({source}), with today's calibration. "
+                            "Back to live to see the camera again.")
+
+    def clear_results(self):
+        self.tree.delete(*self.tree.get_children())
+        self.results.clear()
+
+    # ------------------------------------------------------------------ files
+    def open_image(self):
+        path = filedialog.askopenfilename(
+            parent=self, title="Open a picture",
+            initialdir=IMAGE_DIR if os.path.isdir(IMAGE_DIR) else HERE,
+            filetypes=[("Pictures", "*.png *.jpg *.jpeg *.bmp"), ("All files", "*.*")])
+        if not path:
+            return
+        try:
+            img = read_image(path)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Camera", f"Can't open {os.path.basename(path)}:\n{exc}",
+                                 parent=self)
+            return
+        self.source, self.still, self.still_name = "file", img, os.path.basename(path)
+        self._show(img, detect=True)
+        self.status_var.set(f"Picture {self.still_name} ({img.shape[1]} x {img.shape[0]}). "
+                            "Scan now measures it; Back to live for the camera.")
+
+    def save_image(self):
+        frame = self.last_frame
+        if frame is None:
+            messagebox.showinfo("Camera", "No picture to save.", parent=self)
+            return
+        os.makedirs(IMAGE_DIR, exist_ok=True)
+        path = filedialog.asksaveasfilename(
+            parent=self, title="Save the picture (without the drawing)", initialdir=IMAGE_DIR,
+            initialfile=time.strftime("camera_%Y-%m-%d_%H%M%S.png"), defaultextension=".png",
+            filetypes=[("PNG (exact)", "*.png"), ("JPEG", "*.jpg")])
+        if not path:
+            return
+        try:
+            write_image(path, frame)
+        except (OSError, ValueError) as exc:
+            messagebox.showerror("Camera", f"Can't save:\n{exc}", parent=self)
+            return
+        self.status_var.set(f"Saved {os.path.basename(path)}")
+        self.app.log(f"Camera picture saved: {path}")

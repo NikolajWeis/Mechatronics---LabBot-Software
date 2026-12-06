@@ -48,6 +48,7 @@ from axis_panel import AxisPanel
 from link import SerialLink, SimLink
 from main_sequence import MainSequencePanel, SequenceLibrary
 from blocks_page import BlocksPage
+from camera_page import CameraPage
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
 from positions import PositionStore, replace_file
@@ -276,6 +277,10 @@ class MachineGUI:
         self.positions_page = PositionsPage(self.nb, self)
         self.nb.add(self.positions_page, text="  Positions  ")
         self.page_keys.append("positions")
+        # the station camera: line detection + tip analysis (camera_page.py, 2026-12-06)
+        self.camera_page = CameraPage(self.nb, self)
+        self.nb.add(self.camera_page, text="  Camera  ")
+        self.page_keys.append("camera")
         self.nb.bind("<<NotebookTabChanged>>", lambda e: self._on_tab_changed())
         # Clicking a tab gives the TAB BAR the keyboard focus, and its own Left/Right
         # bindings (switch tab) used to swallow the jog keys. The jog keys go to us first,
@@ -437,6 +442,8 @@ class MachineGUI:
         self.settings["rods"] = {n: p.settings() for n, p in self.rod_panels.items()}
         self.settings["lids"] = {n: p.settings() for n, p in self.lid_panels.items()}
         self.settings["page"] = self.current_page()
+        if getattr(self, "camera_page", None) is not None:
+            self.settings["camera"] = self.camera_page.settings()
         self.settings["sequences"] = {k: sp.state() for k, sp in self.seq_panels.items()}
         if self.main_panel:
             self.settings["main_sequence"] = self.main_panel.state()
@@ -814,6 +821,8 @@ class MachineGUI:
             self.stop_jogs()                          # window lost focus while a key was held
 
     def on_close(self):
+        if getattr(self, "camera_page", None) is not None:
+            self.camera_page.close()
         if self.link:
             self.send("STOP")
             self.send("E 0")

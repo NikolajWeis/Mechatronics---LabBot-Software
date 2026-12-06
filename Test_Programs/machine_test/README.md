@@ -449,7 +449,7 @@ entries and values are never changed.
     works too), exact at the corners.
   - **Tip trays (2026-12-06): 3 in each corner** = the corner tip + the tip next
     to it along the row + the tip next to it along the column, 12 per tray (tray 1:
-    1, 2, 13 · 12, 11, 24 · 85, 86, 73 · 96, 95, 84; tray 2 the same + 96). With
+    1, 2, 9 · 8, 7, 16 · 89, 90, 81 · 96, 95, 88; tray 2 the same + 96). With
     the 4 corners taught, every tip is the **best fit** (least squares) of the same
     bilinear surface through ALL taught tips, so one slightly-off teach matters
     less (a corner 0.4 mm off: the worst other tip is 0.13 mm off instead of
@@ -457,6 +457,13 @@ entries and values are never changed.
     the 4-corner calculation.
   - Before all 4 corners are taught, the numbers come from a straight grid through
     whatever is taught.
+  - **Tip numbering (user, 2026-12-06):** tip 1 is top right, 8 top left (right to
+    left along a row), then the next row down (9 under 1, 96 bottom left); tray 2 the
+    same from 97. Before it was 1-12 down the right column. Only the numbers changed:
+    every tip is where it was, and a correction moves with its tip (the Pi's tip 2
+    became 9). `pippete_tip_collect_sequence` uses tip 16 (was 86, the same tip).
+  - **Main Control:** the N box (library and row editor) is greyed out unless the
+    selected sequence uses `{n}`.
 
   The line next to *per row* shows how many are taught and how far the taught
   numbers lie from the calculated surface. A large value (more than a few tenths
@@ -811,6 +818,38 @@ number is chosen when the block runs:
 Blocks whose positions aren't taught yet load fine but stop at that row with "not set";
 their description says what to teach.
 
+## Camera tab (2026-12-06)
+
+The last tab calibrates and tests the station camera (the same USB camera and light as the
+previous group's). Two halves:
+
+- **Line detection** (left): the line between the liquid and the pellet in a tube, with the
+  previous group's method, copied unchanged into `gui/line_detector.py` (checked: the same
+  result as their `phase_detector.py` on 200 test pictures). 300 points along the tube axis,
+  their lightness, smoothed; the biggest jump is the line if it is at least the
+  *Threshold* (theirs 3.0), else "no clear line" (they threw the tube out; we will pipette it
+  and check the tip). Depth = *Tube length* - fraction x *Scan length* mm from the top
+  (theirs 40 and 20 mm); aspirate at depth - *Aspirate above the line* (theirs 3 mm).
+- **Tip analysis** (right): later (the buddy's `grums.py` as the starting point).
+
+**Calibration = pixels in the camera image, not the gantry:** the tube stands on a fixed
+seat, which we moved a bit in +X (room for the pipette tip in the picture). Put a tube with
+a clear line on the seat, Start camera, *Pick in image* for the bottom point and click the
+tube's centre line, the same for the top point (or type x / y). The green line must follow
+the tube's middle; the picture size is stored with it (a warning shows when the camera gives
+another size). *Previous group's values* puts theirs back. The graph under the picture
+shows the jump along the axis with the threshold line, to choose the threshold.
+
+*Scan now* takes a NEW picture (not an old one from the camera's buffer) and adds it to the
+list (double-click = see its picture again). *Open image...* tests with a saved picture,
+*Save image...* saves the raw picture (in `gui/camera_images/`, not in Git). The settings are
+in `settings.json` under `camera`. Files: `camera.py` (the camera; V4L2 on Linux like theirs,
+DirectShow on Windows; a thread keeps the newest frame), `line_detector.py`, `camera_page.py`.
+
+Needs OpenCV, NumPy and Pillow; without them the GUI still starts and the tab says what to
+install. Pi: `sudo apt install -y python3-opencv python3-numpy python3-pil python3-pil.imagetk`
+(not pip). Laptop: `python -m pip install opencv-python numpy pillow`.
+
 ## Main Control: a sequence of sequences
 
 The **Main Control** page builds the full run from the sequences you saved on
@@ -881,6 +920,44 @@ step,action,file,value,message
 Step 3 runs tray 1 and the excenter shaker (twice) at the same time, then step 4
 does tray 2.
 The table is also remembered in `settings.json` (`main_sequence`).
+
+### Loops: LOOP ... END_LOOP, n and Tubes (2026-12-06)
+
+Repeat a part of the run with a counter **n**:
+
+```
+1  HOME_ALL
+2  LOOP      n = 1 to 8
+3    RUN     building_blocks/pipette/pick_tip_n.csv     N = n
+4    RUN     building_blocks/pipette/dismount_tip.csv
+5  END_LOOP
+```
+
+(saved as `main_sequences/tip_test_pick_and_dismount_1_8.csv`).
+
+- **LOOP / END_LOOP** rows, each alone in its step. The LOOP's range goes in the
+  *Repeat × / ms / loop* field: `1..8`, or `1..TUBES`. **Loop steps...** puts a
+  loop around steps From..To in one go (the steps move down by one).
+- **N of a RUN row:** a number, or a formula with `n` and `TUBES`: `n`, `n+1`,
+  `n+96` (tray 2), `2*n-1`. Empty inside a loop = `n`. Outside a loop, `n` is refused.
+- **Tubes** (next to Repeat ×): how many tubes go through. With loops written as
+  `1..TUBES`, going from 1 tube to 12 is this one box (remembered in settings.json).
+- **A saved Main Control file can be RUN** (Saved Main Control tab, Add to queue):
+  its steps run there, alone in that step, with its own n = the row's N (empty =
+  the n of the loop around it). So the process of ONE tube can be its own file
+  (`process_one_tube`, every block with N = n, tested alone with N = 1), and the
+  full run is `LOOP 1..TUBES: RUN process_one_tube`.
+- **No loop inside a loop** (there is one counter): put the inner part in its own
+  Main Control file and RUN that file inside the loop.
+- Stations that take several tubes at once (the centrifuge) fit between loops:
+  `LOOP: pick tube n, ..., place in centrifuge hole n` / `RUN centrifuge` /
+  `LOOP: pick from hole n, ...`.
+- **Check / Run unroll the program first** (every loop pass, every file run inline,
+  every N worked out). Every `{n}` position is checked for each pass: in its group
+  AND taught, so e.g. `1..100` over the tips stops at Check with "Pipette tip 97
+  entry is not set" instead of halfway through the run. While it runs, the status
+  shows the pass (`Step 3 · loop n = 2 (1-8)`), and the queue row of that step is
+  highlighted.
 
 ## Serial protocol (also usable in the Serial Monitor)
 

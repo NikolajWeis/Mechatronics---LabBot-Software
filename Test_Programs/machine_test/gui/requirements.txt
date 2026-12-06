@@ -1,1 +1,6 @@
 pyserial>=3.5
+# the Camera tab (optional: the GUI starts without them). On the Raspberry Pi use apt instead:
+#   sudo apt install python3-opencv python3-numpy python3-pil python3-pil.imagetk
+opencv-python
+numpy
+pillow

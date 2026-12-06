@@ -16,6 +16,19 @@ Row actions:
     HOME_ALL  -           -           home every axis (HOME_EVERYTHING_ORDER in axes.py: Z1+Z2,
                                       then X+Y, then the rest one at a time), at each axis
                                       panel's Home speed. Alone in its step
+    LOOP      -           <a>..<b>    (user, 2026-12-06) the steps up to the next END_LOOP run
+    END_LOOP                          once for every n = a, a+1, ..., b. a / b: numbers or
+                                      TUBES (the "Tubes" box of the panel), e.g. 1..TUBES.
+                                      Each alone in its step; no loop inside a loop (put the
+                                      inner part in its own Main Control file and RUN it)
+
+N column of a RUN row: a number, or a formula with n (the loop counter) and TUBES: n, n+1,
+n+96, 2*n-1. Empty inside a loop = n. A RUN of a Main Control FILE (main_sequences/...) runs
+that file's steps there (alone in its step); its n = the row's N (empty = the n around it).
+
+Before a run (and on Check) the program is UNROLLED into plain steps (expand_program): every
+loop pass and every Main Control file inline, every N worked out, and every {n} position
+checked (in the group, and taught). So a run never stops halfway on a wrong number.
 
 Parallel RUN rows (same step) must not use the same axis or servo: checked before a run.
 The subsequence files are read when the run STARTS, and their named positions / auto
@@ -26,17 +39,22 @@ Saved as CSV in gui/sequences/main_sequences/ with the header:  step,action,file
 tube. Older files have no n column.)
 """
 
+import ast
 import csv
 import os
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from axes import (AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
-from positions import apply_n, uses_n
+from positions import N_TOKEN, apply_n, uses_n
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
 
-MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL"]
+MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL", "LOOP", "END_LOOP"]
+MAX_TUBES = 96
+MAX_DEPTH = 5                   # Main Control files running Main Control files
+MAX_FLAT_STEPS = 20000          # the unrolled program (a mistake like 1..99999 is refused)
 MAIN_FIELDS = ["step", "action", "file", "value", "message", "n"]
 MAX_N = 999
 # blocks that became "n" blocks (2026-12-05): old Main Control files still name the old file;
@@ -51,6 +69,91 @@ BLOCK_RENAMES = {
 MAIN_DIR = os.path.join(SEQ_DIR, SEQ_FOLDERS["main"])    # Main Control files
 MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN files ("main" = old)
 MAX_REPEAT = 1000
+
+
+# ----------------------------------------------------------------- n formulas
+_ALLOWED_OPS = (ast.Add, ast.Sub, ast.Mult)
+
+
+def _norm_expr(text):
+    """'N + 1' -> 'n + 1', 'tubes' -> 'TUBES' (written the same way every time)."""
+    s = re.sub(r"\s+", "", str(text))
+    s = re.sub(r"(?i)\btubes\b", "TUBES", s)
+    return re.sub(r"\bN\b", "n", s)
+
+
+def _check_tree(node, names):
+    if isinstance(node, ast.Expression):
+        return _check_tree(node.body, names)
+    if isinstance(node, ast.BinOp) and isinstance(node.op, _ALLOWED_OPS):
+        return _check_tree(node.left, names) and _check_tree(node.right, names)
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+        return _check_tree(node.operand, names)
+    if isinstance(node, ast.Constant) and type(node.value) is int:
+        return True
+    if isinstance(node, ast.Name) and node.id in names:
+        return True
+    return False
+
+
+def parse_expr(text, names=("n", "TUBES")):
+    """A whole number or a formula with + - * and the names (n, TUBES). Returns it written
+    the normal way ('n+1'). Raises ValueError (readable)."""
+    s = _norm_expr(text)
+    try:
+        tree = ast.parse(s, mode="eval")
+    except SyntaxError:
+        tree = None
+    if not s or tree is None or not _check_tree(tree, names):
+        raise ValueError(f"'{text}' isn't a number or a formula with "
+                         f"{' / '.join(names)} and + - * (e.g. n+1, 2*n-1)")
+    return s
+
+
+def expr_uses(text, name):
+    return re.search(rf"\b{name}\b", str(text)) is not None
+
+
+def eval_expr(text, n, tubes):
+    """The value of a formula. n None = not inside a loop: a formula with n is refused."""
+    s = parse_expr(text)
+    if expr_uses(s, "n") and n is None:
+        raise ValueError(f"N = {s} uses n, but n is only known inside a LOOP (or in a Main "
+                         "Control file run with an N)")
+
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.BinOp):
+            a, b = ev(node.left), ev(node.right)
+            return a + b if isinstance(node.op, ast.Add) else a - b if isinstance(
+                node.op, ast.Sub) else a * b
+        if isinstance(node, ast.UnaryOp):
+            return -ev(node.operand) if isinstance(node.op, ast.USub) else ev(node.operand)
+        if isinstance(node, ast.Constant):
+            return node.value
+        return n if node.id == "n" else tubes
+    return int(ev(ast.parse(s, mode="eval")))
+
+
+def parse_range(text):
+    """'1..8', '1 to TUBES', '' (= 1..TUBES) -> '1..TUBES'. Raises ValueError."""
+    s = str(text or "").strip() or "1..TUBES"
+    parts = re.split(r"\.\.|(?i:\s+to\s+)", s)
+    if len(parts) != 2:
+        raise ValueError(f"LOOP needs a range like 1..8 or 1..TUBES, not '{text}'")
+    a, b = (parse_expr(p, names=("TUBES",)) for p in parts)
+    return f"{a}..{b}"
+
+
+def loop_range(value, tubes):
+    a, b = (eval_expr(p, None, tubes) for p in parse_range(value).split(".."))
+    return a, b
+
+
+def is_main_file(name):
+    """A Main Control file (main_sequences/...): RUN runs its steps."""
+    return str(name).split("/", 1)[0] in MAIN_DIRS
 
 
 def list_sequence_files():
@@ -96,10 +199,14 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
         raise ValueError(f"step must be a whole number, not '{step_s}'") from None
     if not 1 <= step <= MAX_STEP:
         raise ValueError(f"step must be 1-{MAX_STEP}")
+    if action == "ENDLOOP":
+        action = "END_LOOP"
     if action not in MAIN_ACTIONS:
         raise ValueError(f"unknown action '{action}' (use {', '.join(MAIN_ACTIONS)})")
     out = dict(step=step, action=action, file="", value="", message="", n="")
-    if action == "RUN":
+    if action == "LOOP":
+        out.update(value=parse_range(value_s))
+    elif action == "RUN":
         if not name.lower().endswith(".csv"):
             raise ValueError("RUN needs a sequence file (.csv) from gui/sequences/")
         if name in BLOCK_RENAMES and not os.path.isfile(os.path.join(SEQ_DIR, name)):
@@ -107,13 +214,13 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
             n_s = n_s or str(n_old)
         name = resolve_name(name)
         if n_s:
-            try:
+            if re.fullmatch(r"\d+(\.0*)?", n_s):
                 n = int(float(n_s))
-            except ValueError:
-                raise ValueError(f"N must be a whole number, not '{n_s}'") from None
-            if not 1 <= n <= MAX_N:
-                raise ValueError(f"N must be 1-{MAX_N}")
-            out.update(n=n)
+                if not 1 <= n <= MAX_N:
+                    raise ValueError(f"N must be 1-{MAX_N}")
+                out.update(n=n)
+            else:                                      # a formula: n+1, 2*n-1, TUBES, ...
+                out.update(n=parse_expr(n_s))
         try:
             rep = int(float(value_s)) if value_s else 1
         except ValueError:
@@ -154,43 +261,155 @@ def used_names(rows):
     return {ax for r in rows for ax in row_axes(r)}
 
 
-def check_main_sequence(app, rows):
-    """Load every subsequence and check the parallel rule.
-    Returns {file name: rows}. Raises ValueError with a readable message."""
+def check_main_sequence(app, rows, tubes=1):
+    """Unroll the program (expand_program) and check it: every file loads, every N is a
+    number of its group and taught, parallel steps use different axes, loops are closed.
+    Returns (subs, flat): {file: rows} and the unrolled steps. Raises ValueError."""
     if not rows:
         raise ValueError("The Main Control sequence is empty.")
-    subs = {}
-    for r in rows:
-        if r["action"] == "RUN" and r["file"] not in subs:
-            subs[r["file"]] = load_sub(app, r["file"])
-    for r in rows:                                   # {n} blocks: N chosen and valid
-        if r["action"] == "RUN" and uses_n(subs[r["file"]]):
+    return expand_program(app, rows, tubes)
+
+
+def expand_program(app, rows, tubes):
+    """The program as plain steps: [dict(step, top_step, rows, where)], where rows are
+    copies with a concrete N, top_step = the step of the queue it belongs to (highlighted
+    while it runs) and where = 'loop n = 3 (1-8)' / 'in file (N 3)'."""
+    subs, out = {}, []
+    _expand(app, group_rows(rows), None, tubes, subs, out, [], None, "", "")
+    return subs, out
+
+
+def _taught_check(app, sub_raw, resolved, where):
+    """Every {n} position of a block, after N is put in: in the group AND taught."""
+    store = getattr(app, "positions", None)
+    if store is None:
+        return
+    for raw, r in zip(sub_raw, resolved):
+        if N_TOKEN in str(raw.get("position") or "") and r.get("axis"):
+            if store.get(r["axis"], r["position"]) is None:
+                raise ValueError(f"{where}: '{r['position']}' ({r['axis']}) is not set: teach "
+                                 "it on the Positions tab (or use other numbers)")
+
+
+def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
+    here_file = f"{fname}, " if fname else ""
+    i = 0
+    while i < len(groups):
+        step, grp = groups[i]
+        ts = step if top_step is None else top_step
+        here = f"{here_file}step {step}" + (f" ({where})" if where else "")
+        acts = [r["action"] for r in grp]
+        if ("LOOP" in acts or "END_LOOP" in acts) and len(grp) > 1:
+            raise ValueError(f"{here}: a LOOP / END_LOOP row must be alone in its step.")
+        if acts[0] == "END_LOOP":
+            raise ValueError(f"{here}: END_LOOP without a LOOP before it.")
+        if acts[0] == "LOOP":
+            j = i + 1
+            while j < len(groups) and groups[j][1][0]["action"] != "END_LOOP":
+                if any(r["action"] == "LOOP" for r in groups[j][1]):
+                    raise ValueError(
+                        f"{here_file}step {groups[j][0]}: a loop inside a loop isn't possible "
+                        "(there is one counter, n). Put the inner part in its own Main Control "
+                        "file and RUN that file inside the loop.")
+                j += 1
+            if j >= len(groups):
+                raise ValueError(f"{here}: LOOP without an END_LOOP after it.")
             try:
-                apply_n(subs[r["file"]], r.get("n"), getattr(app, "positions", None))
+                a, b = loop_range(grp[0]["value"], tubes)
             except ValueError as exc:
-                raise ValueError(f"Step {r['step']}, {r['file']}: {exc}") from None
-    for step, grp in group_rows(rows):
-        if any(r["action"] == "HOME_ALL" for r in grp) and len(grp) > 1:
-            raise ValueError(f"Step {step}: HOME_ALL must be alone in its step "
+                raise ValueError(f"{here}: {exc}") from None
+            if a > b:
+                raise ValueError(f"{here}: LOOP {grp[0]['value']} = {a} to {b} runs nothing "
+                                 "(the first number is bigger than the last)")
+            body = groups[i + 1:j]
+            for k in range(a, b + 1):
+                w = f"loop n = {k} ({a}-{b})"
+                _expand(app, body, k, tubes, subs, out, stack, top_step,
+                        f"{where}, {w}" if where else w, fname)
+            i = j + 1
+            continue
+        mains = [r for r in grp if r["action"] == "RUN" and is_main_file(r["file"])]
+        if mains:
+            if len(grp) > 1:
+                raise ValueError(f"{here}: a Main Control file ({mains[0]['file']}) must be "
+                                 "alone in its step.")
+            r = mains[0]
+            if r["file"] in stack or len(stack) >= MAX_DEPTH:
+                raise ValueError(f"{here}: {r['file']} runs itself (or files run each other "
+                                 f"more than {MAX_DEPTH} deep).")
+            try:
+                sub_rows = load_main_rows(os.path.join(SEQ_DIR, r["file"]))
+            except (OSError, ValueError) as exc:
+                raise ValueError(f"{here}: {r['file']}: {exc}") from None
+            try:
+                nn = n if r.get("n") in ("", None) else eval_expr(r["n"], n, tubes)
+            except ValueError as exc:
+                raise ValueError(f"{here}: {exc}") from None
+            short = os.path.basename(r["file"])[:-4]
+            for rep in range(int(r["value"] or 1)):
+                w = short + (f" (N {nn})" if nn is not None else "") + (
+                    f" pass {rep + 1}" if int(r["value"] or 1) > 1 else "")
+                _expand(app, group_rows(sub_rows), nn, tubes, subs, out, stack + [r["file"]],
+                        ts, f"{where}, {w}" if where else w, short)
+            i += 1
+            continue
+        res = []
+        for r in grp:
+            r2 = dict(r)
+            if r["action"] == "RUN":
+                if r["file"] not in subs:
+                    try:
+                        subs[r["file"]] = load_sub(app, r["file"])
+                    except ValueError as exc:
+                        raise ValueError(f"{here}: {exc}") from None
+                sub = subs[r["file"]]
+                if uses_n(sub):
+                    try:
+                        if r.get("n") in ("", None):
+                            if n is None:
+                                raise ValueError("this sequence uses {n} (a tube / tip / well "
+                                                 "number): choose N")
+                            val = n                       # empty inside a loop = n
+                        else:
+                            val = eval_expr(r["n"], n, tubes)
+                        resolved = apply_n(sub, val, getattr(app, "positions", None))
+                    except ValueError as exc:
+                        raise ValueError(f"{here}, {r['file']}: {exc}") from None
+                    _taught_check(app, sub, resolved, f"{here}, {r['file']} (N {val})")
+                    r2["n"] = val
+                else:
+                    r2["n"] = ""
+            res.append(r2)
+        if any(r["action"] == "HOME_ALL" for r in res) and len(res) > 1:
+            raise ValueError(f"{here}: HOME_ALL must be alone in its step "
                              "(it moves every axis).")
         owner = {}
-        for r in grp:
+        for r in res:
             if r["action"] != "RUN":
                 continue
             for name in used_names(subs[r["file"]]):
                 if name in owner:
-                    raise ValueError(f"Step {step}: {name} is used by both {owner[name]} and "
+                    raise ValueError(f"{here}: {name} is used by both {owner[name]} and "
                                      f"{r['file']}. Sequences in the same step run at the same "
                                      "time, so they must use different axes: put one in "
                                      "another step.")
                 owner[name] = r["file"]
-    return subs
+        out.append(dict(step=step, top_step=ts, rows=res, where=where))
+        if len(out) > MAX_FLAT_STEPS:
+            raise ValueError(f"The program unrolls to more than {MAX_FLAT_STEPS} steps: check "
+                             "the loop ranges.")
+        i += 1
 
 
 def describe(r):
     """(what, value) texts for the table."""
     if r["action"] == "RUN":
         return r["file"], f"× {r['value']}" + (f", N {r['n']}" if r.get("n") not in ("", None) else "")
+    if r["action"] == "LOOP":
+        a, b = r["value"].split("..")
+        return f"for n = {a} to {b}", ""
+    if r["action"] == "END_LOOP":
+        return "end of the loop", ""
     if r["action"] == "WAIT":
         return "", f"{r['value']} ms"
     if r["action"] == "PAUSE":
@@ -231,7 +450,8 @@ class SequenceLibrary(ttk.LabelFrame):
             side="left", padx=(2, 8))
         ttk.Label(bf, text="N").pack(side="left")
         self.n_var = tk.StringVar(value="1")          # for {n} blocks: which tube / tip / well
-        ttk.Entry(bf, textvariable=self.n_var, width=5).pack(side="left", padx=(2, 8))
+        self.n_entry = ttk.Entry(bf, textvariable=self.n_var, width=5)
+        self.n_entry.pack(side="left", padx=(2, 8))   # greyed out unless the block uses {n}
         self.b_add = ttk.Button(bf, text="Add to queue", command=lambda: self.add(False))
         self.b_add.pack(side="left", padx=2)
         self.b_par = ttk.Button(bf, text="Add to selected step", command=lambda: self.add(True))
@@ -296,24 +516,29 @@ class SequenceLibrary(ttk.LabelFrame):
         sel = t.selection() if t else ()
         name = sel[0] if sel and not sel[0].startswith("dir:") else None
         is_main = bool(t) and t.key == "main"
-        for b in (self.b_add, self.b_par):
-            b.configure(state="normal" if name and not is_main else "disabled")
+        # a saved Main Control file can be added too: RUN runs its steps (e.g. the process
+        # of one tube inside a LOOP); never in parallel with something else
+        self.b_add.configure(state="normal" if name else "disabled")
+        self.b_par.configure(state="normal" if name and not is_main else "disabled")
         self.b_open.configure(state="normal" if name and is_main else "disabled")
         self.preview.configure(state="normal")
         self.preview.delete("1.0", "end")
+        self.n_entry.configure(state="disabled")      # on again below for a block with {n}
         if not name:
             self.info_var.set("Select a sequence." if t and t.get_children() else
                               "No saved sequences here yet: use Save CSV on that page.")
             self.preview.configure(state="disabled")
             return
-        if not is_main and not (self.panel.runner and self.panel.runner.running):
+        if not (self.panel.runner and self.panel.runner.running):
             self.panel.file_var.set(name)      # the editor's RUN file (Add / Update row)
             self.panel._editor_state()
         try:
             if is_main:
                 rows = load_main_rows(os.path.join(SEQ_DIR, name))
                 self.info_var.set(f"{name}: {len(rows)} rows (a Main Control file: Open in queue "
-                                  "replaces the queue)")
+                                  "replaces the queue; Add to queue runs it as one step, with "
+                                  "its n = N, empty = the n of the loop around it)")
+                self.n_entry.configure(state="normal")
                 lines = [f"{r['step']:>3}  {r['action']:<8} {' '.join(describe(r)).strip()}"
                          for r in rows]
             else:
@@ -322,6 +547,8 @@ class SequenceLibrary(ttk.LabelFrame):
                                   f"uses {', '.join(sorted(used_names(rows))) or 'no axes'}"
                                   + (".  Uses {n}: choose N (the tube / tip / well number)"
                                      if uses_n(rows) else ""))
+                if uses_n(rows):
+                    self.n_entry.configure(state="normal")
                 lines = [f"{r['step']:>3}  {r['action']:<7} {r.get('axis', ''):<10} "
                          f"{r.get('position') or r.get('steps', '')}"
                          + (f"   speed {r['speed']}" if r.get('speed') not in ('', None) else "")
@@ -339,7 +566,7 @@ class SequenceLibrary(ttk.LabelFrame):
 
     def add(self, parallel):
         name = self._picked()
-        if not name or self._current().key == "main":
+        if not name or (parallel and self._current().key == "main"):
             return
         self.panel.add_file(name, self.rep_var.get() or "1", parallel, self.n_var.get().strip())
 
@@ -353,12 +580,14 @@ class MasterRunner:
     """Runs the Main Control steps. RUN rows are ordinary SequenceRunners that run in parallel.
     Registered in app.runners like the others, so STOP ALL aborts it."""
 
-    def __init__(self, app, rows, subs, repeat=1, on_step=None, on_child=None, on_finish=None):
+    def __init__(self, app, flat, subs, repeat=1, on_step=None, on_child=None, on_finish=None):
+        """flat = the unrolled program (expand_program): every RUN row has its own N."""
         self.app = app
-        self.groups = group_rows(rows)
+        self.flat = flat
+        self.groups = [(g["step"], g["rows"]) for g in flat]
         self.subs = subs
         self.repeat = max(1, repeat)
-        self.on_step = on_step or (lambda gi, step, rows, rep: None)
+        self.on_step = on_step or (lambda gi, g, rep: None)
         self.on_child = on_child or (lambda k, text: None)
         self.on_finish = on_finish or (lambda msg, ok: None)
         self.running = False
@@ -388,7 +617,7 @@ class MasterRunner:
                 return
             self.gi = 0
         step, rows = self.groups[self.gi]
-        self.on_step(self.gi, step, rows, self.rep)
+        self.on_step(self.gi, self.flat[self.gi], self.rep)
         self.children, self.waits = {}, {}
         self.starting = True
         for k, row in enumerate(rows):
@@ -560,8 +789,9 @@ class MainSequencePanel(ttk.LabelFrame):
         self.b_save = ttk.Button(rb, text="Save CSV…", command=self.save_csv)
         self.b_load = ttk.Button(rb, text="Load CSV…", command=self.load_csv)
         self.b_check = ttk.Button(rb, text="Check", command=self.check)
+        self.b_loop = ttk.Button(rb, text="Loop steps...", command=self.loop_dialog)
         for i, b in enumerate((self.b_rm, self.b_up, self.b_dn, self.b_ren, self.b_clr,
-                               self.b_save, self.b_load, self.b_check)):
+                               self.b_save, self.b_load, self.b_check, self.b_loop)):
             b.grid(row=i // 5, column=i % 5, sticky="ew", padx=2, pady=1)
 
         # --- editor of the selected row, and WAIT / PAUSE / HOME_ALL
@@ -573,7 +803,8 @@ class MainSequencePanel(ttk.LabelFrame):
         self.value_var = tk.StringVar(value="1")
         self.msg_var = tk.StringVar(value="")
         self.n_var = tk.StringVar(value="")
-        for col, text in enumerate(("Step", "Action", "Repeat × / ms", "Message (PAUSE)", "N")):
+        for col, text in enumerate(("Step", "Action", "Repeat × / ms / loop", "Message (PAUSE)",
+                                    "N")):
             ttk.Label(ed, text=text).grid(row=0, column=col, sticky="w")
         self.step_spin = ttk.Spinbox(ed, from_=1, to=MAX_STEP, textvariable=self.step_var, width=5)
         self.step_spin.grid(row=1, column=0, **pad)
@@ -606,6 +837,14 @@ class MainSequencePanel(ttk.LabelFrame):
                                        width=5)
         self.repeat_spin.pack(side="left", padx=2)
         self.repeat_var.trace_add("write", lambda *_: app.schedule_save())
+        # TUBES (user, 2026-12-06): how many tubes go through; loops say e.g. 1..TUBES, so
+        # 1 tube or 12 tubes is this one box
+        ttk.Label(run, text="Tubes").pack(side="left", padx=(8, 0))
+        self.tubes_var = tk.StringVar(value="1")
+        self.tubes_spin = ttk.Spinbox(run, from_=1, to=MAX_TUBES, textvariable=self.tubes_var,
+                                      width=4)
+        self.tubes_spin.pack(side="left", padx=2)
+        self.tubes_var.trace_add("write", lambda *_: (app.schedule_save(), self._refresh()))
         self.b_run = tk.Button(run, text="▶ Run Main Control", command=self.run, bg="#2e8b57",
                                fg="white", font=("Segoe UI", 11, "bold"), activebackground="#25744a")
         self.b_run.pack(side="left", padx=4)
@@ -617,7 +856,8 @@ class MainSequencePanel(ttk.LabelFrame):
                   justify="left").grid(row=5, column=0, columnspan=7, sticky="w", **pad)
         ttk.Label(self, text="Choose sequences on the right (Sequence selection). Same step = "
                              "at the same time (different axes only). PAUSE waits for Continue; "
-                             "HOME_ALL homes every axis.",
+                             "HOME_ALL homes every axis. LOOP 1..TUBES ... END_LOOP repeats the "
+                             "steps between them for n = 1, 2, ...; N can be n, n+1, 2*n-1.",
                   foreground="#777", wraplength=600, justify="left").grid(
             row=6, column=0, columnspan=7, sticky="w", **pad)
         self.columnconfigure(0, weight=1)
@@ -626,7 +866,8 @@ class MainSequencePanel(ttk.LabelFrame):
         self.edit_controls = [self.step_spin, self.action_box, self.value_entry, self.msg_entry,
                               self.n_entry,
                               self.b_add, self.b_ins, self.b_upd, self.b_rm, self.b_up, self.b_dn,
-                              self.b_ren, self.b_clr, self.b_load, self.b_check, self.repeat_spin]
+                              self.b_ren, self.b_clr, self.b_load, self.b_check, self.repeat_spin,
+                              self.b_loop, self.tubes_spin]
         self.library = None                      # SequenceLibrary (right half), set by the page
         self._editor_state()
 
@@ -639,11 +880,18 @@ class MainSequencePanel(ttk.LabelFrame):
             return False
         try:
             row = check_main_row(dict(step=1, action="RUN", file=name, value=repeat, n=n))
-            sub = load_sub(self.app, row["file"])
-            if uses_n(sub):
-                apply_n(sub, row["n"], getattr(self.app, "positions", None))
+            if is_main_file(row["file"]):
+                load_main_rows(os.path.join(SEQ_DIR, row["file"]))   # loads?
+                sub = []
             else:
-                row["n"] = ""                          # N means nothing to this sequence
+                sub = load_sub(self.app, row["file"])
+                if not uses_n(sub):
+                    row["n"] = ""                      # N means nothing to this sequence
+                elif isinstance(row["n"], int):        # a formula (n+1) is checked on Run
+                    apply_n(sub, row["n"], getattr(self.app, "positions", None))
+        except OSError as exc:
+            messagebox.showwarning("Add to queue", str(exc))
+            return False
         except ValueError as exc:
             messagebox.showwarning("Add to queue", str(exc))
             return False
@@ -700,29 +948,45 @@ class MainSequencePanel(ttk.LabelFrame):
         self.file_lbl.configure(text=f"Sequence: {self.file_var.get()}" if act == "RUN"
                                 and self.file_var.get() else
                                 "RUN: pick the sequence on the right" if act == "RUN" else "")
-        self.value_entry.configure(state="normal" if act in ("RUN", "WAIT") else "disabled")
+        self.value_entry.configure(state="normal" if act in ("RUN", "WAIT", "LOOP")
+                                   else "disabled")
+        if act == "LOOP" and ".." not in self.value_var.get():
+            self.value_var.set("1..TUBES")
         self.msg_entry.configure(state="normal" if act == "PAUSE" else "disabled")
-        self.n_entry.configure(state="normal" if act == "RUN" else "disabled")
         if act == "RUN" and not self.value_var.get().strip():
             self.value_var.set("1")
+        with_n = False
         if act == "RUN":
-            self._show_file_detail(self.file_var.get())
+            with_n = self._show_file_detail(self.file_var.get())
         else:
             self.detail_var.set("")
+        # N only for a sequence that uses {n} (user, 2026-12-06); otherwise greyed out
+        self.n_entry.configure(state="normal" if with_n else "disabled")
 
     def _show_file_detail(self, name):
+        """Shows what the RUN file does; True if it uses {n}."""
         if not name:
             self.detail_var.set("No saved sequences in gui/sequences/ yet: use Save CSV on a page.")
-            return
+            return False
+        if is_main_file(name):
+            try:
+                rows = load_main_rows(os.path.join(SEQ_DIR, name))
+            except (OSError, ValueError) as exc:
+                self.detail_var.set(f"⚠ {exc}")
+                return False
+            self.detail_var.set(f"{name}: a Main Control file, {len(rows)} rows, run as one "
+                                "step. N = its n (empty = the n of the loop around it)")
+            return True
         try:
             rows = load_sub(self.app, name)
         except ValueError as exc:
             self.detail_var.set(f"⚠ {exc}")
-            return
+            return False
         steps = len(group_rows(rows))
         self.detail_var.set(f"{name}: {len(rows)} rows in {steps} steps, uses "
                             f"{', '.join(sorted(used_names(rows))) or 'no axes (WAIT only)'}"
                             + (".  Uses {n}: set N" if uses_n(rows) else ""))
+        return uses_n(rows)
 
     def _next_step(self):
         return max((r["step"] for r in self.rows), default=0) + 1
@@ -757,10 +1021,23 @@ class MainSequencePanel(ttk.LabelFrame):
     def _refresh(self, select=None, active_step=None):
         self.tree.delete(*self.tree.get_children())
         shade, last = 1, None
+        inside = False
         for i, r in enumerate(self.rows):
             if r["step"] != last:
                 shade, last = 1 - shade, r["step"]
             what, value = describe(r)
+            if r["action"] == "END_LOOP":
+                inside = False
+            if inside:
+                what = "      " + what                  # the steps of a loop: indented
+            if r["action"] == "LOOP":
+                inside = True
+                if "TUBES" in r["value"]:
+                    try:
+                        a, b = loop_range(r["value"], self.tubes())
+                        what += f"   (now {a} to {b})"
+                    except ValueError:
+                        pass
             tag = "active" if r["step"] == active_step else ("odd" if shade else "even")
             iid = self.tree.insert("", "end", values=(r["step"], r["action"], what, value),
                                    tags=(tag,))
@@ -831,20 +1108,83 @@ class MainSequencePanel(ttk.LabelFrame):
     # ------------------------------------------------------------- check
     def check(self):
         try:
-            subs = check_main_sequence(self.app, self.rows)
+            subs, flat = check_main_sequence(self.app, self.rows, self.tubes())
         except ValueError as exc:
             messagebox.showwarning("Check: problem found", str(exc))
             self.status_var.set(f"✖ {exc}")
             return
         lines = [f"• {n}: {len(r)} rows, uses {', '.join(sorted(used_names(r))) or 'no axes'}"
                  for n, r in subs.items()]
-        msg = "Everything is OK: every file loads, and parallel steps use different axes."
+        loops = any(r["action"] in ("LOOP",) or (r["action"] == "RUN" and is_main_file(r["file"]))
+                    for r in self.rows)
+        msg = ("Everything is OK: every file loads, parallel steps use different axes"
+               + (f", and every loop pass was checked (Tubes = {self.tubes()}: {len(flat)} "
+                  "steps in all, every N in its group and taught)." if loops else "."))
         messagebox.showinfo("Check", msg + ("\n\n" + "\n".join(lines) if lines else ""))
         self.status_var.set("✔ " + msg)
 
+    def tubes(self):
+        try:
+            return max(1, min(MAX_TUBES, int(float(self.tubes_var.get()))))
+        except (ValueError, AttributeError):
+            return 1
+
+    # ------------------------------------------------------------- loop around steps
+    def loop_dialog(self):
+        """Put a LOOP before one step and an END_LOOP after another (the steps between move
+        down by one)."""
+        if not self.rows:
+            messagebox.showinfo("Loop steps", "The queue is empty.")
+            return
+        i = self._selected_index()
+        s = self.rows[i]["step"] if i is not None else self.rows[0]["step"]
+        d = tk.Toplevel(self)
+        d.title("Loop steps")
+        d.transient(self.winfo_toplevel())
+        f = ttk.Frame(d, padding=12)
+        f.pack()
+        v_from, v_to, v_rng = tk.StringVar(value=str(s)), tk.StringVar(value=str(s)), \
+            tk.StringVar(value="1..TUBES")
+        for r, (t, v) in enumerate((("From step", v_from), ("To step", v_to),
+                                    ("n runs over", v_rng))):
+            ttk.Label(f, text=t).grid(row=r, column=0, sticky="w", pady=2)
+            ttk.Entry(f, textvariable=v, width=12).grid(row=r, column=1, sticky="w", padx=6)
+        ttk.Label(f, text="e.g. 1..8 or 1..TUBES. In the loop, N = n (or n+1, ...).",
+                  foreground="#666").grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 8))
+
+        def ok():
+            if self.wrap_loop(v_from.get(), v_to.get(), v_rng.get()):
+                d.destroy()
+        bf = ttk.Frame(f)
+        bf.grid(row=4, column=0, columnspan=2, sticky="w")
+        ttk.Button(bf, text="Make the loop", command=ok).pack(side="left", padx=(0, 6))
+        ttk.Button(bf, text="Cancel", command=d.destroy).pack(side="left")
+
+    def wrap_loop(self, a, b, rng):
+        try:
+            a, b = int(a), int(b)
+            rng = parse_range(rng)
+        except ValueError as exc:
+            messagebox.showwarning("Loop steps", str(exc) if "LOOP" in str(exc) or "'" in
+                                   str(exc) else "From / To must be step numbers.")
+            return False
+        steps = {r["step"] for r in self.rows}
+        if a > b or a not in steps or b not in steps:
+            messagebox.showwarning("Loop steps", "From and To must be steps in the queue, "
+                                                 "From not after To.")
+            return False
+        rows = [dict(r, step=r["step"] + (2 if r["step"] > b else 1 if r["step"] >= a else 0))
+                for r in self.rows]
+        loop = dict(step=a, action="LOOP", file="", value=rng, message="", n="")
+        end = dict(step=b + 2, action="END_LOOP", file="", value="", message="", n="")
+        self._set_rows(rows + [loop, end], select_row=loop)
+        self.status_var.set(f"Loop n = {rng.replace('..', ' to ')} around steps {a + 1}-{b + 1}. "
+                            "Set N = n on the rows that should use it (empty = n).")
+        return True
+
     # ------------------------------------------------------------- remember
     def state(self) -> dict:
-        return dict(rows=self.rows, repeat=self.repeat_var.get())
+        return dict(rows=self.rows, repeat=self.repeat_var.get(), tubes=self.tubes_var.get())
 
     def restore(self, state):
         if not isinstance(state, dict):
@@ -857,6 +1197,7 @@ class MainSequencePanel(ttk.LabelFrame):
                 pass
         self.rows = sort_rows(rows)
         self.repeat_var.set(str(state.get("repeat", "1")))
+        self.tubes_var.set(str(state.get("tubes", "1")))
         self._refresh()
         self.step_var.set(str(self._next_step()))
         if rows:
@@ -907,7 +1248,7 @@ class MainSequencePanel(ttk.LabelFrame):
                                            "Wait for it or press STOP ALL first.")
             return
         try:
-            subs = check_main_sequence(self.app, self.rows)
+            subs, flat = check_main_sequence(self.app, self.rows, self.tubes())
         except ValueError as exc:
             messagebox.showwarning("Cannot run", str(exc))
             self.status_var.set(f"✖ {exc}")
@@ -917,7 +1258,7 @@ class MainSequencePanel(ttk.LabelFrame):
         except ValueError:
             repeat = 1
         self.child_text = {}
-        self.runner = MasterRunner(self.app, list(self.rows), subs, repeat,
+        self.runner = MasterRunner(self.app, flat, subs, repeat,
                                    on_step=self._on_step, on_child=self._on_child,
                                    on_finish=self._on_finish)
         self._set_editing(False)
@@ -927,10 +1268,12 @@ class MainSequencePanel(ttk.LabelFrame):
         if self.runner and self.runner.running:
             self.app.stop_all()
 
-    def _on_step(self, gi, step, rows, rep):
-        self._refresh(active_step=step)
+    def _on_step(self, gi, g, rep):
+        rows = g["rows"]
+        self._refresh(active_step=g["top_step"])
         self.child_text = {}
-        self.step_head = f"Step {step}  ({gi + 1}/{len(self.runner.groups)})"
+        self.step_head = (f"Step {g['top_step']}" + (f"  ·  {g['where']}" if g["where"] else "")
+                          + f"  ({gi + 1}/{len(self.runner.groups)})")
         if self.runner.repeat > 1:
             self.step_head += f"  pass {rep}/{self.runner.repeat}"
         for k, r in enumerate(rows):
