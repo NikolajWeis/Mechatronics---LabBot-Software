@@ -830,7 +830,9 @@ previous group's). Two halves:
   *Threshold* (theirs 3.0), else "no clear line" (they threw the tube out; we will pipette it
   and check the tip). Depth = *Tube length* - fraction x *Scan length* mm from the top
   (theirs 40 and 20 mm); aspirate at depth - *Aspirate above the line* (theirs 3 mm).
-- **Tip analysis** (right): later (the buddy's `grums.py` as the starting point).
+- **Tip analysis** (right, 2026-12-06): is the liquid in the pipette tip clear, or
+  is there pellet in it? Used when no line is found: the liquid is pipetted anyway
+  and the tip is held in front of the light. See below.
 
 **Calibration = pixels in the camera image, not the gantry:** the tube stands on a fixed
 seat, which we moved a bit in +X (room for the pipette tip in the picture). Put a tube with
@@ -845,6 +847,26 @@ list (double-click = see its picture again). *Open image...* tests with a saved 
 *Save image...* saves the raw picture (in `gui/camera_images/`, not in Git). The settings are
 in `settings.json` under `camera`. Files: `camera.py` (the camera; V4L2 on Linux like theirs,
 DirectShow on Windows; a thread keeps the newest frame), `line_detector.py`, `camera_page.py`.
+
+**Tip analysis** (`tip_analyzer.py`, `tip_section.py`), inside an **area** drawn on
+the picture (Draw area: click points around the liquid inside the tip, Finish area;
+*Zoom to area* shows only the part around it, for precise clicks):
+1. **Changed from clear** (the buddy's `grums.py` method, checked: the same % as his
+   code): every pixel compared with a **clear reference** picture (a tip with clear
+   liquid in the same place). *Use this picture as clear reference* saves it as
+   `gui/camera_images/tip_reference.png` (this machine's own). Changed when the
+   average B/G/R difference is at least 25; limit 2 % of the area.
+2. **Dark spots** (from the light, works without a reference too): pellet blocks the
+   backlight. A pixel is dark when it is more than 40 (lightness, 0-255) below the
+   bright level (the reference's median, else the area's own 90th percentile);
+   limit 1 % of the area.
+
+**CLEAR** = every score that could be measured is at most its limit. In the picture:
+red = changed, blue = dark. *Analyse now* takes a new picture (or uses the opened one)
+and adds it to the list. The limits are starting values: tune them with real clear and
+not-clear tips (Save image... collects pictures). A reference or area made on a picture
+of another size is not used (the page says to make it again), e.g. the buddy's
+2078 x 1386 phone picture vs the camera's 640 x 480.
 
 Needs OpenCV, NumPy and Pillow; without them the GUI still starts and the tab says what to
 install. Pi: `sudo apt install -y python3-opencv python3-numpy python3-pil python3-pil.imagetk`

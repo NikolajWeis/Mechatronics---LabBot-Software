@@ -8,8 +8,9 @@ station camera, in two halves:
                           sits on a fixed seat, which we moved a bit in +X (room for the
                           pipette tip in the picture), so the tube is elsewhere in the image
                           than in their phase_detector.py. Scan now = one measurement.
-  Tip analysis (right)    later: is the liquid in the pipette tip clear, or is there pellet
-                          in it (from the light; the buddy's grums.py is the starting point).
+  Tip analysis (right)    is the liquid in the pipette tip clear, or is there pellet in it
+                          (tip_section.py / tip_analyzer.py: changed from a clear reference
+                          picture, the buddy's grums.py method, + dark spots in the light).
 
 The top bar is shared: camera on / off, Open image (test with a saved picture), Save image.
 Settings (camera number, calibration) are saved in settings.json under "camera".
@@ -37,6 +38,7 @@ try:
 
     from camera import Camera
     from line_detector import PREVIOUS_GROUP, LineConfig, depth_from_top, draw_overlay, find_line
+    from tip_section import TipSection
     MISSING = ""
 except ImportError as _exc:                     # the GUI must start without them
     MISSING = str(_exc)
@@ -87,6 +89,7 @@ class ImageView(ttk.Frame):
         self.photo = None
         self.scale, self.ox, self.oy = 1.0, 0, 0
         self.size = None                         # (w, h) of the image shown
+        self.crop0 = (0, 0)                      # top-left of the part shown (zoom)
         self.on_click = on_click
         self.canvas.bind("<Button-1>", self._click)
 
@@ -94,7 +97,13 @@ class ImageView(ttk.Frame):
         self.canvas.itemconfigure(self.text, text=text)
         self.canvas.tag_raise(self.text)
 
-    def show(self, img):
+    def show(self, img, crop=None):
+        """crop = (x0, y0, x1, y1): show only that part (clicks still in full-image pixels)."""
+        self.crop0 = (0, 0)
+        if crop is not None:
+            x0, y0, x1, y1 = crop
+            img = img[y0:y1, x0:x1]
+            self.crop0 = (x0, y0)
         cw, ch = max(10, self.canvas.winfo_width()), max(10, self.canvas.winfo_height())
         h, w = img.shape[:2]
         s = min(cw / w, ch / h)
@@ -122,7 +131,7 @@ class ImageView(ttk.Frame):
         y = round((e.y - self.oy) / self.scale)
         w, h = self.size
         if 0 <= x < w and 0 <= y < h:
-            self.on_click(x, y)
+            self.on_click(x + self.crop0[0], y + self.crop0[1])
 
 
 class CameraPage(ttk.Frame):
@@ -286,26 +295,19 @@ class CameraPage(ttk.Frame):
         scroll.fit_width()
 
     def _build_tip(self):
-        tf = ttk.LabelFrame(self, text="Tip analysis  (liquid in the pipette tip)", padding=10)
-        tf.grid(row=1, column=1, sticky="nsew", padx=4, pady=4)
-        ttk.Label(tf, justify="left", foreground="#666", wraplength=560, text=(
-            "Coming in a later step.\n\n"
-            "Used when no clear line is found: the liquid is pipetted anyway, the tip is held "
-            "in front of the camera, and the picture (the light through the tip) shows whether "
-            "the liquid in it is clear or has pellet in it.\n\n"
-            "Starting point: the buddy's grums.py (an area of the tip compared with a picture "
-            "of a clear tip). Save image... here can already be used to collect pictures of "
-            "clear and not-clear tips for it.")).pack(anchor="nw")
+        self.tip = TipSection(self, self, ImageView, read_image, write_image, IMAGE_DIR, HERE)
+        self.tip.grid(row=1, column=1, sticky="nsew", padx=4, pady=4)
 
     # ------------------------------------------------------------------ settings
     def settings(self):
-        if MISSING:
-            return {"index": 0, "detect_live": True, "line": self.cfg_raw}
+        if MISSING:                              # keep what the file had
+            return {**(self.app.settings.get("camera") or {}), "line": self.cfg_raw}
         try:
             idx = int(self.index_var.get())
         except ValueError:
             idx = 0
-        return {"index": idx, "detect_live": bool(self.live_var.get()), "line": self.cfg_raw}
+        return {"index": idx, "detect_live": bool(self.live_var.get()), "line": self.cfg_raw,
+                "tip": self.tip.settings()}
 
     def _changed(self):
         self.app.schedule_save()
@@ -465,14 +467,17 @@ class CameraPage(ttk.Frame):
             if self.source == "live" and self.app.current_page() == "camera":
                 frame = self.camera.latest()
                 if frame is not None:
-                    self._show(frame, detect=self.live_var.get(), keep=False)
+                    self._show(frame, detect=self.live_var.get(), keep=False,
+                               tip=self.tip.live_var.get())
         finally:
             self.after(LIVE_MS, self._tick)
 
     # ------------------------------------------------------------------ show / scan
-    def _show(self, frame, detect=True, keep=True):
-        """Show a picture (with the line if detect). keep = also put it in the result line."""
+    def _show(self, frame, detect=True, keep=True, tip=True):
+        """Show a picture in both halves: the line (if detect) and the tip analysis (if tip).
+        keep = also put the line result in the result line."""
         self.last_frame = frame
+        self.tip.show(frame, analyse=tip)
         cfg = self.cfg()
         h, w = frame.shape[:2]
         self._cal_note((w, h))
@@ -577,9 +582,13 @@ class CameraPage(ttk.Frame):
         if not sel or sel[0] not in self.results:
             return
         frame, source = self.results[sel[0]]
+        self.show_still(frame, source)
+
+    def show_still(self, frame, source):
+        """Show an earlier picture (a scan / an analysis) in both halves."""
         self.source, self.still, self.still_name = "result", frame, source
         self._show(frame, detect=True)
-        self.status_var.set(f"Showing the scan picture ({source}), with today's calibration. "
+        self.status_var.set(f"Showing the picture ({source}), with today's calibration. "
                             "Back to live to see the camera again.")
 
     def clear_results(self):
