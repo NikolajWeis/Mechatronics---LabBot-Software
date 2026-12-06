@@ -736,7 +736,7 @@
       "count": 96,
       "per_row": 8,
       "start": 1,
-      "numbering": "columns",
+      "numbering": "rows_rtl",
       "p1": {
         "X": 49.13,
         "Y": 294.26,
@@ -774,9 +774,9 @@
         "Z2": null
       },
       "c_tr": {
-        "X": 98.6,
+        "X": 95.1,
         "Y": 294.26,
-        "Z1": 73.54,
+        "Z1": 70.04,
         "Z2": null
       },
       "c_bl": {
@@ -810,7 +810,7 @@
         "Z2": null
       },
       "fix": {
-        "2": {
+        "9": {
           "X": 98.6,
           "Y": null,
           "Z1": 73.54,
@@ -852,7 +852,7 @@
       "count": 96,
       "per_row": 8,
       "start": 97,
-      "numbering": "columns",
+      "numbering": "rows_rtl",
       "p1": {
         "X": null,
         "Y": null,
