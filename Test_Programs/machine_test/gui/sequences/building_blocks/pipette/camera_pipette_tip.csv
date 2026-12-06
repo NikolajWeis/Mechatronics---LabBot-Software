@@ -7,3 +7,9 @@ step,action,axis,steps,speed,position
 4,GOTO,X,,default,Camera pipette analysis position
 4,GOTO,Y,,default,Camera pipette analysis position
 4,GOTO,Z1,,default,Camera pipette analysis position
+5,WAIT,,5000,,
+6,GOTO,X,,default,Camera pipette analysis position entry
+6,GOTO,Y,,default,Camera pipette analysis position entry
+6,GOTO,Z1,,default,Camera pipette analysis position entry
+7,GOTO,Z1,,default,Safe travel height
+7,GOTO,Z2,,default,Safe travel height

@@ -1253,7 +1253,7 @@
     "TubeOpener tube position": {
       "entry": {
         "X": null,
-        "Y": -30.0,
+        "Y": -20.0,
         "Z1": null,
         "Z2": null
       },
@@ -1460,9 +1460,9 @@
     },
     "Camera pipette analysis position": {
       "entry": {
-        "X": -100.0,
+        "X": -80.0,
         "Y": null,
-        "Z1": -100.0,
+        "Z1": -80.0,
         "Z2": null
       },
       "leave": {
