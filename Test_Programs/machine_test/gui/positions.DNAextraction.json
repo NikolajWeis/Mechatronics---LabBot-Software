@@ -37,7 +37,7 @@
     "X": [
       {
         "name": "TubeShaker tube position",
-        "pos": 37.32,
+        "pos": 38.32,
         "speed": null
       },
       {
@@ -328,7 +328,7 @@
     "Z2": [
       {
         "name": "TubeShaker tube position",
-        "pos": 81.53,
+        "pos": 78.53,
         "speed": null
       },
       {
@@ -378,7 +378,7 @@
       },
       {
         "name": "Open tube travel height",
-        "pos": 55.0,
+        "pos": 65.0,
         "speed": null
       },
       {
@@ -1277,7 +1277,7 @@
     "TubeOpener tube position": {
       "entry": {
         "X": null,
-        "Y": -20.0,
+        "Y": -30.0,
         "Z1": null,
         "Z2": null
       },
