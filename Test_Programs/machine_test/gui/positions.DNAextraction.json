@@ -226,7 +226,7 @@
       },
       {
         "name": "Pipette dismount position",
-        "pos": 93.567,
+        "pos": 95.567,
         "speed": null
       },
       {
@@ -567,6 +567,30 @@
         "Z1": null,
         "Z2": null
       },
+      "tr_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "tr_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
       "fix": {},
       "approach": {
         "entry": {
@@ -653,6 +677,30 @@
         "Z1": 77.207,
         "Z2": null
       },
+      "tr_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "tr_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
       "fix": {},
       "approach": {
         "entry": {
@@ -690,27 +738,27 @@
       "start": 1,
       "numbering": "columns",
       "p1": {
-        "X": 44.08,
+        "X": 49.13,
         "Y": 294.26,
-        "Z1": 116.46,
-        "Z2": 0.0
+        "Z1": 123.01,
+        "Z2": null
       },
       "p2": {
-        "X": 52.58,
-        "Y": 294.26,
-        "Z1": 111.793,
+        "X": null,
+        "Y": null,
+        "Z1": null,
         "Z2": null
       },
       "row2": {
-        "X": 44.08,
-        "Y": 284.28,
-        "Z1": 116.46,
+        "X": null,
+        "Y": null,
+        "Z1": null,
         "Z2": null
       },
       "q1": {
-        "X": 98.6,
-        "Y": 186.0,
-        "Z1": 74.04,
+        "X": null,
+        "Y": null,
+        "Z1": null,
         "Z2": null
       },
       "q2": {
@@ -732,6 +780,30 @@
         "Z2": null
       },
       "c_bl": {
+        "X": 49.13,
+        "Y": 184.52,
+        "Z1": 123.01,
+        "Z2": null
+      },
+      "tr_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "tr_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_v": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -824,6 +896,30 @@
         "Z2": null
       },
       "c_bl": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "tr_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "tr_v": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_h": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "bl_v": {
         "X": null,
         "Y": null,
         "Z1": null,
