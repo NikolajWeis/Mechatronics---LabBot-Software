@@ -51,6 +51,7 @@ so they run exactly as before (one row after another).
 import csv
 import math
 import os
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
@@ -471,6 +472,7 @@ class SequenceRunner:
         self.app = app
         # rows without a "step" (e.g. Home all) run one after another
         rows = [dict(r, step=r.get("step") or i + 1) for i, r in enumerate(rows)]
+        self.rows = rows
         self.groups = group_rows(rows)
         self.repeat = max(1, repeat)
         self.on_step = on_step or (lambda gi, step, rows, rep: None)
@@ -490,7 +492,26 @@ class SequenceRunner:
         self.running = True
         self.gi, self.rep = 0, 1
         self.app.add_runner(self)
+        skip = self.already_there()
+        if skip:                                  # finished at once (after this call returns)
+            self.app.root.after(0, lambda: self.running and self._finish(skip, True))
+            return
         self._start_group()
+
+    def already_there(self):
+        """A 'go to hole N' sequence (ONE ARC row 'hole N') while hole N is already at the
+        window: the whole sequence is skipped, no lift, no rod (user, 2026-12-06).
+        Returns the message, or None. Unknown rotor = not skipped (the ARC stops as before)."""
+        store = getattr(self.app, "positions", None)
+        arcs = [r for r in self.rows if r.get("action") == "ARC"]
+        if store is None or len(arcs) != 1:
+            return None
+        m = re.fullmatch(r"hole\s*(\d+)", str(arcs[0].get("steps", "")).strip())
+        if not m:
+            return None
+        if store.rotor.get(arcs[0].get("position")) != int(m.group(1)):
+            return None
+        return f"Skipped: hole {m.group(1)} is already at the window (nothing moved)"
 
     def _start_group(self):
         if not self.running:
