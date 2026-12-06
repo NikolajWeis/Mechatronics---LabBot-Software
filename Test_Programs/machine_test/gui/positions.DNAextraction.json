@@ -91,6 +91,11 @@
         "speed": null
       },
       {
+        "name": "Tube Trash-chute",
+        "pos": 542.85,
+        "speed": null
+      },
+      {
         "name": "TubeOpener pipette position",
         "pos": 265.4,
         "speed": null
@@ -180,6 +185,11 @@
       {
         "name": "Open tube travel height",
         "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Tube Trash-chute",
+        "pos": 270.97,
         "speed": null
       },
       {
@@ -275,6 +285,11 @@
         "speed": null
       },
       {
+        "name": "Tube Trash-chute",
+        "pos": null,
+        "speed": null
+      },
+      {
         "name": "TubeOpener pipette position",
         "pos": 97.323,
         "speed": null
@@ -363,7 +378,12 @@
       },
       {
         "name": "Open tube travel height",
-        "pos": 60.0,
+        "pos": 55.0,
+        "speed": null
+      },
+      {
+        "name": "Tube Trash-chute",
+        "pos": 55.0,
         "speed": null
       },
       {
@@ -1125,7 +1145,8 @@
       "Centrifuge rotor centre",
       "Centrifuge index start",
       "Centrifuge tube position",
-      "Open tube travel height"
+      "Open tube travel height",
+      "Tube Trash-chute"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -1148,7 +1169,8 @@
       "Centrifuge rotor centre",
       "Centrifuge index start",
       "Centrifuge tube position",
-      "Open tube travel height"
+      "Open tube travel height",
+      "Tube Trash-chute"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -1171,7 +1193,8 @@
       "Centrifuge rotor centre",
       "Centrifuge index start",
       "Centrifuge tube position",
-      "Open tube travel height"
+      "Open tube travel height",
+      "Tube Trash-chute"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -1194,7 +1217,8 @@
       "Centrifuge rotor centre",
       "Centrifuge index start",
       "Centrifuge tube position",
-      "Open tube travel height"
+      "Open tube travel height",
+      "Tube Trash-chute"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
