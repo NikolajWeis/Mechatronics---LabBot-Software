@@ -207,6 +207,9 @@ GANTRY_POINTS = [
     # an OPEN tube can't go up to Safe travel height (user, 2026-12-06): only Z2 is used, lower
     # than safe; open tubes travel only tube opener <-> camera, inside the two open_tube_ blocks
     "Open tube travel height",
+    # by the camera station: the gripper drops used tubes here, they slide away to the side
+    # (user, 2026-12-06; block gripper/Tube_thrown_out)
+    "Tube Trash-chute",
     # building-block plan (2026-12-03): the pipette in the open tube in the tube opener
     # (jobs 13 / 14), and a place away from the centrifuge lid (jobs 16 / 17)
     "TubeOpener pipette position", "Park",

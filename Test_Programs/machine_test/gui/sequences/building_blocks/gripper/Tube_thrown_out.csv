@@ -1,0 +1,9 @@
+step,action,axis,steps,speed,position
+1,GOTO,Z1,,default,Safe travel height
+1,GOTO,Z2,,default,Safe travel height
+2,GOTO,X,,sync lead,Tube Trash-chute
+2,GOTO,Y,,sync,Tube Trash-chute
+3,GOTO,Z2,,default,Tube Trash-chute
+4,SERVO,GRIP,,,Wide open
+5,GOTO,Z1,,default,Safe travel height
+5,GOTO,Z2,,default,Safe travel height
