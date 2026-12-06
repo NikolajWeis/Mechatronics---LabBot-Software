@@ -476,6 +476,16 @@
         "name": "Pump tube liquid volume",
         "pos": 15.0,
         "speed": null
+      },
+      {
+        "name": "Pipette shake inner",
+        "pos": 5.0,
+        "speed": 20.0
+      },
+      {
+        "name": "Pipette shake outer",
+        "pos": 25.0,
+        "speed": 20.0
       }
     ],
     "TUBE": [
@@ -1234,7 +1244,9 @@
       "Pump fill 5 ml",
       "Pump MagBeads volume",
       "Pump buffer volume",
-      "Pump tube liquid volume"
+      "Pump tube liquid volume",
+      "Pipette shake inner",
+      "Pipette shake outer"
     ],
     "TUBE": [
       "TubeOpener Open",

@@ -8,7 +8,6 @@ step,action,axis,steps,speed,position
 4,GOTO,X,,sync 6,Camera tube mounting position
 4,GOTO,Z2,,sync,Camera tube mounting position
 5,SERVO,GRIP,,,Closed
-6,GOTO,X,,sync 6,Camera tube mounting position entry
 6,GOTO,Z2,,sync,Camera tube mounting position entry
 7,GOTO,Z2,,default,Open tube travel height
 8,GOTO,X,,sync lead,Tube Trash-chute
