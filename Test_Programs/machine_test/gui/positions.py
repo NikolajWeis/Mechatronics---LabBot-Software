@@ -53,8 +53,13 @@ SPEED_KINDS = ("home_speed", "move_speed", "collect_speed")   # collect: COLLECT
 # c_tr = row 1 / last column, c_bl = last row / column 1, q1 = last row / last column.
 # Older extra points (shown only while they hold a value): p2 = row 1 / column 2, row2 =
 # row 2 / column 1, q2 = last row / column before last, qrow = row before last / last column.
-TEACH_KEYS = ("p1", "p2", "row2", "q1", "q2", "qrow", "c_tr", "c_bl")
+TEACH_KEYS = ("p1", "p2", "row2", "q1", "q2", "qrow", "c_tr", "c_bl",
+              "tr_h", "tr_v", "bl_h", "bl_v")
 CORNER_KEYS = ("p1", "c_tr", "c_bl", "q1")
+# the corners' neighbours (groups with neighbours=True in DEFAULT_GROUPS: the tip trays):
+# p1 -> p2 (along the row) + row2 (along the column), q1 -> q2 + qrow (the older keys, same
+# cells), top-right -> tr_h + tr_v, bottom-left -> bl_h + bl_v
+NEIGHBOUR_KEYS = ("p2", "row2", "tr_h", "tr_v", "bl_h", "bl_v", "q2", "qrow")
 NUMBERINGS = ("rows", "columns")
 
 
@@ -103,6 +108,29 @@ def replace_file(tmp, path, tries=10):
                 raise
             time.sleep(0.1)
 
+
+
+def _lsq(pts, funcs):
+    """Least squares: the x minimising sum (sum_j x_j * f_j(p) - p[2])^2 over the points
+    p = (column, row, value). Normal equations, Gaussian elimination. None when the points
+    can't decide it (e.g. all in one line)."""
+    m = len(funcs)
+    if len(pts) < m:
+        return None
+    ata = [[sum(f(p) * h(p) for p in pts) for h in funcs] for f in funcs]
+    aty = [sum(f(p) * p[2] for p in pts) for f in funcs]
+    for i in range(m):
+        piv = max(range(i, m), key=lambda k: abs(ata[k][i]))
+        if abs(ata[piv][i]) < 1e-9:
+            return None
+        ata[i], ata[piv] = ata[piv], ata[i]
+        aty[i], aty[piv] = aty[piv], aty[i]
+        for k in range(m):
+            if k != i:
+                f = ata[k][i] / ata[i][i]
+                ata[k] = [x - f * y for x, y in zip(ata[k], ata[i])]
+                aty[k] -= f * aty[i]
+    return [aty[i] / ata[i][i] for i in range(m)]
 
 
 N_TOKEN = "{n}"          # in a position name: the number chosen when the block runs
@@ -796,15 +824,23 @@ class PositionStore:
                 and all(g[k].get(axis) is not None for k in CORNER_KEYS))
 
     def _bilinear(self, group, row, col, axis):
-        """With all 4 corners taught: the value at (row, col) on the surface through them
-        (exact at every corner; a skewed or tilted rack fits too). Else None."""
+        """With all 4 corners taught: the value at (row, col) on the bilinear surface
+        a + b*col + c*row + d*col*row (a skewed or tilted rack fits too). Through the 4
+        corners only it is exact at every corner; with more taught points (the tip trays'
+        corner neighbours) it is the least-squares surface through all of them, so one
+        slightly-off teach matters less. Else None."""
+        coef = self._bilinear_fit(group, axis)
+        if coef is None:
+            return None
+        a, b, c, d = coef
+        return a + b * col + c * row + d * col * row
+
+    def _bilinear_fit(self, group, axis):
+        """(a, b, c, d) of the bilinear surface (see _bilinear), or None."""
         if not self.corners_taught(group, axis):
             return None
-        g = self.groups[group]
-        rows, cols = grid_size(g)
-        u, v = col / (cols - 1), row / (rows - 1)
-        a, b, c, d = (float(g[k][axis]) for k in ("p1", "c_tr", "c_bl", "q1"))
-        return a * (1 - u) * (1 - v) + b * u * (1 - v) + c * (1 - u) * v + d * u * v
+        return _lsq(self._group_points(group, axis),
+                    [lambda p: 1.0, lambda p: p[0], lambda p: p[1], lambda p: p[0] * p[1]])
 
     def _teach_cells(self, group):
         """{teach key: (row, column)}: the 4 corners, then the older extra points that hold
@@ -812,12 +848,16 @@ class PositionStore:
         g = self.groups[group]
         rows, cols = grid_size(g)
         n = g["count"]
+        nb = bool(DEFAULT_GROUPS.get(group, {}).get("neighbours"))
         # in row order (1-based) -> cell, the same cells as before the new numbering
         order = (("p1", 1), ("c_tr", cols), ("c_bl", (rows - 1) * cols + 1), ("q1", n),
-                 ("p2", 2), ("row2", cols + 1), ("q2", n - 1), ("qrow", n - cols))
+                 ("p2", 2), ("row2", cols + 1), ("q2", n - 1), ("qrow", n - cols),
+                 ("tr_h", cols - 1), ("tr_v", 2 * cols),
+                 ("bl_h", (rows - 1) * cols + 2), ("bl_v", (rows - 2) * cols + 1))
         out, used = {}, set()
         for key, idx in order:
-            if key not in CORNER_KEYS and not any(v is not None for v in g[key].values()):
+            shown = key in CORNER_KEYS or (nb and key in NEIGHBOUR_KEYS)
+            if not shown and not any(v is not None for v in g[key].values()):
                 continue
             if 1 <= idx <= n and idx not in used:
                 out[key] = divmod(idx - 1, cols)
@@ -847,22 +887,9 @@ class PositionStore:
             use.append(lambda p: float(p[0]))
         if len(rows) > 1:
             use.append(lambda p: float(p[1]))
-        m = len(use)
-        # normal equations (A^T A) x = A^T y, solved with Gaussian elimination
-        ata = [[sum(f(p) * h(p) for p in pts) for h in use] for f in use]
-        aty = [sum(f(p) * p[2] for p in pts) for f in use]
-        for i in range(m):
-            piv = max(range(i, m), key=lambda k: abs(ata[k][i]))
-            if abs(ata[piv][i]) < 1e-9:
-                return None                        # e.g. only points on one diagonal
-            ata[i], ata[piv] = ata[piv], ata[i]
-            aty[i], aty[piv] = aty[piv], aty[i]
-            for k in range(m):
-                if k != i:
-                    f = ata[k][i] / ata[i][i]
-                    ata[k] = [x - f * y for x, y in zip(ata[k], ata[i])]
-                    aty[k] -= f * aty[i]
-        x = [aty[i] / ata[i][i] for i in range(m)]
+        x = _lsq(pts, use)
+        if x is None:
+            return None                            # e.g. only points on one diagonal
         a = x[0]
         b = x[1] if len(cols) > 1 else None
         d = x[-1] if len(rows) > 1 else None
@@ -872,8 +899,14 @@ class PositionStore:
         """How far the taught numbers lie from the best-fit grid (largest, in the axis' unit);
         None with 3 or fewer points (they always fit exactly)."""
         pts = self._group_points(group, axis)
+        if self.corners_taught(group, axis):          # the bilinear surface
+            coef = self._bilinear_fit(group, axis)
+            if coef is None or len(pts) <= 4:
+                return None                           # 4 corners: exact
+            a, b, c, d = coef
+            return max(abs(a + b * x + c * y + d * x * y - v) for x, y, v in pts)
         fit = self._group_fit(group, axis)
-        if fit is None or len(pts) <= 3 or self.corners_taught(group, axis):
+        if fit is None or len(pts) <= 3:
             return None
         a, b, d, _, _ = fit
         return max(abs(a + (b or 0) * c + (d or 0) * r - v) for c, r, v in pts)

@@ -1154,7 +1154,8 @@ def show_approach(view, offsets, value_of, label, on=None):
 
 # ============================================================================ groups
 class GroupsView(ttk.Frame):
-    """Numbered groups as a clickable grid. Taught numbers (the 4 corners) are green,
+    """Numbered groups as a clickable grid. Taught numbers (the 4 corners; tip trays: 3 per
+    corner) are green,
     corrected ones blue, calculated ones light blue."""
 
     def __init__(self, parent, app, axes):
@@ -1241,10 +1242,12 @@ class GroupsView(ttk.Frame):
         approach_box(self, body, "Calculated positions (whole group)",
                      "Offset from each number (mm); empty = same").grid(
             row=0, column=2, sticky="nsew", padx=(8, 0))
-        hl = ttk.Label(self, text="Teach the 4 green corners: select, jog there, Use current. "
-                             "With all 4 taught, every number is calculated between them "
-                             "(exact at the corners). Still off? Correct that number the "
-                             "same way (blue).",
+        hl = ttk.Label(self, text="Teach the green numbers: select, jog there, Use current. "
+                             "With all 4 corners taught, every number is calculated between "
+                             "them. The tip trays have 3 green numbers in each corner (the "
+                             "corner + its 2 neighbours): the more of them are taught, the "
+                             "less one slightly-off teach matters. Still off? Correct that "
+                             "number the same way (blue).",
                   foreground="#666", wraplength=900)
         hl.pack(fill="x", pady=(6, 0), before=body)           # one line above the grid
         autowrap(hl, self)
@@ -1314,10 +1317,14 @@ class GroupsView(ttk.Frame):
         corners = [k for k in ("p1", "c_tr", "c_bl", "q1") if k in tm]
         done = sum(1 for k in corners if any(grp[k].get(a) is not None for a in self.axes))
         txt = f"corners taught {done} of {len(corners)}"
+        nbs = [k for k in tm if k not in corners]
+        if nbs:
+            nb_done = sum(1 for k in nbs if any(grp[k].get(a) is not None for a in self.axes))
+            txt += f", neighbours {nb_done} of {len(nbs)}"
         full = [a for a in self.axes if self.store.corners_taught(g, a)]
         if full:
             txt += " · " + "/".join(full) + ": between the 4 corners"
-        mis = [(a, self.store.group_misfit(g, a)) for a in self.axes if a not in full]
+        mis = [(a, self.store.group_misfit(g, a)) for a in self.axes]
         mis = [(a, m) for a, m in mis if m is not None]
         if mis:
             txt += " · best fit, taught points off by up to " + ", ".join(

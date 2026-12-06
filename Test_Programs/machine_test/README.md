@@ -442,24 +442,25 @@ entries and values are never changed.
 - **Numbered groups:** **Tray tube position 1–36**, **Pipette tip tray 1**
   (tips **1–96**), **Pipette tip tray 2** (tips **97–192**; two 8 × 12 plates) and
   **Final tray position 1–96**. Each group has **per row** (how many numbers in a
-  row: 6 / 8 / 8 / 8; the tips are 8 per row, user 2026-12-03). Tray 2 teaches
-  97, 98 and 105 (and 192, 191, 184 for the other corner). You teach **3 numbers
-  in one corner**:
-  1. number 1;
-  2. number 2;
-  3. the first number of row 2.
+  row: 6 / 8 / 8 / 8; the tips are 8 per row, user 2026-12-03). You teach the
+  **green numbers**:
+  - **Tube tray, final tray:** the **4 corners**. With all 4 taught, every number
+    is calculated between them (bilinear, including Z, so a skewed or tilted rack
+    works too), exact at the corners.
+  - **Tip trays (2026-12-06): 3 in each corner** = the corner tip + the tip next
+    to it along the row + the tip next to it along the column, 12 per tray (tray 1:
+    1, 2, 13 · 12, 11, 24 · 85, 86, 73 · 96, 95, 84; tray 2 the same + 96). With
+    the 4 corners taught, every tip is the **best fit** (least squares) of the same
+    bilinear surface through ALL taught tips, so one slightly-off teach matters
+    less (a corner 0.4 mm off: the worst other tip is 0.13 mm off instead of
+    0.36 mm). The neighbours are optional: with only the 4 corners it is exactly
+    the 4-corner calculation.
+  - Before all 4 corners are taught, the numbers come from a straight grid through
+    whatever is taught.
 
-  That's enough: every other number is **calculated**, including Z, so a tilted
-  rack (like the previous group's 45° tip rack) works too.
-
-  **For accuracy over the whole rack, also teach the opposite corner:** the last
-  number, the one before it, and the last number of the row above (e.g. 96, 95
-  and 88 for 8 per row). With one corner only, a small error in number 2 grows
-  with every column (0.1 mm becomes 0.7 mm at column 8). With both corners, every
-  number is a **best fit** (least squares) through all six taught numbers, so the
-  steps come from the whole rack. The line next to *per row* shows how many are
-  taught and how far the taught numbers lie from the fitted grid. A large value
-  (more than a few tenths of a mm) means one of them was taught wrong.
+  The line next to *per row* shows how many are taught and how far the taught
+  numbers lie from the calculated surface. A large value (more than a few tenths
+  of a mm) means one of them was taught wrong.
 
   The group is shown as a **grid of numbered buttons**, laid out like the rack
   (per row). The colours: **green** = taught (light green = still to teach; the

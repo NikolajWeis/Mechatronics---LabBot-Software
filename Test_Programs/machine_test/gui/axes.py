@@ -342,10 +342,12 @@ DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6,
                                approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                          "release": GRIP_RELEASE_0}),
+    # neighbours=True (user, 2026-12-06): 3 teach points in every corner (the corner tip +
+    # the tip next to it along the row and along the column) = 12; every tip = best fit
     "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="columns",
-                               approach={"entry": PIPETTE_ENTRY_45}),
+                               approach={"entry": PIPETTE_ENTRY_45}, neighbours=True),
     "Pipette tip tray 2": dict(count=96, per_row=8, start=97, numbering="columns",
-                               approach={"entry": PIPETTE_ENTRY_45}),
+                               approach={"entry": PIPETTE_ENTRY_45}, neighbours=True),
     # entry + release (the dispense point above the well) for job 20, fill final tray
     "Final tray position": dict(count=96, per_row=8, numbering="columns",
                                 approach={"entry": PIPETTE_ENTRY_45,
