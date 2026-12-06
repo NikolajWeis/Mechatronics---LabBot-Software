@@ -394,6 +394,22 @@ def _taught_check(app, sub_raw, resolved, where):
                                  "it on the Positions tab (or use other numbers)")
 
 
+def _set_check(app, rows, where):
+    """Every named GOTO / SERVO position of a block has a value (2026-12-06): a run stops
+    before it starts, not halfway (e.g. an open tube already out when 'Open tube travel
+    height' isn't taught). Calculated at run time (rotor catch) = not checked here."""
+    store = getattr(app, "positions", None)
+    if store is None:
+        return
+    for r in rows:
+        name = str(r.get("position") or "")
+        if (r.get("action") in ("GOTO", "SERVO") and name and r.get("axis")
+                and N_TOKEN not in name and not store.catch_arc(name)
+                and store.has(r["axis"], name) and store.get(r["axis"], name) is None):
+            raise ValueError(f"{where}: '{name}' ({r['axis']}) is not set: teach it on the "
+                             "Positions tab first")
+
+
 def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
     here_file = f"{fname}, " if fname else ""
     i = 0
@@ -479,8 +495,10 @@ def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
                     except ValueError as exc:
                         raise ValueError(f"{here}, {r['file']}: {exc}") from None
                     _taught_check(app, sub, resolved, f"{here}, {r['file']} (N {val})")
+                    _set_check(app, resolved, f"{here}, {r['file']} (N {val})")
                     r2["n"] = val
                 else:
+                    _set_check(app, sub, f"{here}, {r['file']}")
                     r2["n"] = ""
             res.append(r2)
         if any(r["action"] == "HOME_ALL" for r in res) and len(res) > 1:
