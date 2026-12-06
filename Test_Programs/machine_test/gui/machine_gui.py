@@ -137,35 +137,6 @@ class MachineGUI:
         root.bind("<FocusOut>", lambda e: root.after(50, self._check_focus))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(POLL_MS, self.poll_serial)
-        self._show_start_screen()
-
-    # ============================================================ start screen
-    def _show_start_screen(self):
-        """A welcome screen over the whole window (user, 2026-12-03): big "WELCOME MR GEEK"
-        and a big "Start the program" button (Enter works too). The GUI is built underneath
-        already; the button just takes the screen away."""
-        bg = "#1f3b57"
-        f = tk.Frame(self.root, bg=bg)
-        f.place(x=0, y=0, relwidth=1, relheight=1)
-        inner = tk.Frame(f, bg=bg)
-        inner.place(relx=0.5, rely=0.45, anchor="center")
-        tk.Label(inner, text="WELCOME MR GEEK", bg=bg, fg="white",
-                 font=("Segoe UI", 64, "bold")).pack(pady=(0, 50))
-        tk.Button(inner, text="Start the program", command=self.close_start_screen,
-                  font=("Segoe UI", 32, "bold"), bg="#2e8b57", fg="white",
-                  activebackground="#3aa86b", activeforeground="white", relief="raised",
-                  bd=4, padx=60, pady=24, cursor="hand2").pack()
-        f.bind("<Return>", lambda e: self.close_start_screen())
-        f.focus_set()
-        f.lift()
-        self.start_screen = f
-
-    def close_start_screen(self):
-        f = getattr(self, "start_screen", None)
-        if f is not None:
-            f.destroy()
-            self.start_screen = None
-            self.root.focus_set()
 
     # ================================================================= layout
     def _build_connection(self, pad):

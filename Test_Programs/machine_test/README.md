@@ -193,10 +193,6 @@ Pump & TubeOpener → TubeShaker tube in and out). In a sequence (Shakers page):
 **Homing X squares the gantry.** X1 and X2 run toward home together, and each
 stops on **its own** switch. When both are on their switches, both are zeroed.
 
-**Start screen.** The GUI opens with a welcome screen ("WELCOME MR GEEK") and a big
-**Start the program** button (Enter works too); behind it the program is already
-loaded.
-
 **Home all** is at the top of **every page**. It homes that page's axes step by
 step, each at its panel's Home speed. Axes joined with **+** home **at the same
 time**; the next step starts when all of them are homed:
@@ -457,6 +453,12 @@ entries and values are never changed.
     the 4-corner calculation.
   - Before all 4 corners are taught, the numbers come from a straight grid through
     whatever is taught.
+  - **Tube tray numbering (user, 2026-12-06):** *Tray tube position* and *Tray tube
+    pipette position*: tube 1 is top right, down the right column to 6, then the column
+    to its left (7-12), ... 36 bottom left (like the final tray). Before it was 1 top left
+    along the row. Only the numbers changed (old 1 = new 31, old 2 = 25, old 7 = 32); the
+    tube tests in `gantry_toolhead/` and the centrifuge Main Control files were changed to
+    the new numbers, so they still go to the same tubes.
   - **Tip numbering (user, 2026-12-06):** tip 1 is top right, 8 top left (right to
     left along a row), then the next row down (9 under 1, 96 bottom left); tray 2 the
     same from 97. Before it was 1-12 down the right column. Only the numbers changed:
@@ -904,6 +906,8 @@ step rules:
     it runs at the same time (refused if both use the same axis).
   - The tab **Saved Main Control** lists the saved queues: **Open in queue**
     replaces the queue (it asks first).
+- **Undo** (2026-12-06, or Ctrl+Z in the queue): takes back the last change of the queue
+  (add, remove, move, renumber, loop, clear, load, ...), up to 50 steps. Not while it runs.
 - Selecting a sequence also puts it in the editor, so **Update row** swaps the
   sequence of the selected row. The lists refresh when the page is shown (a CSV
   just saved on a page is there), or with **Refresh**.

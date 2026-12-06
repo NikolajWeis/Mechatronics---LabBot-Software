@@ -7,6 +7,6 @@ step,action,file,value,message,n
 6,WAIT,,1000,,
 7,RUN,building_blocks/gripper/tubeopener_place_and_open.csv,1,,
 8,RUN,building_blocks/pipette/collect_from_tubeopener.csv,1,,
-9,RUN,building_blocks/pipette/eject_into_tray_tube_n.csv,1,,6
+9,RUN,building_blocks/pipette/eject_into_tray_tube_n.csv,1,,1
 10,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
-11,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,1
+11,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,31

@@ -5,9 +5,9 @@ step,action,file,value,message,n
 4,RUN,building_blocks/gripper/tubeopener_place_and_open.csv,1,,
 5,WAIT,,1000,,
 6,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
-7,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,1
+7,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,31
 8,RUN,building_blocks/stations/centrifuge_go_to_position_2.csv,1,,
 9,RUN,building_blocks/gripper/pick_tube_from_centrifuge.csv,1,,
 10,RUN,building_blocks/gripper/tubeopener_place_and_open.csv,1,,
 11,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
-12,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,2
+12,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,25

@@ -3,8 +3,8 @@ step,action,file,value,message,n
 2,RUN,building_blocks/tray/collect_tray_1.csv,1,,
 3,RUN,building_blocks/stations/centrifuge_open_lid.csv,1,,
 4,RUN,building_blocks/stations/centrifuge_index.csv,1,,
-6,RUN,building_blocks/gripper/pick_tube_n_from_tray.csv,1,,1
+6,RUN,building_blocks/gripper/pick_tube_n_from_tray.csv,1,,31
 7,RUN,building_blocks/gripper/place_tube_in_centrifuge.csv,1,,
 8,RUN,building_blocks/stations/centrifuge_go_to_position_2.csv,1,,
-9,RUN,building_blocks/gripper/pick_tube_n_from_tray.csv,1,,2
+9,RUN,building_blocks/gripper/pick_tube_n_from_tray.csv,1,,25
 10,RUN,building_blocks/gripper/place_tube_in_centrifuge.csv,1,,

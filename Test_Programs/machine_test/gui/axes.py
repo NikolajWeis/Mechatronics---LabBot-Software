@@ -341,13 +341,15 @@ PIPETTE_DISMOUNT_0 = {"Z1": 0.0}
 
 # start = the first number (Pipette tip tray 2 is numbered 97-192: two 8 x 12 plates)
 DEFAULT_GROUPS = {
-    "Tray tube position": dict(count=36, per_row=6,
+    # numbering "columns" (user, 2026-12-06): 1 top right, down to 6 bottom right, then the
+    # column to its left (7-12), ... 36 bottom left; the same for the pipette's group
+    "Tray tube position": dict(count=36, per_row=6, numbering="columns",
                                approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                          "release": GRIP_RELEASE_0}),
     # the PIPETTE over tube n in the tube tray (user, 2026-12-06: eject_into_tray_tube_n):
     # the same 36 tubes and numbering, but the pipette (Z1) sits at another X/Y than the
     # gripper, so it has its own 4 corners; entry 45 degrees like the other pipette points
-    "Tray tube pipette position": dict(count=36, per_row=6,
+    "Tray tube pipette position": dict(count=36, per_row=6, numbering="columns",
                                        approach={"entry": PIPETTE_ENTRY_45}),
     # neighbours=True (user, 2026-12-06): 3 teach points in every corner (the corner tip +
     # the tip next to it along the row and along the column) = 12; every tip = best fit

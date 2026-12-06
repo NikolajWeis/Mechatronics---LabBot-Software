@@ -40,6 +40,7 @@ tube. Older files have no n column.)
 """
 
 import ast
+import copy
 import csv
 import os
 import re
@@ -53,6 +54,7 @@ from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, s
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL", "LOOP", "END_LOOP"]
 MAX_TUBES = 96
+MAX_UNDO = 50                   # Main Control: Undo steps kept
 MAX_DEPTH = 5                   # Main Control files running Main Control files
 MAX_FLAT_STEPS = 20000          # the unrolled program (a mistake like 1..99999 is refused)
 MAIN_FIELDS = ["step", "action", "file", "value", "message", "n"]
@@ -756,6 +758,9 @@ class MainSequencePanel(ttk.LabelFrame):
         self.app = app
         self.runner = None
         self.rows: list[dict] = []
+        # Undo (user, 2026-12-06): the queue before each change, newest last
+        self.undo_stack: list[list[dict]] = []
+        self._last_rows: list[dict] = []
         self.child_text = {}
         self.step_head = ""
         pad = {"padx": 3, "pady": 2}
@@ -794,8 +799,12 @@ class MainSequencePanel(ttk.LabelFrame):
         self.b_load = ttk.Button(rb, text="Load CSV…", command=self.load_csv)
         self.b_check = ttk.Button(rb, text="Check", command=self.check)
         self.b_loop = ttk.Button(rb, text="Loop steps...", command=self.loop_dialog)
+        self.b_undo = ttk.Button(rb, text="Undo", command=self.undo)
+        self.tree.bind("<Control-z>", lambda e: (self.undo(), "break")[1])
+        self.tree.bind("<Control-Z>", lambda e: (self.undo(), "break")[1])
         for i, b in enumerate((self.b_rm, self.b_up, self.b_dn, self.b_ren, self.b_clr,
-                               self.b_save, self.b_load, self.b_check, self.b_loop)):
+                               self.b_save, self.b_load, self.b_check, self.b_loop,
+                               self.b_undo)):
             b.grid(row=i // 5, column=i % 5, sticky="ew", padx=2, pady=1)
 
         # --- editor of the selected row, and WAIT / PAUSE / HOME_ALL
@@ -871,7 +880,7 @@ class MainSequencePanel(ttk.LabelFrame):
                               self.n_entry,
                               self.b_add, self.b_ins, self.b_upd, self.b_rm, self.b_up, self.b_dn,
                               self.b_ren, self.b_clr, self.b_load, self.b_check, self.repeat_spin,
-                              self.b_loop, self.tubes_spin]
+                              self.b_loop, self.tubes_spin, self.b_undo]
         self.library = None                      # SequenceLibrary (right half), set by the page
         self._editor_state()
 
@@ -1022,7 +1031,31 @@ class MainSequencePanel(ttk.LabelFrame):
         self.n_var.set(str(r.get("n", "")))
         self._editor_state()
 
+    def _remember(self):
+        """Called on every refresh: if the queue changed since last time, keep the old one
+        for Undo."""
+        if self.rows != self._last_rows:
+            self.undo_stack.append(self._last_rows)
+            del self.undo_stack[:-MAX_UNDO]
+            self._last_rows = copy.deepcopy(self.rows)
+
+    def undo(self):
+        if self.runner and self.runner.running:
+            return
+        if not self.undo_stack:
+            self.status_var.set("Nothing to undo.")
+            return
+        before = len(self.rows)
+        self.rows = self.undo_stack.pop()
+        self._last_rows = copy.deepcopy(self.rows)    # not a new change
+        self._refresh()
+        self.step_var.set(str(self._next_step()))
+        self.status_var.set(f"Undone: the queue is back to {len(self.rows)} rows (was {before})."
+                            + (f"  {len(self.undo_stack)} more undo steps."
+                               if self.undo_stack else ""))
+
     def _refresh(self, select=None, active_step=None):
+        self._remember()
         self.tree.delete(*self.tree.get_children())
         shade, last = 1, None
         inside = False
@@ -1202,6 +1235,8 @@ class MainSequencePanel(ttk.LabelFrame):
         self.rows = sort_rows(rows)
         self.repeat_var.set(str(state.get("repeat", "1")))
         self.tubes_var.set(str(state.get("tubes", "1")))
+        self._last_rows = copy.deepcopy(self.rows)     # the start: nothing to undo yet
+        self.undo_stack.clear()
         self._refresh()
         self.step_var.set(str(self._next_step()))
         if rows:
