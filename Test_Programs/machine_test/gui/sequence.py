@@ -225,13 +225,15 @@ def _check_xy_row(row: dict, allowed_axes, default_step: int = 1) -> dict:
         raise ValueError(f"ARC needs a circle in the position column ({', '.join(ARCS)})")
     holes = ARCS[name]["holes"]
     low = steps_s.lower()
-    if low.startswith("hole"):
+    if low.startswith("hole") and low[4:].strip(" :#") in ("n", N_TOKEN):
+        steps = f"hole {N_TOKEN}"                     # the hole = N, chosen at run time
+    elif low.startswith("hole"):
         try:
             n = int(low[4:].strip(" :#"))
         except ValueError:
             n = 0
         if not 1 <= n <= holes:
-            raise ValueError(f"ARC 'hole N' needs N = 1-{holes}")
+            raise ValueError(f"ARC 'hole N' needs N = 1-{holes} (or hole n)")
         steps = f"hole {n}"
     else:
         try:
@@ -647,6 +649,8 @@ class SequenceRunner:
             pos.append(units.from_steps(ax, p.pos_steps))
         x, y = pos
         tol = 0.5                                       # mm
+        if N_TOKEN in str(row["steps"]):
+            raise ValueError("'hole {n}' needs N (the hole to turn to)")
         if str(row["steps"]).startswith("hole"):
             n = int(str(row["steps"])[4:])
             hole = store.rotor.get(name)
@@ -988,7 +992,7 @@ class SequencePanel(ttk.LabelFrame):
         self.speed_entry.configure(state="normal")
         if not self.speed_var.get().strip():
             self.speed_var.set(units.fmt("X", ARCS[name]["speed"]))
-        self.named_var.set("value: degrees (360 = index) or 'hole N';  speed: mm/s along the "
+        self.named_var.set("value: degrees (360 = index), 'hole N' or 'hole n';  speed: mm/s along the "
                            "circle")
 
     def _fill_default_speed(self):

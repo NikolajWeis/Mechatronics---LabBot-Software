@@ -146,9 +146,15 @@ def _lsq(pts, funcs):
 N_TOKEN = "{n}"          # in a position name: the number chosen when the block runs
 
 
+def _arc_n(r):
+    """An ARC row 'hole {n}' (centrifuge_go_to_position_n): the hole chosen at run time."""
+    return r.get("action") == "ARC" and N_TOKEN in str(r.get("steps") or "")
+
+
 def uses_n(rows):
-    """True if a sequence has a position with {n} (pick tube n, pick tip n, ...)."""
-    return any(N_TOKEN in str(r.get("position") or "") for r in rows)
+    """True if a sequence has a position with {n} (pick tube n, pick tip n, ...) or an ARC
+    to 'hole {n}' (the centrifuge hole, user 2026-12-06)."""
+    return any(N_TOKEN in str(r.get("position") or "") or _arc_n(r) for r in rows)
 
 
 def apply_n(rows, n, store):
@@ -163,6 +169,11 @@ def apply_n(rows, n, store):
     except (TypeError, ValueError):
         raise ValueError(f"N must be a whole number, not '{n}'") from None
     for r in rows:
+        if _arc_n(r):                                  # a centrifuge hole: 1..holes
+            holes = ARCS.get(r.get("position"), {}).get("holes", 0)
+            if not 1 <= n <= holes:
+                raise ValueError(f"N = {n} is not a hole of '{r.get('position')}' (1-{holes})")
+            continue
         name = str(r.get("position") or "")
         if N_TOKEN in name and store is not None:
             nums = store.n_numbers(name)
@@ -170,7 +181,8 @@ def apply_n(rows, n, store):
                 g, _ = store.n_group(name)
                 raise ValueError(f"N = {n} is not a number of '{g or name}'"
                                  + (f" ({nums[0]}-{nums[-1]})" if nums else ""))
-    return [dict(r, position=str(r["position"]).replace(N_TOKEN, str(n)))
+    return [dict(r, steps=str(r["steps"]).replace(N_TOKEN, str(n))) if _arc_n(r) else
+            dict(r, position=str(r["position"]).replace(N_TOKEN, str(n)))
             if N_TOKEN in str(r.get("position") or "") else dict(r) for r in rows]
 
 class PositionStore:
@@ -231,7 +243,8 @@ class PositionStore:
                     # the numbering is set in axes.py (DEFAULT_GROUPS): a file with another
                     # one is renumbered once (2026-12-04 columns, 2026-12-06 tip trays rows_rtl)
                     want = DEFAULT_GROUPS.get(name, {}).get("numbering", "rows")
-                    if isinstance(g, dict) and name in DEFAULT_GROUPS and                             want != cg["numbering"]:
+                    if (isinstance(g, dict) and name in DEFAULT_GROUPS
+                            and want != cg["numbering"]):
                         self._renumber(cg, want)
                         renumbered = True
                 file_pa = raw.get("point_approach", {}) or {}

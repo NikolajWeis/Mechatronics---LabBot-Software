@@ -5,7 +5,7 @@ step,action,axis,steps,speed,position
 2,GOTO,Y,,sync,Centrifuge rotor catch
 3,GOTO,Z2,,default,Centrifuge rotor catch
 4,ROD,ROD,EXT,,
-5,ARC,,hole 2,,Centrifuge rotor
+5,ARC,,hole {n},,Centrifuge rotor
 6,ROD,ROD,RET,,
 7,GOTO,Z1,,default,Safe travel height
 7,GOTO,Z2,,default,Safe travel height

@@ -344,6 +344,11 @@ DEFAULT_GROUPS = {
     "Tray tube position": dict(count=36, per_row=6,
                                approach={"entry": GRIP_ENTRY_45, "leave": GRIP_LEAVE_45,
                                          "release": GRIP_RELEASE_0}),
+    # the PIPETTE over tube n in the tube tray (user, 2026-12-06: eject_into_tray_tube_n):
+    # the same 36 tubes and numbering, but the pipette (Z1) sits at another X/Y than the
+    # gripper, so it has its own 4 corners; entry 45 degrees like the other pipette points
+    "Tray tube pipette position": dict(count=36, per_row=6,
+                                       approach={"entry": PIPETTE_ENTRY_45}),
     # neighbours=True (user, 2026-12-06): 3 teach points in every corner (the corner tip +
     # the tip next to it along the row and along the column) = 12; every tip = best fit
     "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="rows_rtl",

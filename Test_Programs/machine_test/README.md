@@ -767,8 +767,8 @@ the tube opener / final tray well N, and the centrifuge (see below).
 
 ### Numbered blocks: N (2026-12-05)
 
-`pick_tube_n_from_tray`, `place_tube_n_in_tray`, `pick_tip_n` and `eject_into_final_tray_n`
-work for any number. Their positions say `{n}` (e.g. `Tray tube position {n} entry`), and the
+`pick_tube_n_from_tray`, `place_tube_n_in_tray`, `pick_tip_n`, `eject_into_final_tray_n`
+and `eject_into_tray_tube_n` work for any number. Their positions say `{n}` (e.g. `Tray tube position {n} entry`), and the
 number is chosen when the block runs:
 - **Main Control:** the **N** box next to Repeat (Sequence selection) when you add the block,
   or the **N** field of the selected row (then Update row). The queue shows "× 1, N 5". Saved
@@ -781,6 +781,16 @@ number is chosen when the block runs:
 - Old Main Control files that name `pick_tube_1_from_tray`, `place_tube_1_in_tray`,
   `pick_tip_1` or `eject_into_final_tray_1` still work: they are read as the N block with N 1
   (the files themselves are not changed).
+- **Eject into tube n in the tube tray (2026-12-06):** `pipette/eject_into_tray_tube_n`
+  (N = 1-36), like `eject_into_final_tray_n`. It uses its own group **Tray tube pipette
+  position** (the PIPETTE over the tubes; the gripper's *Tray tube position* is at another
+  X/Y): teach its 4 corners (tubes 1, 6, 31, 36, at dispensing height) on the Positions tab;
+  entry 45 degrees (X -30 / Z1 -30) like the other pipette points.
+- **Centrifuge holes (2026-12-06):** `centrifuge_go_to_position_n` (N = the hole, 1-12)
+  replaces the 12 files `centrifuge_go_to_position_1` … `_12`; its ARC row says `hole {n}`
+  (type `hole n` in the editor). Old Main Control files naming `..._position_5` are read as
+  the N block with N 5. In a loop: `LOOP 1..TUBES` → `centrifuge_go_to_position_n` (N = n)
+  → `place_tube_in_centrifuge` puts tube n in hole n. An N outside 1-12 is refused at Check.
 
 ### Centrifuge blocks (2026-12-05)
 
@@ -789,7 +799,7 @@ number is chosen when the block runs:
 | `stations/centrifuge_open_lid` / `centrifuge_close_lid` | Z1+Z2 to safe height, `CLEARZONE` (only if X/Y are inside the danger zone: X+Y to the zone's exit point), then `LID OPEN` / `CLOSE` |
 | `stations/centrifuge_run` | the spin, simulated: `WAIT 1000` |
 | `stations/centrifuge_index` | rod extended at *Centrifuge index start*, `ARC` 360° (36 chords of 10°, 7.5 mm/s), rod retracted, safe height. Afterwards the GUI knows which hole is at the window |
-| `stations/centrifuge_go_to_position_1` … `_12` | rod extended at the calculated *Centrifuge rotor catch*, `ARC hole N` (30° per hole), rod retracted. Already there = no turn |
+| `stations/centrifuge_go_to_position_n` (N = the hole, 1-12; was `_1` … `_12`) | rod extended at the calculated *Centrifuge rotor catch*, `ARC hole {n}` (30° per hole), rod retracted. Already there = no turn |
 | `gripper/place_tube_in_centrifuge` / `pick_tube_from_centrifuge` | like the tray place / pick, at *Centrifuge tube position* (its entry / leave / release; the point started from the *Centrifuge mounting position* values) |
 
 `main_sequences/centrifuge_test_v1.csv` strings them together (one tube in, spin, out again).

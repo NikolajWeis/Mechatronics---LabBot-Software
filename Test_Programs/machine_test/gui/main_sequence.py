@@ -66,6 +66,10 @@ BLOCK_RENAMES = {
     _B + "pipette/pick_tip_1.csv": (_B + "pipette/pick_tip_n.csv", 1),
     _B + "pipette/eject_into_final_tray_1.csv": (_B + "pipette/eject_into_final_tray_n.csv", 1),
 }
+# centrifuge_go_to_position_1..12 -> one block with 'hole {n}' (user, 2026-12-06)
+BLOCK_RENAMES.update({
+    _B + f"stations/centrifuge_go_to_position_{k}.csv":
+        (_B + "stations/centrifuge_go_to_position_n.csv", k) for k in range(1, 13)})
 MAIN_DIR = os.path.join(SEQ_DIR, SEQ_FOLDERS["main"])    # Main Control files
 MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN files ("main" = old)
 MAX_REPEAT = 1000
