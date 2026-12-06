@@ -20,9 +20,8 @@ step,action,file,value,message,n
 18,RUN,building_blocks/pipette/eject_into_final_tray_n.csv,1,,n
 19,RUN,building_blocks/pipette/eject_into_final_tray_n.csv,1,,n+1
 20,RUN,building_blocks/pipette/dismount_tip.csv,1,,
-21,RUN,building_blocks/gripper/pick_tube_from_camera.csv,1,,
-22,RUN,building_blocks/gripper/Tube_thrown_out.csv,1,,
+22,RUN,building_blocks/gripper/pick_tube_and_throw_out_camera.csv,1,,
 23,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
-25,RUN,building_blocks/gripper/Tube_thrown_out.csv,1,,
+25,RUN,building_blocks/gripper/pick_tube_and_throw_out_camera.csv,1,,
 26,END_LOOP,,,,
 27,RUN,building_blocks/stations/centrifuge_close_lid.csv,1,,

@@ -78,6 +78,9 @@ BLOCK_RENAMES = {
 BLOCK_RENAMES.update({
     _B + f"stations/centrifuge_go_to_position_{k}.csv":
         (_B + "stations/centrifuge_go_to_position_n.csv", k) for k in range(1, 13)})
+# plain renames, N unchanged (user, 2026-12-06)
+BLOCK_RENAMES[_B + "gripper/Tube_thrown_out.csv"] = (
+    _B + "gripper/pick_tube_and_throw_out_camera.csv", None)
 MAIN_DIR = os.path.join(SEQ_DIR, SEQ_FOLDERS["main"])    # Main Control files
 MAIN_DIRS = (SEQ_FOLDERS["main"], "main")                 # not listed as RUN files ("main" = old)
 MAX_REPEAT = 1000
@@ -314,7 +317,8 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
             raise ValueError("RUN needs a sequence file (.csv) from gui/sequences/")
         if name in BLOCK_RENAMES and not os.path.isfile(os.path.join(SEQ_DIR, name)):
             name, n_old = BLOCK_RENAMES[name]           # e.g. pick_tube_1 -> pick_tube_n, N 1
-            n_s = n_s or str(n_old)
+            if n_old is not None:
+                n_s = n_s or str(n_old)
         name = resolve_name(name)
         if n_s:
             if re.fullmatch(r"\d+(\.0*)?", n_s):

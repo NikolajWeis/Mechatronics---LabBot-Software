@@ -18,5 +18,5 @@ step,action,file,value,message,n
 17,RUN,building_blocks/pipette/dismount_tip.csv,1,,
 18,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
 19,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,n
-20,RUN,building_blocks/gripper/Tube_thrown_out.csv,1,,
+20,RUN,building_blocks/gripper/pick_tube_and_throw_out_camera.csv,1,,
 21,END_LOOP,,,,
