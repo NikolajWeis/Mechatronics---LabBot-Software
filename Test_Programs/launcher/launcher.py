@@ -33,6 +33,8 @@ REPO = Path(__file__).resolve().parents[2]
 TP = REPO / "Test_Programs"
 
 GUIS = [
+    ("LabBot (login)", TP / "machine_test" / "gui" / "labbot_gui.py",
+     "The user page: log in and tick what is loaded; admin opens Machine control from it"),
     ("Machine control", TP / "machine_test" / "gui" / "machine_gui.py",
      "The main program: gantry, tray, shakers, tube opener, sequences (Teensy)"),
     ("PCB bring-up", TP / "pcb_test" / "gui" / "pcb_gui.py",

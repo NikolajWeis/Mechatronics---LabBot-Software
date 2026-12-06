@@ -325,7 +325,14 @@ under an existing name.
 ## Part 7: the launcher (once)
 
 The launcher is one window with buttons:
-- **Start a program:** Machine control, PCB bring-up, or Stepper bench test.
+- **Start a program:** LabBot (login), Machine control, PCB bring-up, or Stepper bench test.
+  **LabBot (login)** is the simple user program (2026-12-06): log in as `user` / `1234`
+  or `admin` / `1234`, then tick which tube trays, pipette tip trays and final tray are
+  loaded. Only `admin` has the **Admin page** button, which opens Machine control as its
+  own program. Click sample tubes to choose how many; every tube needs 3 pipette tips.
+  **Start** opens Machine control with the full run (`main_sequences/Final sequences/
+  Full_run.csv`) and the number of tubes filled in: connect there and press Run.
+  (A demo login: the passwords are in `gui/labbot_gui.py`.)
 - **Get newest version from git:** the same as part 6.
 - **Upload firmware to the Teensy:** straight from the Pi, so the Teensy no
   longer has to go to the laptop.

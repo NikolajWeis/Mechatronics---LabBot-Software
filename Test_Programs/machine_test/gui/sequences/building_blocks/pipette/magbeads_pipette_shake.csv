@@ -1,0 +1,22 @@
+step,action,axis,steps,speed,position
+1,GOTO,PUMP,,default,Pipette shake inner
+2,GOTO,PUMP,,default,Pipette shake outer
+3,GOTO,PUMP,,default,Pipette shake inner
+4,GOTO,PUMP,,default,Pipette shake outer
+5,GOTO,PUMP,,default,Pipette shake inner
+6,GOTO,PUMP,,default,Pipette shake outer
+7,GOTO,PUMP,,default,Pipette shake inner
+8,GOTO,PUMP,,default,Pipette shake outer
+9,GOTO,PUMP,,default,Pipette shake inner
+10,GOTO,PUMP,,default,Pipette shake outer
+11,GOTO,PUMP,,default,Pipette shake inner
+12,GOTO,PUMP,,default,Pipette shake outer
+13,GOTO,PUMP,,default,Pipette shake inner
+14,GOTO,PUMP,,default,Pipette shake outer
+15,GOTO,PUMP,,default,Pipette shake inner
+16,GOTO,PUMP,,default,Pipette shake outer
+17,GOTO,PUMP,,default,Pipette shake inner
+18,GOTO,PUMP,,default,Pipette shake outer
+19,GOTO,PUMP,,default,Pipette shake inner
+20,GOTO,PUMP,,default,Pipette shake outer
+21,GOTO,PUMP,,default,Pump Neutral

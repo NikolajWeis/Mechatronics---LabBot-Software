@@ -233,7 +233,10 @@ DEFAULT_POSITIONS = {
     "PUMP": [("Pump Neutral", None, None), ("Pump fill 5 ml", None, None),
              # amounts for the building blocks (plunger positions measured like Neutral)
              ("Pump MagBeads volume", None, None), ("Pump buffer volume", None, None),
-             ("Pump tube liquid volume", None, None)],
+             ("Pump tube liquid volume", None, None),
+             # mixing in the tip, plunger inner <-> outer (user, 2026-12-06:
+             # block pipette/magbeads_pipette_shake)
+             ("Pipette shake inner", None, None), ("Pipette shake outer", None, None)],
     # servo positions are ANGLES; they are also the buttons on the tube-opener panel
     "TUBE": [("TubeOpener Open", 120, None), ("TubeOpener Closed", 5, None),
              ("TubeOpener Load / unload", 15, None)],

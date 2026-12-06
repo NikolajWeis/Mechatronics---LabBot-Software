@@ -30,6 +30,7 @@ Run:
 import json
 import os
 import queue
+import sys
 import threading
 import tkinter as tk
 from tkinter import messagebox, ttk
@@ -258,6 +259,19 @@ class MachineGUI:
         # and after a tab change the focus goes back to the window.
         for key in JOG_KEYS:
             self.nb.bind(f"<KeyPress-{key}>", self.on_key_press)
+
+    def open_run(self, path, tubes):
+        """From the LabBot user program (labbot_gui.py Start): Main Control with this file
+        loaded and the Tubes box = the number of tubes. The user connects and presses Run."""
+        self.nb.select(self.page_keys.index("main"))
+        if not os.path.isfile(path):
+            messagebox.showerror("LabBot", f"The run file does not exist:\n{path}")
+            return
+        self.main_panel.load_csv(path)
+        self.main_panel.tubes_var.set(str(tubes))
+        self.main_panel.status_var.set(
+            f"From LabBot: {os.path.basename(path)} with {tubes} tube(s). Connect to the "
+            "Teensy, then press Run Main Control.")
 
     def _on_tab_changed(self):
         self.stop_jogs()
@@ -808,5 +822,15 @@ class MachineGUI:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    MachineGUI(root)
+    gui = MachineGUI(root)
+    # started by labbot_gui.py Start: --main <Main Control file> --tubes <n>
+    args = sys.argv[1:]
+    if "--main" in args:
+        try:
+            run_file = args[args.index("--main") + 1]
+            n_tubes = int(args[args.index("--tubes") + 1]) if "--tubes" in args else 1
+        except (IndexError, ValueError):
+            run_file = None
+        if run_file:
+            root.after(500, lambda: gui.open_run(run_file, n_tubes))
     root.mainloop()
