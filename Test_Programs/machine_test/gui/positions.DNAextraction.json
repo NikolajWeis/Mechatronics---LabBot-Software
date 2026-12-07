@@ -72,7 +72,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": 544.74,
+        "pos": 541.66,
         "speed": null
       },
       {
@@ -174,7 +174,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": 281.45,
+        "pos": 281.72,
         "speed": null
       },
       {
@@ -276,7 +276,7 @@
       },
       {
         "name": "Camera pipette analysis position",
-        "pos": 93.297,
+        "pos": 89.185,
         "speed": null
       },
       {
@@ -1074,9 +1074,9 @@
         "Z2": null
       },
       "q1": {
-        "X": 258.62,
-        "Y": 340.4,
-        "Z1": 37.175,
+        "X": 397.0,
+        "Y": 268.05,
+        "Z1": 38.175,
         "Z2": null
       },
       "q2": {
@@ -1640,9 +1640,9 @@
     },
     "Camera pipette analysis position": {
       "entry": {
-        "X": -80.0,
+        "X": -50.0,
         "Y": null,
-        "Z1": -80.0,
+        "Z1": -50.0,
         "Z2": null
       },
       "leave": {
