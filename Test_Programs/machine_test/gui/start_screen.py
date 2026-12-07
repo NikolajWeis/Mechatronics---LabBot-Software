@@ -1,8 +1,13 @@
 """
-labbot_gui.py -- the simple LabBot program for the user (2026-12-06, for the presentation).
+start_screen.py -- the LabBot start screen INSIDE Machine control (machine_gui.py), 2026-12-07.
+
+Shown when Machine control is started with --start-screen (the launcher's tick box
+"Start-GUI enabled"); without it Machine control opens as before. Same program, same Teensy
+connection: Start runs the full run itself in Main Control.
 
 1. Log in: "user" / 1234 or "admin" / 1234 (a demo login, NOT security: the passwords are in
-   this file).
+   this file). "user" only sees this screen; "admin" can open the normal tabs (button
+   "Machine control"); from there the button "Start screen" comes back here.
 2. One screen: what is loaded.
    - Four tube trays. The 2 LEFT columns hold the 12 sample tubes (tubes 25-36, half-filled
      circles); the other 24 are empty tubes (open circles). Sample tube 24+k works with the
@@ -12,42 +17,36 @@ labbot_gui.py -- the simple LabBot program for the user (2026-12-06, for the pre
      (Main Control runs tube 1..n in order), so the ticked tubes are always the first ones:
      clicking tube k makes tubes 1..k-1 (if k was on) or 1..k (if it was off) the ticked ones.
      An unticked sample tube greys out its 2 empty tubes too.
-   - Two pipette tip trays, chosen the same way as the tubes (user, 2026-12-06): "Full tray
-     filled" = all 96, click tip k = tips 1..k-1 (if k was there) or 1..k (if not), in tip
-     number order. Every tube needs TIPS_PER_TUBE tips: the tips that will be used (the
-     first ones, tray 1 first) are coloured in with bold numbers, the other ones pale;
-     when there are not enough, the places of the missing ones are RED.
+   - Two pipette tip trays, chosen the same way: "Full tray filled" = all 96, click tip k =
+     tips 1..k-1 (if k was there) or 1..k (if not). Every tube needs TIPS_PER_TUBE tips: the
+     tips that will be used (the first ones, tray 1 first) are coloured in with bold numbers,
+     the other ones pale; when there are not enough, the places of the missing ones are RED.
    - The final tray: one tick (a whole tray).
-   The layout and the numbers come from the machine GUI's own groups (axes.DEFAULT_GROUPS +
-   positions.grid_cell): the same as on its Positions tab.
+   The layout and the numbers come from axes.DEFAULT_GROUPS + positions.grid_cell: the same
+   as on the Positions tab.
 3. Start: checks (at least 1 tube, enough tips, final tray in place, the START_CHECKS boxes
-   ticked: machine_gui's Home ALL check, one box per item), then opens Machine
-   control (machine_gui.py --main FULL_RUN --tubes n) with the full-run Main Control file
-   loaded and its Tubes box = n. The user connects there and presses Run.
-4. Admin only: "Admin page" opens Machine control without a run file.
-   Only one Machine control at a time (only one program can use the Teensy).
+   ticked), FULL_RUN must exist; then: connect (if not connected yet), drivers on, FULL_RUN
+   loaded in Main Control with Tubes = n, and Main Control's Run (its own Check, PAUSE
+   dialogs, centrifuge balance question). The screen shows Main Control's progress and has
+   a STOP button (= STOP ALL). The jog keys are off while this screen is shown.
 """
 
 import os
-import subprocess
-import sys
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from axes import DEFAULT_GROUPS
 from positions import grid_cell, grid_size
-from ui import bump_fonts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-MACHINE_GUI = os.path.join(HERE, "machine_gui.py")
-# the Main Control file Start opens (not made yet, user 2026-12-06: "will be done eventually")
+# the Main Control file Start runs (not made yet, user 2026-12-07: "we will build that later")
 FULL_RUN = os.path.join(HERE, "sequences", "main_sequences", "Final sequences", "Full_run.csv")
 
-# demo logins (user, 2026-12-06): NOT secure, just who may open the admin page
+# demo logins (user, 2026-12-06): NOT secure, just who may open the normal tabs
 USERS = {"user": "1234", "admin": "1234"}
 ADMINS = {"admin"}
 
-# ticked before Start (user, 2026-12-06): the check machine_gui asks before Home ALL
+# ticked before Start (user, 2026-12-06): the check asked before Home ALL
 # (axes.HOME_ALL_CHECK), one box per item; Start unticks them again
 START_CHECKS = [
     "No tube in the gripper",
@@ -58,7 +57,7 @@ START_CHECKS = [
 TUBE_TRAYS = 4
 SAMPLES = 12                # sample tubes per tray: tubes 25-36 (the 2 left columns)
 SAMPLE_FIRST = 25
-TIPS_PER_TUBE = 3
+TIPS_PER_TUBE = 4           # user, 2026-12-07 (Step_5 + Step_7: 2 + 2)
 TIPS_PER_TRAY = 96
 
 GREY = "#c8c8c8"
@@ -237,22 +236,42 @@ class FinalTrayCard(TrayCard):
         return "well" if self.on else None
 
 
-class LabBotApp:
-    def __init__(self, root):
-        self.root = root
-        root.title("LabBot")
-        bump_fonts(root)
-        root.geometry("1280x840")
-        root.minsize(900, 600)
-        style = ttk.Style(root)
+
+class StartScreen(ttk.Frame):
+    """Lies over the whole Machine control window (place); app = the MachineGUI."""
+
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.app = app
+        self.root = app.root
+        style = ttk.Style(self.root)
         style.configure("Title.TLabel", font=("TkDefaultFont", 22, "bold"))
         style.configure("Head.TLabel", font=("TkDefaultFont", 13, "bold"))
         style.configure("Big.TButton", font=("TkDefaultFont", 13, "bold"), padding=8)
         self.user = None
-        self.machine_proc = None             # the Machine control program (one at a time)
         self.frame = None
-        root.protocol("WM_DELETE_WINDOW", root.destroy)
+        self.check_vars = []
+        self.show()
         self.show_login()
+        self._tick()
+
+    # ------------------------------------------------------------- shown / hidden
+    @property
+    def visible(self):
+        return bool(self.place_info())
+
+    def show(self):
+        self.app.stop_jogs()
+        self.place(x=0, y=0, relwidth=1, relheight=1)
+        self.lift()
+        self.root.title("LabBot")
+
+    def hide(self):
+        """Admin: to the normal Machine control tabs."""
+        self.place_forget()
+        self.root.title("Machine Test - " + ("TEST MODE (no Teensy)" if self.app.link
+                                             and self.app.link.is_test else "Teensy 4.1"))
+        self.root.focus_set()
 
     def _swap(self, frame):
         if self.frame is not None:
@@ -262,7 +281,7 @@ class LabBotApp:
     # ------------------------------------------------------------- login
     def show_login(self):
         self.user = None
-        f = ttk.Frame(self.root, padding=30)
+        f = ttk.Frame(self, padding=30)
         self._swap(f)
         f.pack(expand=True)
         ttk.Label(f, text="LabBot", style="Title.TLabel").grid(row=0, column=0, columnspan=2,
@@ -295,9 +314,15 @@ class LabBotApp:
         self.user = name
         self.show_main()
 
+    def log_out(self):
+        if self.running():
+            messagebox.showwarning("LabBot", "The run is still going. Press STOP first.")
+            return
+        self.show_login()
+
     # ------------------------------------------------------------- main screen
     def show_main(self):
-        f = ttk.Frame(self.root, padding=8)
+        f = ttk.Frame(self, padding=8)
         self._swap(f)
         f.pack(fill="both", expand=True)
         f.columnconfigure(0, weight=1)
@@ -305,10 +330,14 @@ class LabBotApp:
         top = ttk.Frame(f)
         top.grid(row=0, column=0, sticky="ew")
         ttk.Label(top, text="LabBot", style="Title.TLabel").pack(side="left")
-        ttk.Button(top, text="Log out", command=self.show_login).pack(side="right", padx=4)
+        self.conn_var = tk.StringVar()
+        self.conn_lbl = tk.Label(top, textvariable=self.conn_var, font=("TkDefaultFont", 11, "bold"),
+                                 fg="white", padx=8, pady=2)
+        self.conn_lbl.pack(side="left", padx=16)
+        ttk.Button(top, text="Log out", command=self.log_out).pack(side="right", padx=4)
         if self.user in ADMINS:
-            ttk.Button(top, text="Admin page", style="Big.TButton",
-                       command=self.open_admin).pack(side="right", padx=4)
+            ttk.Button(top, text="Machine control", style="Big.TButton",
+                       command=self.hide).pack(side="right", padx=4)
         ttk.Label(top, text=f"Logged in as {self.user}", foreground="#555").pack(
             side="right", padx=12)
 
@@ -354,8 +383,17 @@ class LabBotApp:
         self.summary_var = tk.StringVar()
         self.summary_lbl = ttk.Label(bottom, textvariable=self.summary_var, style="Head.TLabel")
         self.summary_lbl.pack(side="left")
-        ttk.Button(bottom, text="Start", style="Big.TButton", command=self.start).pack(
-            side="right")
+        self.stop_btn = tk.Button(bottom, text="STOP", command=self.app.stop_all, bg="#d9534f",
+                                  fg="white", font=("TkDefaultFont", 14, "bold"), padx=24,
+                                  activebackground="#c9302c")
+        self.stop_btn.pack(side="right", padx=(8, 0))
+        self.start_btn = ttk.Button(bottom, text="Start", style="Big.TButton", command=self.start)
+        self.start_btn.pack(side="right")
+
+        run = ttk.LabelFrame(f, text="Run", padding=(8, 2))
+        run.grid(row=6, column=0, sticky="ew", pady=(6, 0))
+        ttk.Label(run, textvariable=self.app.main_panel.status_var, justify="left",
+                  wraplength=1100).pack(anchor="w")
         self.update_all()
 
     # ------------------------------------------------------------- counting
@@ -393,7 +431,7 @@ class LabBotApp:
             + f"   -   final tray: {'in place' if self.final_card.on else 'not in place'}")
         self.summary_lbl.configure(foreground="#c0392b" if need > have else "")
 
-    # ------------------------------------------------------------- start / admin
+    # ------------------------------------------------------------- start
     def problems(self):
         out = []
         n = self.tubes()
@@ -410,45 +448,58 @@ class LabBotApp:
             out.append("Check and tick first: " + "; ".join(todo) + ".")
         return out
 
-    def _machine_open(self):
-        return self.machine_proc is not None and self.machine_proc.poll() is None
-
-    def _start_machine(self, extra=()):
-        if self._machine_open():
-            messagebox.showinfo("LabBot", "Machine control is already open. Close it first "
-                                          "(only one program can use the robot).")
-            return False
-        try:
-            self.machine_proc = subprocess.Popen([sys.executable, MACHINE_GUI, *extra], cwd=HERE)
-        except OSError as exc:
-            messagebox.showerror("LabBot", f"Could not start machine_gui.py:\n{exc}")
-            return False
-        return True
+    def running(self):
+        r = self.app.main_panel.runner
+        return bool(r and r.running)
 
     def start(self):
+        if self.running():
+            return
         bad = self.problems()
         if bad:
             messagebox.showwarning("Cannot start", "\n\n".join(bad))
             return
         if not os.path.isfile(FULL_RUN):
             messagebox.showwarning(
-                "Cannot start", "The full run is not made yet. In Machine control (Main "
-                f"Control), save it as:\n{os.path.relpath(FULL_RUN, HERE)}")
+                "Cannot start", "The full run is not made yet. An admin saves it in Main "
+                f"Control as:\n{os.path.relpath(FULL_RUN, HERE)}")
             return
-        n = self.tubes()
-        if self._start_machine(["--main", FULL_RUN, "--tubes", str(n)]):
-            for v in self.check_vars:         # checked again before the next run
+        app = self.app
+        if not app.connected():
+            app.connect()                    # asks for test mode itself if there's no Teensy
+            if not app.connected():
+                return
+        app.enable_var.set(True)             # this screen has no Drivers box
+        app.on_enable()
+        panel = app.main_panel
+        panel.load_csv(FULL_RUN)
+        panel.tubes_var.set(str(self.tubes()))
+        panel.run()                          # its own Check / balance question / errors
+        if self.running():
+            for v in self.check_vars:        # checked again before the next run
                 v.set(False)
-            messagebox.showinfo("LabBot", f"Machine control opens with the full run for {n} "
-                                          "tube(s). Connect to the robot there and press "
-                                          "Run Main Control.")
 
-    def open_admin(self):
-        if self.user in ADMINS:
-            self._start_machine()
+    # ------------------------------------------------------------- status (every 300 ms)
+    def _tick(self):
+        if self.user and self.frame is not None and hasattr(self, "conn_var"):
+            try:
+                app = self.app
+                if not app.connected():
+                    text, bg = "Not connected (Start connects)", "#999999"
+                else:
+                    text = app.safety_label.cget("text").split(" – ")[0]
+                    bg = app.safety_label.cget("bg")
+                    if app.link.is_test:
+                        text = "TEST MODE - " + text
+                self.conn_var.set(text)
+                self.conn_lbl.configure(bg=bg)
+                self.start_btn.configure(state="disabled" if self.running() else "normal")
+            except tk.TclError:
+                pass
+        self.tick_id = self.after(300, self._tick)
 
-
-if __name__ == "__main__":
-    root = tk.Tk()
-    LabBotApp(root)
-    root.mainloop()
+    def destroy(self):
+        if getattr(self, "tick_id", None):
+            self.after_cancel(self.tick_id)
+            self.tick_id = None
+        super().destroy()

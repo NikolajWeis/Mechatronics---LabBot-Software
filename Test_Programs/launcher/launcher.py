@@ -33,8 +33,6 @@ REPO = Path(__file__).resolve().parents[2]
 TP = REPO / "Test_Programs"
 
 GUIS = [
-    ("LabBot (login)", TP / "machine_test" / "gui" / "labbot_gui.py",
-     "The user page: log in and tick what is loaded; admin opens Machine control from it"),
     ("Machine control", TP / "machine_test" / "gui" / "machine_gui.py",
      "The main program: gantry, tray, shakers, tube opener, sequences (Teensy)"),
     ("PCB bring-up", TP / "pcb_test" / "gui" / "pcb_gui.py",
@@ -51,6 +49,16 @@ FIRMWARES = {
 # "Send sequences to GitHub" may only send these (paths relative to the repository)
 SEQ_PATH = "Test_Programs/machine_test/gui/sequences/"
 POSITIONS_FILE = TP / "machine_test" / "gui" / "positions.json"   # local, not in Git
+# this machine's launcher choices (the "Start-GUI enabled" tick box); local, not in Git
+LAUNCHER_SETTINGS = Path(__file__).resolve().parent / "launcher_settings.json"
+MACHINE_GUI = TP / "machine_test" / "gui" / "machine_gui.py"
+
+
+def load_launcher_settings():
+    try:
+        return json.loads(LAUNCHER_SETTINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
 
 
 def machine_name():
@@ -152,6 +160,15 @@ class Launcher:
             b.pack(side="left")
             ttk.Label(row, text=desc, wraplength=470).pack(side="left", padx=10)
             self.gui_buttons.append(b)
+            if script == MACHINE_GUI:
+                # user, 2026-12-07: ticked = Machine control opens on the LabBot login /
+                # start screen (machine_gui.py --start-screen), unticked = as before
+                self.start_screen_var = tk.BooleanVar(
+                    value=bool(load_launcher_settings().get("start_screen", False)))
+                ttk.Checkbutton(main, text="Start-GUI enabled  (Machine control opens on the "
+                                           "LabBot login and start screen)",
+                                variable=self.start_screen_var,
+                                command=self.save_launcher_settings).pack(anchor="w", padx=(4, 0))
         self.run_var = tk.StringVar(value="")
         ttk.Label(main, textvariable=self.run_var, foreground="#b06000").pack(anchor="w", pady=(2, 8))
 
@@ -286,6 +303,14 @@ class Launcher:
             self.check_git_state()                   # a sequence may have been saved
         self.root.after(300, self.poll)
 
+    def save_launcher_settings(self):
+        data = load_launcher_settings()
+        data["start_screen"] = bool(self.start_screen_var.get())
+        try:
+            LAUNCHER_SETTINGS.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        except OSError as e:
+            self.log(f"Could not save the launcher setting: {e}")
+
     # ------------------------------------------------------------ start a GUI
     def start_gui(self, script: Path, title: str):
         if self.proc or self.busy:
@@ -303,8 +328,12 @@ class Launcher:
                 self.log(f"Not started: {behind} change(s) on GitHub not downloaded yet")
                 return
             self.log(f"Started although {behind} change(s) on GitHub are not downloaded")
+        args = []
+        if script == MACHINE_GUI and self.start_screen_var.get():
+            args = ["--start-screen"]
+            title += " (start screen)"
         self.log(f"Starting {title} ...")
-        self.proc = subprocess.Popen([sys.executable, str(script)], cwd=str(script.parent))
+        self.proc = subprocess.Popen([sys.executable, str(script), *args], cwd=str(script.parent))
         self.run_var.set(f"{title} is running")
         self.set_buttons()
         self.root.after(800, self.root.iconify)

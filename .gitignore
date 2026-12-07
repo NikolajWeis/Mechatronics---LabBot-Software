@@ -29,3 +29,5 @@ Test_Programs/machine_test/gui/positions.json
 Test_Programs/machine_test/gui/positions_history/
 *.tmp
 Test_Programs/machine_test/gui/camera_images/
+# the launcher's local choices (Start-GUI enabled tick box)
+Test_Programs/launcher/launcher_settings.json

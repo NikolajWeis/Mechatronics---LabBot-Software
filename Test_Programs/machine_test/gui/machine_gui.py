@@ -52,6 +52,7 @@ from blocks_page import BlocksPage
 from camera_page import CameraPage
 from sequence import SequencePanel, SequenceRunner
 from servo_panel import ServoPanel
+from start_screen import StartScreen
 from positions import PositionStore, replace_file
 from positions_page import PositionsPage
 from ui import ScrollColumn, bump_fonts
@@ -74,7 +75,7 @@ def draw_dot(canvas: tk.Canvas, color: str):
 
 
 class MachineGUI:
-    def __init__(self, root: tk.Tk):
+    def __init__(self, root: tk.Tk, start_screen=False):
         self.root = root
         root.title("Machine Test - Teensy 4.1")
         bump_fonts(root)                         # text a little bigger (ui.FONT_STEP)
@@ -138,6 +139,12 @@ class MachineGUI:
         root.bind("<FocusOut>", lambda e: root.after(50, self._check_focus))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(POLL_MS, self.poll_serial)
+        # the LabBot start screen (launcher tick box "Start-GUI enabled", user 2026-12-07)
+        self.start_screen = None
+        if start_screen:
+            ttk.Button(self.controls_frame, text="Start screen",
+                       command=lambda: self.start_screen.show()).pack(side="right", padx=10)
+            self.start_screen = StartScreen(self)
 
     # ================================================================= layout
     def _build_connection(self, pad):
@@ -167,6 +174,7 @@ class MachineGUI:
     def _build_controls(self, pad):
         f = ttk.Frame(self.root)
         f.grid(row=2, column=0, sticky="ew", **pad)
+        self.controls_frame = f
         self.enable_var = tk.BooleanVar(value=False)
         self.c_enable = ttk.Checkbutton(f, text="Drivers enabled  (EN pin 13: ALL drivers)",
                                         variable=self.enable_var, command=self.on_enable)
@@ -259,19 +267,6 @@ class MachineGUI:
         # and after a tab change the focus goes back to the window.
         for key in JOG_KEYS:
             self.nb.bind(f"<KeyPress-{key}>", self.on_key_press)
-
-    def open_run(self, path, tubes):
-        """From the LabBot user program (labbot_gui.py Start): Main Control with this file
-        loaded and the Tubes box = the number of tubes. The user connects and presses Run."""
-        self.nb.select(self.page_keys.index("main"))
-        if not os.path.isfile(path):
-            messagebox.showerror("LabBot", f"The run file does not exist:\n{path}")
-            return
-        self.main_panel.load_csv(path)
-        self.main_panel.tubes_var.set(str(tubes))
-        self.main_panel.status_var.set(
-            f"From LabBot: {os.path.basename(path)} with {tubes} tube(s). Connect to the "
-            "Teensy, then press Run Main Control.")
 
     def _on_tab_changed(self):
         self.stop_jogs()
@@ -748,6 +743,8 @@ class MachineGUI:
         w = event.widget
         if self._key_elsewhere(w):
             return None
+        if self.start_screen is not None and self.start_screen.visible:
+            return None                               # no jogging from the start screen
         on_pos = self._on_positions_tab(w)
         if isinstance(w, ttk.Treeview) and len(keysym) > 1 and not on_pos:
             return None                               # arrows move the table selection
@@ -822,15 +819,6 @@ class MachineGUI:
 
 if __name__ == "__main__":
     root = tk.Tk()
-    gui = MachineGUI(root)
-    # started by labbot_gui.py Start: --main <Main Control file> --tubes <n>
-    args = sys.argv[1:]
-    if "--main" in args:
-        try:
-            run_file = args[args.index("--main") + 1]
-            n_tubes = int(args[args.index("--tubes") + 1]) if "--tubes" in args else 1
-        except (IndexError, ValueError):
-            run_file = None
-        if run_file:
-            root.after(500, lambda: gui.open_run(run_file, n_tubes))
+    # --start-screen: open on the LabBot login / start screen (launcher tick box)
+    gui = MachineGUI(root, start_screen="--start-screen" in sys.argv[1:])
     root.mainloop()
