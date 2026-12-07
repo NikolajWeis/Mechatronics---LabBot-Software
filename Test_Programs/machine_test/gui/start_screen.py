@@ -47,8 +47,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SEQ = os.path.join(HERE, "sequences")
 # what Start runs (user, 2026-12-07): these Main Control files, one after the other. Names
 # relative to sequences/; found without caring about upper / lower case (step_6.csv)
-FULL_RUN = [f"main_sequences/Final sequences/{n}.csv"
-            for n in ("Step_4", "Step_5", "Step_6", "Step_7")]
+STEPS = ("Step_4", "Step_5", "Step_6", "Step_7")
+FULL_RUN = [f"main_sequences/Final sequences/{n}.csv" for n in STEPS]
+# tick boxes over Start (user, 2026-12-07): which steps to run, e.g. only 6 and 7 (the user
+# sets the machine up for it). Only Step_4 homes (HOME_ALL), Step_7 fills the final tray;
+# the tips are numbered: Step_5 uses tips 1..2n, Step_7 tips 2n+1..4n
+TIPS_PER_STEP = {"Step_5": 2, "Step_7": 2}
+HOMES_STEP = "Step_4"
+FINAL_TRAY_STEP = "Step_7"
 # the show buttons (user, 2026-12-07): button text -> Main Control file
 SHOWS = [("Show off Tray carrier and collector",
           "main_sequences/Show Sequences/tray_carrier_show_sequence.csv"),
@@ -406,8 +412,19 @@ class StartScreen(ttk.Frame):
             ttk.Checkbutton(checks, text=text, variable=v).pack(side="left", padx=(0, 24))
             self.check_vars.append(v)
 
+        steps = ttk.Frame(f)
+        steps.grid(row=5, column=0, sticky="e", pady=(6, 0))
+        ttk.Label(steps, text="Run these steps:", style="Head.TLabel").pack(side="left", padx=(0, 8))
+        self.step_vars = {}
+        for st in STEPS:
+            v = tk.BooleanVar(value=True)
+            v.trace_add("write", lambda *a: self.update_all())
+            ttk.Checkbutton(steps, text=st.replace("_", " "), variable=v).pack(side="left",
+                                                                             padx=(0, 14))
+            self.step_vars[st] = v
+
         bottom = ttk.Frame(f)
-        bottom.grid(row=5, column=0, sticky="ew", pady=(6, 0))
+        bottom.grid(row=6, column=0, sticky="ew", pady=(6, 0))
         self.summary_var = tk.StringVar()
         self.summary_lbl = ttk.Label(bottom, textvariable=self.summary_var, style="Head.TLabel")
         self.summary_lbl.pack(side="left")
@@ -424,7 +441,7 @@ class StartScreen(ttk.Frame):
             self.show_btns.append(b)
 
         run = ttk.LabelFrame(f, text="Run", padding=(8, 2))
-        run.grid(row=6, column=0, sticky="ew", pady=(6, 0))
+        run.grid(row=7, column=0, sticky="ew", pady=(6, 0))
         ttk.Label(run, textvariable=self.app.main_panel.status_var, justify="left",
                   wraplength=1100).pack(anchor="w")
         self.update_all()
@@ -433,8 +450,18 @@ class StartScreen(ttk.Frame):
     def tubes(self):
         return sum(c.count for c in self.tube_cards)
 
+    def chosen(self):
+        """The ticked steps, in order (all of them before the screen is built)."""
+        sv = getattr(self, "step_vars", None)
+        return [st for st in STEPS if sv is None or sv[st].get()]
+
     def tips_needed(self):
-        return TIPS_PER_TUBE * self.tubes()
+        """The highest tip number used: tips are numbered by step (Step_7 starts after
+        Step_5's), so with Step_7 all 4 per tube must be there."""
+        ch = self.chosen()
+        per = (sum(TIPS_PER_STEP.values()) if FINAL_TRAY_STEP in ch
+               else sum(TIPS_PER_STEP[st] for st in ch if st in TIPS_PER_STEP))
+        return per * self.tubes()
 
     def tips_loaded(self):
         return sum(c.count for c in self.tip_cards)
@@ -461,7 +488,8 @@ class StartScreen(ttk.Frame):
         self.summary_var.set(
             f"Tubes: {n}{tray_txt}   -   {tips_txt}"
             + ("  NOT ENOUGH" if need > have else "")
-            + f"   -   final tray: {'in place' if self.final_card.on else 'not in place'}")
+            + f"   -   final tray: {'in place' if self.final_card.on else 'not in place'}"
+            + ('' if FINAL_TRAY_STEP in self.chosen() else ' (not needed)'))
         self.summary_lbl.configure(foreground="#c0392b" if need > have else "")
 
     # ------------------------------------------------------------- start
@@ -471,11 +499,13 @@ class StartScreen(ttk.Frame):
         if n == 0:
             out.append("No tubes: tick a tube tray and choose the sample tubes.")
         if self.tips_needed() > self.tips_loaded():
-            out.append(f"Not enough pipette tips: {n} tube(s) x {TIPS_PER_TUBE} = "
+            out.append(f"Not enough pipette tips: {n} tube(s) x {self.tips_needed() // n} = "
                        f"{self.tips_needed()} needed, {self.tips_loaded()} loaded. "
                        "Tick a filled tip tray.")
-        if not self.final_card.on:
+        if FINAL_TRAY_STEP in self.chosen() and not self.final_card.on:
             out.append("The final tray is not in place.")
+        if not self.chosen():
+            out.append("No steps chosen: tick at least one of Step 4 - 7.")
         todo = [t for t, v in zip(START_CHECKS, self.check_vars) if not v.get()]
         if todo:
             out.append("Check and tick first: " + "; ".join(todo) + ".")
@@ -492,7 +522,15 @@ class StartScreen(ttk.Frame):
         if bad:
             messagebox.showwarning("Cannot start", "\n\n".join(bad))
             return
-        if self._run_files("the full run", FULL_RUN, self.tubes()):
+        ch = self.chosen()
+        if HOMES_STEP not in ch and not messagebox.askokcancel(
+                "Start without Step 4",
+                f"Step 4 (with Home ALL) is not chosen. The machine must already be homed "
+                f"and set up for {ch[0].replace('_', ' ')}.\n\nStart "
+                + ", ".join(c.replace("_", " ") for c in ch) + "?", icon="warning"):
+            return
+        files = [f"main_sequences/Final sequences/{st}.csv" for st in ch]
+        if self._run_files(" + ".join(c.replace("_", " ") for c in ch), files, self.tubes()):
             for v in self.check_vars:        # checked again before the next run
                 v.set(False)
 

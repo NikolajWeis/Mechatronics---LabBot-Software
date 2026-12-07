@@ -62,7 +62,8 @@
 //   ROD EXT <ms> [pct]  run the extend way for ms (1..20000) at pct % speed (1..100)
 //   ROD RET <ms> [pct]  the same, the retract way
 //   ROD S               stop now (pulses off)       ROD ?   report
-//   Replies: ROD OK | ROD ERR <why> | ROD POS STOP|EXT|RET | ROD DONE (when the time is up)
+//   Replies: ROD OK | ROD ERR <why> | ROD POS STOP|EXT|RET | ROD DONE (when the time is up
+//   + ROD_BRAKE_MS of stop pulse, so it brakes instead of coasting on)
 //   (extend = 90 + 90*pct/100 "degrees", retract = 90 - ..., like the previous group;
 //   the GUI can swap the two if the rod runs the wrong way)
 //
@@ -105,6 +106,11 @@ const uint32_t SERVO_SETTLE_PER_DEG_MS = 8;
 const uint8_t  PIN_ROD_SERVO = 29;
 const int      ROD_STOP_DEG  = 90;
 const uint32_t ROD_MAX_MS    = 20000;
+// At the end of a timed run the servo first gets its STOP pulse (speed 0) for ROD_BRAKE_MS, so
+// it brakes instead of coasting on; then the pulses go off as before (user, 2026-12-07: the
+// rod went a different distance every time). ROD DONE comes after the brake.
+const int      ROD_NEUTRAL_US = 1500;
+const uint32_t ROD_BRAKE_MS   = 300;
 // Centrifuge lid
 const uint8_t  PIN_LID_A        = 26;    // L293D 1A -> J2 (HIGH with B LOW = "open" by default)
 const uint8_t  PIN_LID_B        = 27;    // L293D 2A -> J2
@@ -231,6 +237,7 @@ AngleServo servos[] = {
 Servo    rodServo;
 int8_t   rodDir    = 0;               // 0 = stopped, 1 = extending, -1 = retracting
 uint32_t rodDoneAt = 0;
+bool     rodBraking = false;            // the stop pulse after a timed run, until rodDoneAt
 
 enum LidState { LID_IDLE, LID_PRESS, LID_RELEASE, LID_OPENING, LID_CLOSING };
 LidState lidState    = LID_IDLE;
@@ -505,12 +512,13 @@ void rodStop() {
     pinMode(PIN_ROD_SERVO, OUTPUT);
     digitalWrite(PIN_ROD_SERVO, LOW);
     rodDir = 0;
+    rodBraking = false;
 }
 
 void handleRod(const char* arg, const char* msArg, const char* pctArg) {
     if (!arg || strcmp(arg, "?") == 0) { reportRod(); return; }
     if (strcmp(arg, "S") == 0) {
-        bool was = rodDir != 0;
+        bool was = rodDir != 0 || rodBraking;
         rodStop();
         Serial.println("ROD OK");
         if (was) reportRod();
@@ -526,6 +534,7 @@ void handleRod(const char* arg, const char* msArg, const char* pctArg) {
     if (!rodServo.attached()) rodServo.attach(PIN_ROD_SERVO);
     rodServo.write(ROD_STOP_DEG + dir * (int)(90 * pct / 100));
     rodDir = dir;
+    rodBraking = false;
     rodDoneAt = millis() + (uint32_t)ms;
     Serial.println("ROD OK");
     reportRod();
@@ -533,8 +542,14 @@ void handleRod(const char* arg, const char* msArg, const char* pctArg) {
 
 void serviceRod() {
     if (rodDir != 0 && (int32_t)(millis() - rodDoneAt) >= 0) {
-        rodStop();
+        // time is up: the stop pulse first (brakes), the pulses go off after ROD_BRAKE_MS
+        if (rodServo.attached()) rodServo.writeMicroseconds(ROD_NEUTRAL_US);
+        rodDir = 0;
+        rodBraking = true;
+        rodDoneAt = millis() + ROD_BRAKE_MS;
         reportRod();
+    } else if (rodBraking && (int32_t)(millis() - rodDoneAt) >= 0) {
+        rodStop();
         Serial.println("ROD DONE");
     }
 }
@@ -681,7 +696,7 @@ void updateSafety() {
                 reportServo(sv);
             }
         }
-        if (rodDir != 0) {
+        if (rodDir != 0 || rodBraking) {
             rodStop();
             Serial.println("ROD ERR safety open: rod stopped");
             reportRod();
@@ -961,7 +976,7 @@ void handleCommand(char* line) {
         for (auto& s : servos) {                     // a moving servo stops by going limp
             if (s.busy) { servoOff(s); reportServo(s); }
         }
-        if (rodDir != 0) { rodStop(); reportRod(); }
+        if (rodDir != 0 || rodBraking) { rodStop(); reportRod(); }
         if (lidState != LID_IDLE) { lidStop(); reportLid(); }
         Serial.println("SYS OK");
     } else if (strcmp(t0, "SAFE?") == 0) {
