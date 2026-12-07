@@ -445,12 +445,12 @@
     "TUBESHAKER": [
       {
         "name": "TubeShaker Inner",
-        "pos": 600,
+        "pos": 400,
         "speed": null
       },
       {
         "name": "TubeShaker Outer",
-        "pos": 950,
+        "pos": 1150,
         "speed": null
       },
       {
