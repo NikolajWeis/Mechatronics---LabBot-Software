@@ -8,7 +8,7 @@ step,action,file,value,message,n
 7,RUN,building_blocks/gripper/pick_tube_n_from_tray.csv,1,,n
 8,RUN,building_blocks/gripper/tubeopener_place_and_open.csv,1,,
 9,RUN,building_blocks/pipette/pick_tip_n.csv,1,,2*n-1
-10,RUN,building_blocks/pipette/collect_liquid_from_camera.csv,1,,
+10,RUN,building_blocks/pipette/picture_and_collect_from_camera.csv,1,,
 11,RUN,building_blocks/pipette/camera_pipette_tip.csv,1,,
 12,RUN,building_blocks/gripper/pick_tube_and_throw_out_camera.csv,1,,
 13,RUN,building_blocks/pipette/eject_into_tubeopener.csv,1,,

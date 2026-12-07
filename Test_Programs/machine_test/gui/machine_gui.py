@@ -615,11 +615,11 @@ class MachineGUI:
             return
         self.wrong_fw_warned = True
         self._set_status("Wrong firmware!", "orange")
-        self.log("!! The Teensy runs OTHER firmware (pcb_test or the previous group's). "
+        self.log("!! The Teensy runs OTHER firmware (e.g. pcb_test). "
                  "Upload Test_Programs/machine_test/firmware.")
         messagebox.showwarning("Wrong firmware on the Teensy",
                                "The Teensy answers, but in a different protocol (probably the "
-                               "pcb_test firmware or the previous group's program).\n\n"
+                               "pcb_test firmware or another program).\n\n"
                                "Close this GUI, upload Test_Programs/machine_test/firmware, "
                                "and connect again.")
 

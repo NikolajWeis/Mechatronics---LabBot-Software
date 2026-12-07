@@ -734,8 +734,8 @@ class PointsView(ttk.Frame):
         self.tree.configure(yscrollcommand=sb.set)
         self.tree.tag_configure("unset", foreground=C_UNSET)
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._load())
-        ttk.Button(lf, text="Fill from previous group…", command=self.import_previous).grid(
-            row=1, column=0, sticky="w", pady=(6, 0))
+        # (the "Fill from previous group" button was removed for the presentation, user
+        # 2026-12-07; import_previous is kept but not offered)
 
         card = ttk.LabelFrame(self, text="Selected point", style="Card.TLabelframe", padding=10)
         card.grid(row=0, column=1, sticky="nsew")

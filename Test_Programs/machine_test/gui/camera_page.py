@@ -245,7 +245,7 @@ class CameraPage(ttk.Frame):
             "tube's centre line at the BOTTOM of the scanned part, then the same for the TOP. "
             "The green line must follow the tube's middle. The scanned part is 'Scan length' "
             "mm long and its top is 'Tube length - Scan length' mm below the tube's top "
-            "(previous group: 20 of 40 mm).")).grid(row=0, column=0, columnspan=6, sticky="w")
+            "(e.g. 20 of 40 mm).")).grid(row=0, column=0, columnspan=6, sticky="w")
         self.pt_vars = {}
         for r, (key, label) in enumerate((("bottom", "Bottom point"), ("top", "Top point")),
                                          start=1):
@@ -279,8 +279,8 @@ class CameraPage(ttk.Frame):
             self.num_vars[key] = v
         bf = ttk.Frame(cal)
         bf.grid(row=4, column=0, columnspan=6, sticky="w", pady=(6, 0))
-        ttk.Button(bf, text="Previous group's values",
-                   command=self.previous_values).pack(side="left")
+        # (the "Previous group's values" button was removed for the presentation, user
+        # 2026-12-07; previous_values is kept but not offered)
         self.cal_var = tk.StringVar(value="")
         self.cal_lbl = ttk.Label(bf, textvariable=self.cal_var, foreground="#666")
         self.cal_lbl.pack(side="left", padx=8)
