@@ -59,6 +59,12 @@ DEFAULT_ASPIRATE_OFFSET = 3.0                         # theirs: vision_z_offset_
 DEFAULT_MAX_DEPTH = 35.0      # mm into the tube at most (40 mm tube - 5; theirs: 38 max)
 UL_PER_MM = 17.5              # plunger: ul per mm (the previous group's ul_per_mm, unverified)
 PUMP_VOLUME = "Pump tube liquid volume"
+# a run's picture (user, 2026-12-07: the first picture after opening was too dark): the
+# camera's auto exposure needs time after opening; no clear line = a new picture, up to
+# LINE_ATTEMPTS pictures in all
+OPEN_SETTLE_S = 1.5
+LINE_ATTEMPTS = 3
+RETRY_MS = 500
 # the CAMERA TIP pop-up says what the real run would do (user, 2026-12-07; the show goes on)
 TIP_OK_TEXT = "Liquid OK (will be moved on)"
 TIP_BAD_TEXT = "The liquid will be discarded in the real scenario"               # the plunger travel: fixed (user)
@@ -479,6 +485,7 @@ class CameraPage(ttk.Frame):
         self._destroy_line_dialog()                       # the previous tube's, if still open
         self.line_cb = callback
         self.app.positions.set_camera_line(None)          # never the previous tube's value
+        self.line_try = 1
         self._grab(self._line_frame)
 
     def take_tip(self, callback):
@@ -514,6 +521,7 @@ class CameraPage(ttk.Frame):
                 frame, err = None, ""
                 try:
                     self.camera.open(idx)
+                    time.sleep(OPEN_SETTLE_S)          # auto exposure: the first ones are dark
                     frame = self.camera.fresh_frame()
                     if frame is None:
                         err = "no picture from the camera"
@@ -537,6 +545,20 @@ class CameraPage(ttk.Frame):
         margin = float(c.get("aspirate_offset_mm", DEFAULT_ASPIRATE_OFFSET))
         max_depth = float(c.get("max_depth_mm", DEFAULT_MAX_DEPTH))
         res = find_line(frame, self.cfg()) if frame is not None and not MISSING else None
+        tries = getattr(self, "line_try", LINE_ATTEMPTS)
+        if not (res and res.found) and tries < LINE_ATTEMPTS and self.camera.is_open:
+            # no clear line (or no picture): a new picture (not in test mode: the same still)
+            if res is not None:
+                self._add_result(frame, f"{source} (try {tries})", res,
+                                 float(c.get("aspirate_offset_mm", DEFAULT_ASPIRATE_OFFSET)))
+            self.line_try = tries + 1
+            self.app.log(f"Camera line: no clear line on picture {tries} of {LINE_ATTEMPTS} "
+                         f"({err or f'strength {res.strength:.1f}'}): a new picture")
+            self.after(RETRY_MS, lambda: self._grab(self._line_frame)
+                       if getattr(self, "line_cb", None) is not None else None)
+            return
+        if tries > 1:
+            source = f"{source} (picture {tries})"
         out = dict(found=bool(res and res.found), depth_mm=res.depth_mm if res else None,
                    strength=res.strength if res else None, source=source)
         error = ""
