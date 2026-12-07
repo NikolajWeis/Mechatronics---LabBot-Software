@@ -23,7 +23,7 @@ from tkinter import messagebox, ttk
 
 from axes import AXES, LIDS, RODS, SEQ_FOLDERS, SERVOS
 from positions import replace_file, uses_n
-from sequence import SEQ_DIR, SequencePanel, group_rows, load_rows
+from sequence import SEQ_DIR, SequencePanel, folder_order, group_rows, load_rows
 
 BLOCKS_FOLDER = SEQ_FOLDERS["blocks"]
 BLOCKS_DIR = os.path.join(SEQ_DIR, BLOCKS_FOLDER)
@@ -106,7 +106,7 @@ class BlocksPage(ttk.Frame):
         os.makedirs(BLOCKS_DIR, exist_ok=True)
         nodes = {"": ""}
         for root, dirs, files in os.walk(BLOCKS_DIR):
-            dirs.sort()
+            dirs.sort(key=folder_order)
             rel = os.path.relpath(root, BLOCKS_DIR).replace(os.sep, "/")
             rel = "" if rel == "." else rel
             parent = nodes[rel]

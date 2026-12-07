@@ -141,6 +141,12 @@ def _is_picture(r):
     return r["action"] == "CAMERA" and _camera_what(r) != CAMERA_CLOSE
 
 
+def folder_order(name):
+    """Sort key for folder trees: A-Z (any case), a folder named '...outdated...' last
+    (user, 2026-12-07: 'Outdated building blocks' at the bottom)."""
+    return ("outdated" in name.lower(), name.lower())
+
+
 XY_ACTIONS = ("CLEARZONE", "ARC")    # no axis column: they drive X and Y (centrifuge, 2026-12-05)
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
 ROD_WAYS = {"EXT": "Extend", "RET": "Retract"}     # ROD rows: steps column -> editor text

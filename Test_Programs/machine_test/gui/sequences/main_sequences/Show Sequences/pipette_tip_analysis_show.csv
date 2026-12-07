@@ -3,12 +3,12 @@ step,action,file,value,message,n
 2,HOME_ALL,,,,
 3,RUN,building_blocks/tray/collect_tray_1.csv,1,,
 4,RUN,building_blocks/pipette/pick_tip_n.csv,1,,1
-5,RUN,building_blocks/pipette/collect_from_tray_tube_n.csv,1,,6
+5,RUN,building_blocks/pipette/collect_water_for_pipette_analysis.csv,1,,
 6,RUN,building_blocks/pipette/pipette_tip_analysis.csv,1,,
 7,RUN,building_blocks/pipette/eject_into_tray_tube_n.csv,1,,6
 8,RUN,building_blocks/pipette/dismount_tip.csv,1,,
 9,RUN,building_blocks/pipette/pick_tip_n.csv,1,,2
-10,RUN,building_blocks/pipette/collect_from_tray_tube_n.csv,1,,5
+10,RUN,building_blocks/pipette/collect_dirty_water_for_pipette_analysis.csv,1,,
 11,RUN,building_blocks/pipette/pipette_tip_analysis.csv,1,,
 12,RUN,building_blocks/pipette/eject_into_tray_tube_n.csv,1,,5
 13,RUN,building_blocks/pipette/dismount_tip.csv,1,,

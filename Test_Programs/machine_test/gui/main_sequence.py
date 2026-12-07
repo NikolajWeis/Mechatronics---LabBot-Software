@@ -56,7 +56,7 @@ from tkinter import filedialog, messagebox, ttk
 from axes import (ARCS, AXES, CAMERA_DEPTH, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
 from positions import N_TOKEN, apply_n, uses_n
-from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
+from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, folder_order, group_rows, load_rows, sort_rows, row_axes
 
 MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL", "LOOP", "END_LOOP"]
 MAX_TUBES = 96
@@ -624,7 +624,7 @@ class SequenceLibrary(ttk.LabelFrame):
             nodes = {"": ""}
             if os.path.isdir(base):
                 for root, dirs, files in os.walk(base):
-                    dirs.sort()
+                    dirs.sort(key=folder_order)
                     rel = os.path.relpath(root, base).replace(os.sep, "/")
                     rel = "" if rel == "." else rel
                     parent = nodes[rel]
