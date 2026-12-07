@@ -2,13 +2,13 @@ step,action,axis,steps,speed,position
 1,GOTO,Z1,,,Safe travel height
 1,GOTO,Z2,,,Safe travel height
 1,SERVO,GRIP,,,Open
-2,GOTO,X,,sync lead,Tray tube position {n} entry
+2,GOTO,X,,sync 40,Tray tube position {n} entry
 2,GOTO,Y,,sync,Tray tube position {n} entry
 3,GOTO,Z2,,,Tray tube position {n} entry
-4,GOTO,X,,sync 6,Tray tube position {n}
+4,GOTO,X,,sync 10,Tray tube position {n}
 4,GOTO,Z2,,sync,Tray tube position {n}
 5,SERVO,GRIP,,,Closed
-6,GOTO,X,,sync 6,Tray tube position {n} leave
+6,GOTO,X,,sync 10,Tray tube position {n} leave
 6,GOTO,Z2,,sync,Tray tube position {n} leave
 7,GOTO,Z1,,,Safe travel height
 7,GOTO,Z2,,,Safe travel height

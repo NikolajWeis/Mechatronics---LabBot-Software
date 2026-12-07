@@ -2,18 +2,18 @@ step,action,axis,steps,speed,position
 1,GOTO,Z1,,,Safe travel height
 1,GOTO,Z2,,,Safe travel height
 1,SERVO,TUBE,,,TubeOpener Load / unload
-2,GOTO,X,,sync lead,TubeOpener tube position entry
+2,GOTO,X,,sync 50,TubeOpener tube position entry
 2,GOTO,Y,,sync,TubeOpener tube position entry
 3,GOTO,Z2,,,TubeOpener tube position entry
-4,GOTO,Y,,6,TubeOpener tube position
+4,GOTO,Y,,6.0,TubeOpener tube position
 5,SERVO,TUBE,,,TubeOpener Open
-6,GOTO,Y,,6,TubeOpener tube position entry
+6,GOTO,Y,,6.0,TubeOpener tube position entry
 7,GOTO,Z2,,,Open tube travel height
-8,GOTO,X,,sync 20,Camera tube mounting position leave
+8,GOTO,X,,sync 30,Camera tube mounting position leave
 8,GOTO,Y,,sync,Camera tube mounting position leave
 9,GOTO,Z2,,,Camera tube mounting position entry
 10,GOTO,X,,sync 6,Camera tube mounting position
 10,GOTO,Z2,,sync,Camera tube mounting position
 11,SERVO,GRIP,,,Wide open
-12,GOTO,X,,sync 6,Camera tube mounting position entry
+12,GOTO,X,,sync 10,Camera tube mounting position entry
 12,GOTO,Z2,,sync,Camera tube mounting position entry
