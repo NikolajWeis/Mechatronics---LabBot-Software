@@ -15,4 +15,3 @@ step,action,axis,steps,speed,position
 8,GOTO,Z1,,sync,Camera pipette analysis position entry
 9,GOTO,Z1,,,Safe travel height
 9,GOTO,Z2,,,Safe travel height
-9,CAMERA,,,,CLOSE

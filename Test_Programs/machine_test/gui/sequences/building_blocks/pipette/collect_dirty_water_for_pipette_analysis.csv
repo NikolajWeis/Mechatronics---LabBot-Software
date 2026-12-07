@@ -15,5 +15,6 @@ step,action,axis,steps,speed,position
 8,GOTO,Z1,,sync,Tray tube pipette position 5
 9,GOTO,X,,sync 10,Tray tube pipette position 5 entry
 9,GOTO,Z1,,sync,Tray tube pipette position 5 entry
-10,GOTO,Z1,,,Safe travel height
-10,GOTO,Z2,,,Safe travel height
+10,GOTO,PUMP,1,,Pump tube liquid volume
+11,GOTO,Z1,,,Safe travel height
+11,GOTO,Z2,,,Safe travel height

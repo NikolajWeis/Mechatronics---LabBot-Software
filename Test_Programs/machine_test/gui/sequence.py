@@ -604,7 +604,11 @@ class SequenceRunner:
             if cp is None:
                 self._finish("Stopped: CAMERA: there is no Camera tab", False)
                 return
-            self.camera_busy = self.camera_shown = True
+            self.camera_busy = True
+            # a LINE pop-up closes at the end of this sequence; a TIP pop-up stays open until
+            # a CAMERA CLOSE row (user, 2026-12-07: the show talks from it until the tip is
+            # dismounted, in another block), the next picture or its X
+            self.camera_shown = _camera_what(pics[0]) != CAMERA_TIP
             if _camera_what(pics[0]) == CAMERA_TIP:
                 cp.take_tip(self._camera_done)
             else:
