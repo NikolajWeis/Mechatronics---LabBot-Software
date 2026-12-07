@@ -16,7 +16,7 @@ In a run (user, 2026-12-07): a CAMERA row calls take_line(): a fresh picture (th
 is opened if needed; without a camera: the picture opened here, for test mode), the line,
 and 'Camera pipetting depth' = 'Camera pipetting zero' + (line depth - "Aspirate above the
 line") along the tube (at most "Max depth"); no clear line = 'Camera pipetting position'
-(the default). A pop-up shows the picture and the values and waits: Continue / Stop.
+(the default). A pop-up shows the picture, a live view and the values (it does not wait).
 
 The top bar is shared: camera on / off, Open image (test with a saved picture), Save image.
 Settings (camera number, calibration) are saved in settings.json under "camera".
@@ -469,9 +469,8 @@ class CameraPage(ttk.Frame):
     # ------------------------------------------------------------------ in a run: CAMERA LINE
     def take_line(self, callback):
         """A CAMERA row (sequence.py): picture -> line -> 'Camera pipetting depth' -> pop-up.
-        callback(True) = Continue, callback(False) = Stop. Never blocks Tk.
-        After Continue the pop-up stays open while the pipette works (user, 2026-12-07);
-        a CAMERA CLOSE row, the end of the sequence or a STOP closes it."""
+        callback(ok, error): called once the place is worked out (ok) or can't be (error).
+        Never blocks Tk. The pop-up stays open while the pipette works (user, 2026-12-07)."""
         self._destroy_line_dialog()                       # the previous tube's, if still open
         self.line_cb = callback
         self.app.positions.set_camera_line(None)          # never the previous tube's value
@@ -558,29 +557,49 @@ class CameraPage(ttk.Frame):
             self.results.pop(old, None)
 
     def _line_popup(self, frame, res, out, margin, max_depth, error):
+        """Shows the picture (line + where it will pipette), a live view and the values. It
+        does NOT wait (user, 2026-12-07): the run goes on at once; a CAMERA CLOSE row, the
+        end of the sequence or a STOP closes it. Error (a point not taught): the run stops
+        and the pop-up stays open with the reason."""
         d = tk.Toplevel(self.app.root)
-        self.line_dialog = d
+        self.line_dialog, self.line_error = d, bool(error)
+        self.line_live = None
         d.title("Camera: liquid line")
         d.transient(self.app.root)
         d.attributes("-topmost", True)
-        d.protocol("WM_DELETE_WINDOW", self._line_window_closed)
-        if frame is not None and not MISSING:
-            view = ImageView(d)
-            view.canvas.configure(width=560, height=400, cursor="arrow")
-            view.pack(padx=10, pady=(10, 4))
-            shown = draw_overlay(frame, res, self.cfg())
-            # drawn when the window has its real size (before that the canvas is 1 pixel)
-            view.canvas.bind("<Configure>", lambda e, im=shown: view.show(im))
+        d.protocol("WM_DELETE_WINDOW", self._destroy_line_dialog)
         big = ("TkDefaultFont", 13, "bold")
+        if not MISSING:
+            pics = ttk.Frame(d)
+            pics.pack(padx=10, pady=(10, 4))
+            for col, title in enumerate(("Picture: the line and where it pipettes", "Live")):
+                ttk.Label(pics, text=title, font=big).grid(row=0, column=col, sticky="w", padx=4)
+            still = ImageView(pics)
+            still.canvas.configure(width=480, height=360, cursor="arrow")
+            still.grid(row=1, column=0, padx=4)
+            live = ImageView(pics)
+            live.canvas.configure(width=480, height=360, cursor="arrow")
+            live.grid(row=1, column=1, padx=4)
+            self.line_live = live
+            if frame is not None:
+                shown = draw_overlay(frame, res, self.cfg())
+                if out.get("found") and out.get("d_mm") is not None:
+                    self._mark_pipette(shown, out["d_mm"])
+                # drawn when the window has its real size (before that the canvas is 1 pixel)
+                still.canvas.bind("<Configure>", lambda e, im=shown: still.show(im))
+            else:
+                still.message("no picture")
+            if not self.camera.is_open:
+                live.message("no live camera (test mode: the picture opened on the Camera tab)")
         if error:
-            lines = [("Cannot work out where to pipette:", big), (error, None),
+            lines = [("Cannot work out where to pipette: the run is stopped", big), (error, None),
                      ("Teach it on the Positions tab, then run again.", None)]
         else:
             if out["found"]:
                 head = (f"Line: {out['depth_mm']} mm from the top of the tube  (strength "
                         f"{out['strength']:.1f})", big)
-                where = (f"Pipette {out['d_mm']} mm into the tube from '{CAMERA_ZERO}' "
-                         f"(line - {margin:g} mm, at most {max_depth:g} mm)", None)
+                where = (f"Pipettes {out['d_mm']} mm into the tube from '{CAMERA_ZERO}' "
+                         f"(line - {margin:g} mm, at most {max_depth:g} mm): the cyan mark", None)
             else:
                 head = (f"No clear line: {out['reason']}", big)
                 where = (f"The default is used: '{CAMERA_DEFAULT}'", None)
@@ -596,62 +615,48 @@ class CameraPage(ttk.Frame):
                      (f"Gantry: X {out['X']:.2f}   Y {out['Y']:.2f}   Z1 {out['Z1']:.2f} mm", big),
                      (plunger, None)]
         for text, font in lines:
-            ttk.Label(d, text=text, font=font, wraplength=560, justify="left").pack(
+            ttk.Label(d, text=text, font=font, wraplength=980, justify="left").pack(
                 anchor="w", padx=12, pady=1)
         bf = ttk.Frame(d, padding=(12, 8, 12, 12))
         bf.pack()
-        self.line_busy = ttk.Label(bf, text="", font=big, foreground="#2e8b57")
-        if not error:
-            self.line_go = tk.Button(bf, text="Continue", bg="#2e8b57", fg="white",
-                                     font=("TkDefaultFont", 12, "bold"), padx=14,
-                                     command=lambda: self._line_close(True))
-            self.line_go.pack(side="left", padx=6)
-        self.line_stop = tk.Button(bf, text="Stop", bg="#d9534f", fg="white",
-                                   font=("TkDefaultFont", 12, "bold"), padx=14,
-                                   command=self._line_stop)
-        self.line_stop.pack(side="left", padx=6)
-        self.app.root.bell()
-
-    def _line_close(self, ok):
-        """Continue: the run goes on, the pop-up stays open ('Pipetting...').
-        Stop: STOP ALL, the pop-up closes."""
-        cb, self.line_cb = getattr(self, "line_cb", None), None
-        if ok and getattr(self, "line_dialog", None) is not None:
-            try:
-                self.line_go.destroy()
-                self.line_busy.configure(text="Pipetting...")
-                self.line_busy.pack(side="left", padx=6, before=self.line_stop)
-            except tk.TclError:
-                pass
+        if error:
+            tk.Button(bf, text="Close", font=("TkDefaultFont", 12, "bold"), padx=14,
+                      command=self._destroy_line_dialog).pack(side="left", padx=6)
         else:
-            self._destroy_line_dialog()
-        if cb is not None:
-            cb(ok)
-        if not ok:
-            self.app.stop_all()
+            ttk.Label(bf, text="Pipetting...", font=big, foreground="#2e8b57").pack(
+                side="left", padx=6)
+            tk.Button(bf, text="Stop", bg="#d9534f", fg="white",
+                      font=("TkDefaultFont", 12, "bold"), padx=14,
+                      command=self._line_stop).pack(side="left", padx=6)
+        cb, self.line_cb = self.line_cb, None
+        # the runner goes on (or stops with the reason) once this call has returned
+        self.after(0, lambda: cb(not error, error))
+
+    def _mark_pipette(self, img, d_mm):
+        """A cyan ring on the tube axis at d_mm below the tube's top (the same scale as the
+        line: depth = tube length - fraction * scan length)."""
+        cfg = self.cfg()
+        if not cfg.scan_length_mm:
+            return
+        f = (cfg.tube_length_mm - d_mm) / cfg.scan_length_mm
+        (bx, by), (tx, ty) = cfg.bottom, cfg.top
+        p = (int(round(bx + f * (tx - bx))), int(round(by + f * (ty - by))))
+        cv2.circle(img, p, 9, (255, 255, 0), 2)
+        cv2.putText(img, "pipette", (p[0] + 12, p[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                    (255, 255, 0), 2)
 
     def _line_stop(self):
-        """Stop: before Continue = like Stop in a PAUSE; while pipetting = STOP ALL too."""
-        if getattr(self, "line_cb", None) is not None:
-            self._line_close(False)
-        else:
-            self._destroy_line_dialog()
-            self.app.stop_all()
-
-    def _line_window_closed(self):
-        """The window's X: Stop while it waits for Continue, else only close it."""
-        if getattr(self, "line_cb", None) is not None:
-            self._line_close(False)
-        else:
-            self._destroy_line_dialog()
+        """Stop in the pop-up = STOP ALL (closes it too)."""
+        self._destroy_line_dialog()
+        self.app.stop_all()
 
     def close_line_popup(self):
         """A CAMERA CLOSE row: the pipette is done, close the pop-up (none open = nothing)."""
-        if getattr(self, "line_cb", None) is None:
-            self._destroy_line_dialog()
+        self._destroy_line_dialog()
 
     def _destroy_line_dialog(self):
         d, self.line_dialog = getattr(self, "line_dialog", None), None
+        self.line_live = None
         if d is not None:
             try:
                 d.destroy()
@@ -659,9 +664,11 @@ class CameraPage(ttk.Frame):
                 pass
 
     def cancel_line(self):
-        """The run stopped (STOP ALL) while the pop-up was open."""
+        """The run stopped (STOP ALL) or that sequence ended: close the pop-up, except an
+        error pop-up (it says why the run stopped)."""
         self.line_cb = None
-        self._destroy_line_dialog()
+        if not getattr(self, "line_error", False):
+            self._destroy_line_dialog()
 
     def _tick(self):
         try:
@@ -673,6 +680,14 @@ class CameraPage(ttk.Frame):
                 self.b_cam.configure(text="Start camera")
                 if self.source == "live":
                     self.source = "none"
+            live = getattr(self, "line_live", None)
+            if live is not None and self.camera.is_open:      # the pop-up's live view
+                frame = self.camera.latest()
+                if frame is not None:
+                    try:
+                        live.show(frame)
+                    except tk.TclError:
+                        self.line_live = None
             if self.source == "live" and self.app.current_page() == "camera":
                 frame = self.camera.latest()
                 if frame is not None:

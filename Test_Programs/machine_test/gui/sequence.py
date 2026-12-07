@@ -118,7 +118,7 @@ def plan_sync(items):
 ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID", "CLEARZONE",
                "ARC", "CAMERA"]
 # CAMERA LINE (user, 2026-12-07): a picture of the tube at the camera, its liquid line, and
-# 'Camera pipetting depth' worked out from it; a pop-up shows it and waits for Continue
+# 'Camera pipetting depth' worked out from it; a pop-up shows it (no waiting) until CAMERA CLOSE
 CAMERA_WHAT = "LINE"
 # CAMERA CLOSE (user, 2026-12-07): the pop-up stays open while the pipette works and this row
 # closes it (e.g. once the pipette is back at the tube entry); it can share a step
@@ -786,13 +786,13 @@ class SequenceRunner:
         self.waits.pop(k, None)
         self._check_group_done()
 
-    def _camera_done(self, ok):
-        """The CAMERA pop-up was closed: Continue (ok) or Stop."""
+    def _camera_done(self, ok, error=""):
+        """The CAMERA picture is worked out (ok: go on) or can't be (error: stop)."""
         if not self.running or not self.camera_busy:
             return
         self.camera_busy = False
         if not ok:
-            self._finish("Stopped at the camera picture", False)
+            self._finish(f"Stopped: CAMERA: {error or 'no pipetting position'}", False)
             return
         self._check_group_done()
 
@@ -1094,7 +1094,7 @@ class SequencePanel(ttk.LabelFrame):
         self.speed_var.set("")
         self.speed_entry.configure(state="disabled")
         self.named_var.set("LINE: a picture of the tube at the camera -> 'Camera pipetting "
-                           "depth' (pop-up: Continue / Stop; it stays open);  CLOSE: closes "
+                           "depth' (a pop-up shows it, the run goes on);  CLOSE: closes "
                            "the pop-up")
 
     def _fill_default_speed(self):
