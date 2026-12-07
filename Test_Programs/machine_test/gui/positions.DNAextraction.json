@@ -686,6 +686,12 @@
           "Y": null,
           "Z1": null,
           "Z2": null
+        },
+        "collect": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
         }
       },
       "kinds": [
@@ -792,6 +798,12 @@
           "Z2": null
         },
         "dismount": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "collect": {
           "X": null,
           "Y": null,
           "Z1": null,
@@ -911,6 +923,12 @@
           "Y": null,
           "Z1": null,
           "Z2": null
+        },
+        "collect": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
         }
       },
       "kinds": [
@@ -1016,6 +1034,12 @@
           "Z2": null
         },
         "dismount": {
+          "X": null,
+          "Y": null,
+          "Z1": null,
+          "Z2": null
+        },
+        "collect": {
           "X": null,
           "Y": null,
           "Z1": null,
@@ -1128,10 +1152,17 @@
           "Y": null,
           "Z1": null,
           "Z2": null
+        },
+        "collect": {
+          "X": 10.0,
+          "Y": null,
+          "Z1": 10.0,
+          "Z2": null
         }
       },
       "kinds": [
-        "entry"
+        "entry",
+        "collect"
       ]
     }
   },
@@ -1281,6 +1312,9 @@
       "Open",
       "Closed",
       "Wide open"
+    ],
+    "group kinds": [
+      "Tray tube pipette position | collect"
     ]
   },
   "point_approach": {
@@ -1304,6 +1338,12 @@
         "Z2": null
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1334,6 +1374,12 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "Camera tube mounting position": {
@@ -1356,6 +1402,12 @@
         "Z2": -30.0
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1386,6 +1438,12 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "Camera pipetting zero": {
@@ -1408,6 +1466,12 @@
         "Z2": null
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1438,6 +1502,12 @@
         "Y": null,
         "Z1": null,
         "Z2": -35.0
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "Pipette dismount position": {
@@ -1464,6 +1534,12 @@
         "Y": null,
         "Z1": -30.0,
         "Z2": null
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "ExcenterShaker pipette position": {
@@ -1486,6 +1562,12 @@
         "Z2": null
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1516,6 +1598,12 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "TubeOpener pipette position": {
@@ -1538,6 +1626,12 @@
         "Z2": null
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1568,6 +1662,12 @@
         "Y": null,
         "Z1": null,
         "Z2": null
+      },
+      "collect": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
       }
     },
     "Centrifuge index start": {
@@ -1590,6 +1690,12 @@
         "Z2": null
       },
       "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "collect": {
         "X": null,
         "Y": null,
         "Z1": null,
@@ -1652,7 +1758,8 @@
         "entry": 1750,
         "leave": -300,
         "release": null,
-        "dismount": null
+        "dismount": null,
+        "collect": null
       }
     }
   },
