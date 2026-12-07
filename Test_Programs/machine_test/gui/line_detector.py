@@ -17,7 +17,13 @@ now parameters (LineConfig), so they can be calibrated on the Camera page:
 How it works: 300 points along bottom -> top; the LAB lightness of each; smoothed (25-point
 average); the jump (abs of the gradient) at each point, 10 % at both ends ignored; the
 strongest jump is the line, if it is at least the threshold. Its place along the line
-(fraction 0 = bottom, 1 = top) gives the depth:
+(fraction 0 = bottom, 1 = top) gives the depth.
+ONE CHANGE from theirs (user, 2026-12-07): when there are several peaks (separate stretches
+of the jump curve at or above the threshold), e.g. the pellet / clear liquid line AND the
+liquid's top surface, the DEEPEST one is the line (the one furthest from the tube's top, the
+zero point); the others are in LineResult.others and drawn as small yellow ticks. With one
+peak it is the same as theirs.
+    
     mm from the top = tube_length_mm - fraction * scan_length_mm
 
 Needs OpenCV (cv2) and NumPy. On the Raspberry Pi:
@@ -54,10 +60,11 @@ class LineResult:
     x: int | None             # pixel of the line on the tube axis (None = not found)
     y: int | None
     fraction: float | None    # 0 = bottom point, 1 = top point
-    strength: float           # the strongest jump (found when >= threshold)
+    strength: float           # the chosen peak's jump (found when >= threshold)
     depth_mm: float | None    # mm from the top of the tube (None = not found)
     profile: object = None    # the smoothed lightness along the axis (numpy array)
     jumps: object = None      # the jump at each point (numpy array, ends zeroed)
+    others: list = None       # the peaks NOT chosen: [(x, y, fraction, strength), ...]
 
 
 def find_line(frame, cfg: LineConfig) -> LineResult:
@@ -84,10 +91,29 @@ def find_line(frame, cfg: LineConfig) -> LineResult:
     if strength < cfg.threshold:
         return LineResult(False, None, None, None, strength, None, smoothed, gradient)
 
-    i = int(np.argmax(gradient))
+    peaks = find_peaks(gradient, cfg.threshold)
+    i = peaks[0]                  # the deepest (index 0 = bottom): furthest from the top
     fraction = i / N_POINTS
-    return LineResult(True, int(xs[i]), int(ys[i]), fraction, strength,
-                      depth_from_top(fraction, cfg), smoothed, gradient)
+    others = [(int(xs[k]), int(ys[k]), k / N_POINTS, float(gradient[k])) for k in peaks[1:]]
+    return LineResult(True, int(xs[i]), int(ys[i]), fraction, float(gradient[i]),
+                      depth_from_top(fraction, cfg), smoothed, gradient, others)
+
+
+def find_peaks(gradient, threshold):
+    """The peaks: one per stretch of points at or above the threshold (its highest point),
+    bottom first."""
+    above = gradient >= threshold
+    peaks, k, n = [], 0, len(gradient)
+    while k < n:
+        if above[k]:
+            j = k
+            while j < n and above[j]:
+                j += 1
+            peaks.append(k + int(np.argmax(gradient[k:j])))
+            k = j
+        else:
+            k += 1
+    return peaks
 
 
 def depth_from_top(fraction, cfg: LineConfig):
@@ -117,6 +143,9 @@ def draw_overlay(frame, res: LineResult, cfg: LineConfig):
         length = max(1e-9, float(np.sqrt(dx ** 2 + dy ** 2)))
         px = int(-dy / length * 22)
         py = int(dx / length * 22)
+        for ox, oy, _, _ in res.others or []:          # peaks not chosen (yellow)
+            cv2.line(overlay, (ox - px // 2, oy - py // 2), (ox + px // 2, oy + py // 2),
+                     (0, 220, 255), 2)
         x, y = res.x, res.y
         cv2.line(overlay, (x - px, y - py), (x + px, y + py), (0, 60, 255), 3)
         cv2.circle(overlay, (x, y), 5, (255, 255, 255), -1)
@@ -124,7 +153,8 @@ def draw_overlay(frame, res: LineResult, cfg: LineConfig):
 
         cv2.rectangle(overlay, (0, 0), (overlay.shape[1], 50), (0, 0, 0), -1)
         cv2.putText(overlay,
-                    f"Line: {res.depth_mm} mm from top  |  strength: {res.strength:.1f}",
+                    f"Line: {res.depth_mm} mm from top  |  strength: {res.strength:.1f}"
+                    + (f"  |  +{len(res.others)} (yellow)" if res.others else ""),
                     (12, 34), cv2.FONT_HERSHEY_SIMPLEX, 0.85, (0, 230, 100), 2)
 
     bar_h, bar_w, margin = 12, 120, 8
