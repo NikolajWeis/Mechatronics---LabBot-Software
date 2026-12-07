@@ -1,0 +1,20 @@
+step,action,axis,steps,speed,position
+1,GOTO,Z1,,,Safe travel height
+1,GOTO,Z2,,,Safe travel height
+1,GOTO,PUMP,,,Pump Neutral
+2,GOTO,X,,sync lead,Camera pipetting zero entry
+2,GOTO,Y,,sync,Camera pipetting zero entry
+3,GOTO,Z1,,,Camera pipetting zero entry
+4,GOTO,X,,sync 5,Camera pipetting zero
+4,GOTO,Z1,,sync,Camera pipetting zero
+5,GOTO,X,,sync 5,Camera sip {n}
+5,GOTO,Z1,,sync,Camera sip {n}
+6,GOTO,PUMP,,,Pump tube liquid volume
+7,WAIT,,1000,,
+8,GOTO,X,,sync 5,Camera pipetting zero
+8,GOTO,Z1,,sync,Camera pipetting zero
+9,GOTO,X,,sync 5,Camera pipetting zero entry
+9,GOTO,Z1,,sync,Camera pipetting zero entry
+10,GOTO,PUMP,1.0,,Pump tube liquid volume
+11,GOTO,Z1,,,Safe travel height
+11,GOTO,Z2,,,Safe travel height

@@ -37,7 +37,8 @@ from axes import (AXES, APPROACH_KINDS, ARCS, DANGER_ZONES, COLLECT_SPEED_AXES, 
                   AXIS_APPROACH, DROPPED_POINTS, GROUP_ALIASES, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
-                  PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM, NEW_GROUP_KINDS)
+                  PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM, NEW_GROUP_KINDS,
+                  CAMERA_SIP, MAX_SIPS, SIP_STEP_MM)
 
 KINDS_SEEDED = "group kinds"      # key in "seeded": new group kinds already ticked once
 
@@ -206,6 +207,7 @@ class PositionStore:
         self.rotor: dict = {}
         self.rotor_listeners = []
         self.camera_line = None     # the last CAMERA picture's result (not saved), see camera_target
+        self.camera_surface = None  # the last CAMERA SURFACE: dict(surface_mm, max_depth, found)
         self.listeners = []
         self.load()
 
@@ -597,6 +599,8 @@ class PositionStore:
 
     def n_numbers(self, name):
         """The numbers N can be for a {n} name (empty: not a usable {n} name)."""
+        if name == f"{CAMERA_SIP} {N_TOKEN}":
+            return list(range(1, MAX_SIPS + 1))
         g, _ = self.n_group(name)
         return list(self.numbers(g)) if g else []
 
@@ -701,6 +705,8 @@ class PositionStore:
             return True
         if name == CAMERA_DEPTH and axis in CAMERA_DEPTH_AXES:
             return True
+        if self.sip_number(name) is not None and axis in CAMERA_DEPTH_AXES:
+            return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
 
     def _entry(self, axis, name):
@@ -731,6 +737,10 @@ class PositionStore:
         if name == CAMERA_DEPTH:                        # from the last camera picture
             c = self.camera_line
             return None if c is None else c.get(axis)
+        k = self.sip_number(name)
+        if k is not None:                               # a sip below the liquid's surface
+            t = self.sip_target(k)
+            return None if t is None else t.get(axis)
         arc = self.catch_arc(name)
         if arc:
             p = self.catch_point(arc)
@@ -772,7 +782,8 @@ class PositionStore:
 
     def is_calculated(self, name):
         """Calculated when a row runs (not taught): the rotor catch, the camera depth."""
-        return bool(self.catch_arc(name)) or name == CAMERA_DEPTH
+        return (bool(self.catch_arc(name)) or name == CAMERA_DEPTH
+                or self.sip_number(name) is not None)
 
     # ---------------------------------------------------------------- the camera's liquid line
     def camera_target(self, depth_mm, margin_mm, max_depth_mm):
@@ -796,6 +807,41 @@ class PositionStore:
         d = min(max(depth_mm - margin_mm, 0.0), max_depth_mm)
         return {"X": round(zero["X"] + d * dx / length, 3), "Y": zero["Y"],
                 "Z1": round(zero["Z1"] + d * dz / length, 3), "d_mm": round(d, 2)}
+
+    # ---- stepwise sips (the pipette tip analysis show, user 2026-12-07)
+    @staticmethod
+    def sip_number(name):
+        """'Camera sip 3' -> 3 (1..MAX_SIPS), else None."""
+        head, _, num = str(name).rpartition(" ")
+        if head != CAMERA_SIP or not num.isdigit():
+            return None
+        k = int(num)
+        return k if 1 <= k <= MAX_SIPS else None
+
+    def sip_depth(self, k):
+        """mm into the tube (from the zero) of sip k, or None: no CAMERA SURFACE yet, or
+        deeper than the max depth."""
+        s = self.camera_surface
+        if not s:
+            return None
+        d = s["surface_mm"] + SIP_STEP_MM * k
+        return d if d <= s["max_depth"] + 1e-9 else None
+
+    def sip_target(self, k):
+        d = self.sip_depth(k)
+        if d is None:
+            return None
+        try:
+            return self.camera_target(d, 0.0, d)
+        except ValueError:
+            return None
+
+    def sip_too_deep(self, k):
+        """IF TOO_DEEP in Main Control: sip k can't be done (deeper than max / no surface)."""
+        return self.sip_depth(k) is None
+
+    def set_camera_surface(self, result):
+        self.camera_surface = result
 
     def camera_default(self):
         """The default pipetting place (no clear line): 'Camera pipetting position'."""

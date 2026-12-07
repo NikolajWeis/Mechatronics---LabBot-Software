@@ -392,6 +392,12 @@ CAMERA_ZERO = "Camera pipetting zero"
 CAMERA_DEFAULT = "Camera pipetting position"
 CAMERA_DEPTH = "Camera pipetting depth"
 CAMERA_DEPTH_AXES = ("X", "Y", "Z1")
+# Stepwise sips (user, 2026-12-07, the pipette tip analysis show): a CAMERA SURFACE row finds
+# the liquid's TOP line; "Camera sip N" = N x SIP_STEP_MM below it, along the tube from the
+# zero (like the depth), N = 1..MAX_SIPS; deeper than the Camera tab's max depth = not there
+CAMERA_SIP = "Camera sip"
+SIP_STEP_MM = 5.0
+MAX_SIPS = 20
 
 # Entry / leave points of gantry POINTS: "<point> entry" = the point + these offsets (mm),
 # like the groups' (edited in Positions -> Points). Offered once per name.

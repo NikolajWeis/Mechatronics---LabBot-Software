@@ -35,7 +35,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import CAMERA_DEFAULT, CAMERA_ZERO
+from axes import CAMERA_DEFAULT, CAMERA_SIP, CAMERA_ZERO, SIP_STEP_MM
 from ui import ScrollColumn
 
 try:
@@ -477,7 +477,7 @@ class CameraPage(ttk.Frame):
             self.camera.close()
 
     # ------------------------------------------------------------------ in a run: CAMERA LINE
-    def take_line(self, callback):
+    def take_line(self, callback, surface=False):
         """A CAMERA LINE row (sequence.py): picture -> line -> 'Camera pipetting depth' ->
         pop-up. callback(ok, error): called once the place is worked out (ok) or can't be
         (error). Never blocks Tk. The pop-up stays open while the pipette works (user,
@@ -485,6 +485,9 @@ class CameraPage(ttk.Frame):
         self._destroy_line_dialog()                       # the previous tube's, if still open
         self.line_cb = callback
         self.app.positions.set_camera_line(None)          # never the previous tube's value
+        self.line_surface = surface       # CAMERA SURFACE: the TOP line -> the sips
+        if surface:
+            self.app.positions.set_camera_surface(None)
         self.line_try = 1
         self._grab(self._line_frame)
 
@@ -494,6 +497,7 @@ class CameraPage(ttk.Frame):
         waits: callback(True, "") at once, also when it can't analyse (the show goes on)."""
         self._destroy_line_dialog()
         self.line_cb = callback
+        self.last_tip = None            # Main Control IF CLEAR / DIRTY: set by the result
         self._grab(self._tip_frame)
 
     def _grab(self, handler):
@@ -544,7 +548,9 @@ class CameraPage(ttk.Frame):
         c = self.cfg_raw
         margin = float(c.get("aspirate_offset_mm", DEFAULT_ASPIRATE_OFFSET))
         max_depth = float(c.get("max_depth_mm", DEFAULT_MAX_DEPTH))
-        res = find_line(frame, self.cfg()) if frame is not None and not MISSING else None
+        surface = getattr(self, "line_surface", False)
+        res = (find_line(frame, self.cfg(), pick="top" if surface else "deepest")
+               if frame is not None and not MISSING else None)
         tries = getattr(self, "line_try", LINE_ATTEMPTS)
         if not (res and res.found) and tries < LINE_ATTEMPTS and self.camera.is_open:
             # no clear line (or no picture): a new picture (not in test mode: the same still)
@@ -559,6 +565,9 @@ class CameraPage(ttk.Frame):
             return
         if tries > 1:
             source = f"{source} (picture {tries})"
+        if surface:
+            self._surface_frame(frame, res, source, err, max_depth)
+            return
         out = dict(found=bool(res and res.found), depth_mm=res.depth_mm if res else None,
                    strength=res.strength if res else None, source=source)
         error = ""
@@ -581,6 +590,49 @@ class CameraPage(ttk.Frame):
             f"X {out['X']:.2f} / Z1 {out['Z1']:.2f}" if out["found"] else
             f"no clear line ({out['reason']}): default '{CAMERA_DEFAULT}' X {out['X']:.2f} / Z1 {out['Z1']:.2f}"))
         self._line_popup(frame, res, out, margin, max_depth, error)
+
+    def _surface_frame(self, frame, res, source, err, max_depth):
+        """CAMERA SURFACE: the liquid's top line = where the sips start; sip k = k x 5 mm
+        below it (no line: from the tube entrance). Pop-up with the sips marked; no waiting."""
+        store = self.app.positions
+        found = bool(res and res.found)
+        top = float(res.depth_mm) if found else 0.0
+        top = max(0.0, min(top, max_depth))
+        error = ""
+        try:
+            store.camera_target(0.0, 0.0, 0.0)              # the zero + entry are taught
+        except ValueError as exc:
+            error = str(exc)
+        store.set_camera_surface(None if error else dict(
+            surface_mm=top, max_depth=max_depth, found=found, source=source))
+        sips = [k for k in range(1, 100) if top + SIP_STEP_MM * k <= max_depth + 1e-9]
+        if frame is not None and not MISSING and res is not None:
+            self._add_result(frame, source + " (surface)", res, 0.0)
+        reason = err or (f"strength {res.strength:.1f}" if res is not None else "no picture")
+        self.app.log("Camera surface: " + (error if error else (
+            f"top line {top:g} mm from the top" if found else
+            f"no line ({reason}): the sips start at the tube entrance")
+            + f"; sips every {SIP_STEP_MM:g} mm: {len(sips)} down to {max_depth:g} mm"))
+        d, still, big = self._popup("Camera: liquid surface", "Picture: the surface and the sips")
+        self.line_error = bool(error)
+        if still is not None:
+            if frame is not None:
+                shown = draw_overlay(frame, res, self.cfg())
+                for k in sips:
+                    self._mark_pipette(shown, top + SIP_STEP_MM * k, str(k))
+                self._show_later(still, shown)
+            else:
+                still.message("no picture")
+        if error:
+            lines = [("Cannot work out the sips: the run is stopped", big), (error, None)]
+        else:
+            lines = [((f"Liquid surface: {top:g} mm from the top of the tube" if found else
+                       f"No line found ({reason}): the sips start at the tube entrance"), big),
+                     (f"Sips every {SIP_STEP_MM:g} mm below it along the tube (cyan): "
+                      + (", ".join(f"{k}: {top + SIP_STEP_MM * k:g} mm" for k in sips)
+                         or "none") + f"   (max depth {max_depth:g} mm)", None)]
+        self._popup_bottom(d, lines, big, error, busy="Running...")
+        self._go_on(error)
 
     def _add_result(self, frame, source, res, margin):
         """The picture also goes in this tab's result list (like Scan now)."""
@@ -701,6 +753,7 @@ class CameraPage(ttk.Frame):
             if res is not None:
                 self.tip.record(frame, f"run: {source}", res)
         err = err or "no picture"
+        self.last_tip = None if res is None else bool(res.clear)
         if res is None:
             self.app.log(f"Tip analysis ({source or 'run'}): no analysis: {err}")
         d, still, big = self._popup("Camera: pipette tip", "Picture: the tip")
@@ -740,7 +793,7 @@ class CameraPage(ttk.Frame):
         self.app.root.bell()
         self._go_on()
 
-    def _mark_pipette(self, img, d_mm):
+    def _mark_pipette(self, img, d_mm, label="pipette"):
         """A cyan ring on the tube axis at d_mm below the tube's top (the same scale as the
         line: depth = tube length - fraction * scan length)."""
         cfg = self.cfg()
@@ -750,7 +803,7 @@ class CameraPage(ttk.Frame):
         (bx, by), (tx, ty) = cfg.bottom, cfg.top
         p = (int(round(bx + f * (tx - bx))), int(round(by + f * (ty - by))))
         cv2.circle(img, p, 9, (255, 255, 0), 2)
-        cv2.putText(img, "pipette", (p[0] + 12, p[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+        cv2.putText(img, label, (p[0] + 12, p[1] + 5), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
                     (255, 255, 0), 2)
 
     def _line_stop(self):

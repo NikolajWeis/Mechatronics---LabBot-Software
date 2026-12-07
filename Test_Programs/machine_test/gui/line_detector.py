@@ -67,8 +67,10 @@ class LineResult:
     others: list = None       # the peaks NOT chosen: [(x, y, fraction, strength), ...]
 
 
-def find_line(frame, cfg: LineConfig) -> LineResult:
-    """The previous group's _find_phase_line, with cfg instead of their constants."""
+def find_line(frame, cfg: LineConfig, pick="deepest") -> LineResult:
+    """The previous group's _find_phase_line, with cfg instead of their constants.
+    pick: "deepest" = the lowest peak (the pellet line, default); "top" = the highest peak
+    (the liquid's top surface: CAMERA SURFACE, user 2026-12-07)."""
     xs = np.linspace(cfg.bottom[0], cfg.top[0], N_POINTS).astype(int)
     ys = np.linspace(cfg.bottom[1], cfg.top[1], N_POINTS).astype(int)
 
@@ -92,9 +94,10 @@ def find_line(frame, cfg: LineConfig) -> LineResult:
         return LineResult(False, None, None, None, strength, None, smoothed, gradient)
 
     peaks = find_peaks(gradient, cfg.threshold)
-    i = peaks[0]                  # the deepest (index 0 = bottom): furthest from the top
+    i = peaks[-1] if pick == "top" else peaks[0]     # index 0 = bottom
     fraction = i / N_POINTS
-    others = [(int(xs[k]), int(ys[k]), k / N_POINTS, float(gradient[k])) for k in peaks[1:]]
+    others = [(int(xs[k]), int(ys[k]), k / N_POINTS, float(gradient[k])) for k in peaks
+              if k != i]
     return LineResult(True, int(xs[i]), int(ys[i]), fraction, float(gradient[i]),
                       depth_from_top(fraction, cfg), smoothed, gradient, others)
 

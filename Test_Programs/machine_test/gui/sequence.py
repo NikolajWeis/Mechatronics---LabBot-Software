@@ -126,9 +126,13 @@ CAMERA_CLOSE = "CLOSE"
 # CAMERA TIP (user, 2026-12-07, for the show): a picture of the pipette tip -> the Camera
 # tab's tip analysis -> a CLEAR (green) / NOT CLEAR (red) flag in the pop-up, no waiting
 CAMERA_TIP = "TIP"
-CAMERA_WHATS = (CAMERA_WHAT, CAMERA_TIP, CAMERA_CLOSE)
+# CAMERA SURFACE (user, 2026-12-07, the show): a picture -> the liquid's TOP line -> the sips
+# 'Camera sip N' (N x 5 mm below it); its pop-up stays like TIP's
+CAMERA_SURFACE = "SURFACE"
+CAMERA_WHATS = (CAMERA_WHAT, CAMERA_TIP, CAMERA_SURFACE, CAMERA_CLOSE)
 CAMERA_TEXT = {CAMERA_WHAT: "picture -> liquid line -> Camera pipetting depth",
                CAMERA_TIP: "picture of the tip -> tip analysis (CLEAR / NOT CLEAR)",
+               CAMERA_SURFACE: "picture -> the liquid's top line -> Camera sip 1, 2, ...",
                CAMERA_CLOSE: "close the camera pop-up"}
 
 
@@ -608,9 +612,11 @@ class SequenceRunner:
             # a LINE pop-up closes at the end of this sequence; a TIP pop-up stays open until
             # a CAMERA CLOSE row (user, 2026-12-07: the show talks from it until the tip is
             # dismounted, in another block), the next picture or its X
-            self.camera_shown = _camera_what(pics[0]) != CAMERA_TIP
+            self.camera_shown = _camera_what(pics[0]) not in (CAMERA_TIP, CAMERA_SURFACE)
             if _camera_what(pics[0]) == CAMERA_TIP:
                 cp.take_tip(self._camera_done)
+            elif _camera_what(pics[0]) == CAMERA_SURFACE:
+                cp.take_line(self._camera_done, surface=True)
             else:
                 cp.take_line(self._camera_done)
             return

@@ -22,6 +22,15 @@ Row actions:
                                       Each alone in its step; no loop inside a loop (put the
                                       inner part in its own Main Control file and RUN it)
 
+    IF        -           <cond>      (user, 2026-12-07) the steps up to ELSE / END_IF run only
+    ELSE                              when the condition holds WHEN THE IF IS REACHED in the
+    END_IF                            run; the ELSE part otherwise. Conditions: CLEAR / DIRTY =
+                                      the last tip analysis (CAMERA TIP; no analysis = DIRTY),
+                                      TOO_DEEP = 'Camera sip n' is past the max depth (or no
+                                      CAMERA SURFACE yet). Each alone in its step
+    BREAK                             leave the loop around it now (the rest of it is skipped)
+    MESSAGE   <message>   -           show the message (a window that stays, no waiting)
+
 N column of a RUN row: a number, or a formula with n (the loop counter) and TUBES: n, n+1,
 n+96, 2*n-1. Empty inside a loop = n.
 HOLE (user, 2026-12-06) = the balanced centrifuge hole for tube n when TUBES tubes go in
@@ -58,7 +67,10 @@ from axes import (ARCS, AXES, CAMERA_DEPTH, HOME_ALL_CHECK, HOME_EVERYTHING_ORDE
 from positions import N_TOKEN, apply_n, uses_n
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, folder_order, group_rows, load_rows, sort_rows, row_axes
 
-MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL", "LOOP", "END_LOOP"]
+MAIN_ACTIONS = ["RUN", "WAIT", "PAUSE", "HOME_ALL", "LOOP", "END_LOOP", "IF", "ELSE", "END_IF",
+                "BREAK", "MESSAGE"]
+IF_CONDS = ("CLEAR", "DIRTY", "TOO_DEEP")
+CONTROL = ("LOOP", "END_LOOP", "IF", "ELSE", "END_IF", "BREAK")     # alone in their step
 MAX_TUBES = 96
 MAX_UNDO = 50                   # Main Control: Undo steps kept
 MAX_DEPTH = 5                   # Main Control files running Main Control files
@@ -307,6 +319,8 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
         raise ValueError(f"step must be 1-{MAX_STEP}")
     if action == "ENDLOOP":
         action = "END_LOOP"
+    if action == "ENDIF":
+        action = "END_IF"
     if action not in MAIN_ACTIONS:
         raise ValueError(f"unknown action '{action}' (use {', '.join(MAIN_ACTIONS)})")
     out = dict(step=step, action=action, file="", value="", message="", n="")
@@ -345,6 +359,15 @@ def check_main_row(row: dict, default_step: int = 1) -> dict:
         out.update(value=ms)
     elif action == "PAUSE":
         out.update(message=message or "Continue?")
+    elif action == "MESSAGE":
+        if not message:
+            raise ValueError("MESSAGE needs a text")
+        out.update(message=message)
+    elif action == "IF":
+        cond = value_s.upper().replace(" ", "_")
+        if cond not in IF_CONDS:
+            raise ValueError(f"IF needs one of {', '.join(IF_CONDS)} as its value")
+        out.update(value=cond)
     return out
 
 
@@ -382,8 +405,28 @@ def expand_program(app, rows, tubes):
     copies with a concrete N, top_step = the step of the queue it belongs to (highlighted
     while it runs) and where = 'loop n = 3 (1-8)' / 'in file (N 3)'."""
     subs, out = {}, []
-    _expand(app, group_rows(rows), None, tubes, subs, out, [], None, "", "")
+    _expand(app, group_rows(rows), None, tubes, subs, out, [], None, "", "",
+            dict(need=(), loops=(), ids=[0]))
     return subs, out
+
+
+def _match_end(groups, i, here):
+    """IF at groups[i]: the index of its ELSE (or None) and of its END_IF (nested IFs
+    skipped)."""
+    depth, els = 0, None
+    for j in range(i + 1, len(groups)):
+        act = groups[j][1][0]["action"]
+        if act == "IF":
+            depth += 1
+        elif act == "END_IF":
+            if depth == 0:
+                return els, j
+            depth -= 1
+        elif act == "ELSE" and depth == 0:
+            if els is not None:
+                raise ValueError(f"{here}: two ELSE rows for one IF.")
+            els = j
+    raise ValueError(f"{here}: IF without an END_IF after it.")
 
 
 def _taught_check(app, sub_raw, resolved, where):
@@ -393,6 +436,8 @@ def _taught_check(app, sub_raw, resolved, where):
         return
     for raw, r in zip(sub_raw, resolved):
         if N_TOKEN in str(raw.get("position") or "") and r.get("axis"):
+            if store.is_calculated(r["position"]):       # a sip: worked out in the run
+                continue
             if store.get(r["axis"], r["position"]) is None:
                 raise ValueError(f"{where}: '{r['position']}' ({r['axis']}) is not set: teach "
                                  "it on the Positions tab (or use other numbers)")
@@ -407,7 +452,7 @@ def _set_check(app, rows, where):
         return
     for r in rows:
         name = str(r.get("position") or "")
-        if name == CAMERA_DEPTH:                 # worked out from the picture: its zero point
+        if name == CAMERA_DEPTH or store.sip_number(name) is not None:   # from the picture:
             try:                                 # + entry and the default must be taught
                 store.camera_target(0.0, 0.0, 0.0)
                 store.camera_default()
@@ -420,7 +465,9 @@ def _set_check(app, rows, where):
                              "Positions tab first")
 
 
-def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
+def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname, ctx):
+    """ctx: need = ((if id, True/False), ...) the IFs a step is inside (run time), loops =
+    the ids of the loops it is inside (BREAK), ids = a counter for new ids."""
     here_file = f"{fname}, " if fname else ""
     i = 0
     while i < len(groups):
@@ -428,10 +475,37 @@ def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
         ts = step if top_step is None else top_step
         here = f"{here_file}step {step}" + (f" ({where})" if where else "")
         acts = [r["action"] for r in grp]
-        if ("LOOP" in acts or "END_LOOP" in acts) and len(grp) > 1:
-            raise ValueError(f"{here}: a LOOP / END_LOOP row must be alone in its step.")
+        if any(a in CONTROL for a in acts) and len(grp) > 1:
+            raise ValueError(f"{here}: a {'/'.join(a for a in acts if a in CONTROL)} row must "
+                             "be alone in its step.")
         if acts[0] == "END_LOOP":
             raise ValueError(f"{here}: END_LOOP without a LOOP before it.")
+        if acts[0] in ("ELSE", "END_IF"):
+            raise ValueError(f"{here}: {acts[0]} without an IF before it.")
+        if acts[0] == "BREAK":
+            if not ctx["loops"]:
+                raise ValueError(f"{here}: BREAK is only possible inside a loop.")
+            out.append(dict(step=step, top_step=ts, rows=[], where=where, kind="BREAK",
+                            loop=ctx["loops"][-1], need=ctx["need"], loops=ctx["loops"]))
+            i += 1
+            continue
+        if acts[0] == "IF":
+            els, end = _match_end(groups, i, here)
+            ctx["ids"][0] += 1
+            iid = ctx["ids"][0]
+            cond = grp[0]["value"]
+            if cond == "TOO_DEEP" and n is None:
+                raise ValueError(f"{here}: IF TOO_DEEP needs the loop's n (put it in a loop).")
+            out.append(dict(step=step, top_step=ts, rows=[], where=where, kind="IF", cond=cond,
+                            n=n, if_id=iid, need=ctx["need"], loops=ctx["loops"]))
+            then_end = els if els is not None else end
+            _expand(app, groups[i + 1:then_end], n, tubes, subs, out, stack, top_step, where,
+                    fname, dict(ctx, need=ctx["need"] + ((iid, True),)))
+            if els is not None:
+                _expand(app, groups[els + 1:end], n, tubes, subs, out, stack, top_step, where,
+                        fname, dict(ctx, need=ctx["need"] + ((iid, False),)))
+            i = end + 1
+            continue
         if acts[0] == "LOOP":
             j = i + 1
             while j < len(groups) and groups[j][1][0]["action"] != "END_LOOP":
@@ -451,10 +525,12 @@ def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
                 raise ValueError(f"{here}: LOOP {grp[0]['value']} = {a} to {b} runs nothing "
                                  "(the first number is bigger than the last)")
             body = groups[i + 1:j]
+            ctx["ids"][0] += 1
+            inner = dict(ctx, loops=ctx["loops"] + (ctx["ids"][0],))
             for k in range(a, b + 1):
                 w = f"loop n = {k} ({a}-{b})"
                 _expand(app, body, k, tubes, subs, out, stack, top_step,
-                        f"{where}, {w}" if where else w, fname)
+                        f"{where}, {w}" if where else w, fname, inner)
             i = j + 1
             continue
         mains = [r for r in grp if r["action"] == "RUN" and is_main_file(r["file"])]
@@ -479,7 +555,7 @@ def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
                 w = short + (f" (N {nn})" if nn is not None else "") + (
                     f" pass {rep + 1}" if int(r["value"] or 1) > 1 else "")
                 _expand(app, group_rows(sub_rows), nn, tubes, subs, out, stack + [r["file"]],
-                        ts, f"{where}, {w}" if where else w, short)
+                        ts, f"{where}, {w}" if where else w, short, ctx)
             i += 1
             continue
         res = []
@@ -525,7 +601,8 @@ def _expand(app, groups, n, tubes, subs, out, stack, top_step, where, fname):
                                      "time, so they must use different axes: put one in "
                                      "another step.")
                 owner[name] = r["file"]
-        out.append(dict(step=step, top_step=ts, rows=res, where=where))
+        out.append(dict(step=step, top_step=ts, rows=res, where=where, need=ctx["need"],
+                        loops=ctx["loops"]))
         if len(out) > MAX_FLAT_STEPS:
             raise ValueError(f"The program unrolls to more than {MAX_FLAT_STEPS} steps: check "
                              "the loop ranges.")
@@ -545,6 +622,16 @@ def describe(r):
         return "", f"{r['value']} ms"
     if r["action"] == "PAUSE":
         return f"“{r['message']}”", ""
+    if r["action"] == "MESSAGE":
+        return f"show: “{r['message']}”", ""
+    if r["action"] == "IF":
+        return f"if {r['value']}", ""
+    if r["action"] == "ELSE":
+        return "else", ""
+    if r["action"] == "END_IF":
+        return "end of the if", ""
+    if r["action"] == "BREAK":
+        return "leave the loop", ""
     return "every axis, Z first", ""
 
 
@@ -729,11 +816,14 @@ class MasterRunner:
         self.paused_k = None
         self.pause_then = None   # what Continue starts (HOME_ALL: the homing after its check)
         self.gi, self.rep = 0, 1
+        self.ifs = {}            # IF id -> True / False (worked out when the IF was reached)
+        self.broken = set()      # loop ids left by BREAK
 
     # ------------------------------------------------------------- flow
     def start(self):
         self.running = True
         self.gi, self.rep = 0, 1
+        self.ifs, self.broken = {}, set()
         self.app.master = self
         self.app.add_runner(self)
         self._start_group()
@@ -741,12 +831,31 @@ class MasterRunner:
     def _start_group(self):
         if not self.running:
             return
-        if self.gi >= len(self.groups):
-            self.rep += 1
-            if self.rep > self.repeat:
-                self._finish("Finished ✔", True)
-                return
-            self.gi = 0
+        while True:
+            if self.gi >= len(self.groups):
+                self.rep += 1
+                if self.rep > self.repeat:
+                    self._finish("Finished ✔", True)
+                    return
+                self.gi = 0
+                self.ifs, self.broken = {}, set()
+            g = self.flat[self.gi]
+            if (any(self.ifs.get(iid) is not want for iid, want in g.get("need", ()))
+                    or any(lp in self.broken for lp in g.get("loops", ()))):
+                self.gi += 1                          # inside an IF that didn't hold / a left loop
+                continue
+            if g.get("kind") == "IF":
+                self.ifs[g["if_id"]] = ok = self._condition(g["cond"], g.get("n"))
+                self.app.log(f"Main Control: IF {g['cond']}" + (f" (n = {g['n']})" if g.get("n")
+                             is not None else "") + f": {'yes' if ok else 'no'}")
+                self.gi += 1
+                continue
+            if g.get("kind") == "BREAK":
+                self.broken.add(g["loop"])
+                self.app.log("Main Control: BREAK: the loop is left")
+                self.gi += 1
+                continue
+            break
         step, rows = self.groups[self.gi]
         self.on_step(self.gi, self.flat[self.gi], self.rep)
         self.children, self.waits = {}, {}
@@ -760,6 +869,8 @@ class MasterRunner:
                                                     lambda k=k: self._wait_done(k))
             elif act == "PAUSE":
                 self._open_pause(k, row["message"])
+            elif act == "MESSAGE":
+                self._show_message(row["message"])
             elif act == "RUN":
                 label = row["file"] + (f" (N {row['n']})" if row.get("n") not in ("", None) else "")
                 try:
@@ -811,6 +922,36 @@ class MasterRunner:
                 and self.dialog is None):
             self.gi += 1
             self._start_group()
+
+    def _condition(self, cond, n):
+        if cond in ("CLEAR", "DIRTY"):
+            cp = getattr(self.app, "camera_page", None)
+            clear = getattr(cp, "last_tip", None) is True
+            return clear if cond == "CLEAR" else not clear
+        if cond == "TOO_DEEP":
+            store = getattr(self.app, "positions", None)
+            return store is None or n is None or store.sip_too_deep(int(n))
+        return False
+
+    def _show_message(self, text):
+        """MESSAGE: a window with the text that stays (no waiting); the next one replaces it."""
+        self.app.log(f"Main Control MESSAGE: {text}")
+        old = getattr(self.app, "main_message", None)
+        if old is not None:
+            try:
+                old.destroy()
+            except tk.TclError:
+                pass
+        d = tk.Toplevel(self.app.root)
+        self.app.main_message = d
+        d.title("Main Control: message")
+        d.transient(self.app.root)
+        d.attributes("-topmost", True)
+        tk.Label(d, text=text, font=("TkDefaultFont", 18, "bold"), fg="#c0392b",
+                 wraplength=640, justify="center", padx=24, pady=18).pack()
+        tk.Button(d, text="Close", font=("TkDefaultFont", 12, "bold"), padx=14,
+                  command=d.destroy).pack(pady=(0, 14))
+        self.app.root.bell()
 
     # ------------------------------------------------------------- PAUSE
     def _open_pause(self, k, message, then=None):
@@ -1092,11 +1233,13 @@ class MainSequencePanel(ttk.LabelFrame):
         self.file_lbl.configure(text=f"Sequence: {self.file_var.get()}" if act == "RUN"
                                 and self.file_var.get() else
                                 "RUN: pick the sequence on the right" if act == "RUN" else "")
-        self.value_entry.configure(state="normal" if act in ("RUN", "WAIT", "LOOP")
+        self.value_entry.configure(state="normal" if act in ("RUN", "WAIT", "LOOP", "IF")
                                    else "disabled")
         if act == "LOOP" and ".." not in self.value_var.get():
             self.value_var.set("1..TUBES")
-        self.msg_entry.configure(state="normal" if act == "PAUSE" else "disabled")
+        if act == "IF" and self.value_var.get().strip().upper() not in IF_CONDS:
+            self.value_var.set("CLEAR")
+        self.msg_entry.configure(state="normal" if act in ("PAUSE", "MESSAGE") else "disabled")
         if act == "RUN" and not self.value_var.get().strip():
             self.value_var.set("1")
         with_n = False
@@ -1194,17 +1337,17 @@ class MainSequencePanel(ttk.LabelFrame):
                 foreground="#c0392b" if unbalanced_batches(t) else "#555")
         self.tree.delete(*self.tree.get_children())
         shade, last = 1, None
-        inside = False
+        depth = 0
         for i, r in enumerate(self.rows):
             if r["step"] != last:
                 shade, last = 1 - shade, r["step"]
             what, value = describe(r)
-            if r["action"] == "END_LOOP":
-                inside = False
-            if inside:
-                what = "      " + what                  # the steps of a loop: indented
+            if r["action"] in ("END_LOOP", "END_IF", "ELSE"):
+                depth = max(0, depth - 1)
+            what = "      " * depth + what               # inside a loop / an IF: indented
+            if r["action"] in ("LOOP", "IF", "ELSE"):
+                depth += 1
             if r["action"] == "LOOP":
-                inside = True
                 if "TUBES" in r["value"]:
                     try:
                         a, b = loop_range(r["value"], self.tubes())
