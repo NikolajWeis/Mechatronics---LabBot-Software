@@ -33,7 +33,7 @@ from tkinter import messagebox, ttk
 
 import units
 from axes import (AXES, APPROACH_KINDS, ARCS, DANGER_ZONES, COLLECT_SPEED_AXES, DEFAULT_GROUPS,
-                  DEFAULT_POSITIONS,
+                  DEFAULT_POSITIONS, CAMERA_DEFAULT, CAMERA_DEPTH, CAMERA_DEPTH_AXES, CAMERA_ZERO,
                   AXIS_APPROACH, DROPPED_POINTS, GROUP_ALIASES, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
@@ -203,6 +203,7 @@ class PositionStore:
         # saved: unknown at start, after a STOP during an ARC and after a disconnect
         self.rotor: dict = {}
         self.rotor_listeners = []
+        self.camera_line = None     # the last CAMERA picture's result (not saved), see camera_target
         self.listeners = []
         self.load()
 
@@ -684,6 +685,8 @@ class PositionStore:
             return True
         if self.catch_arc(name) and axis in ("X", "Y", "Z2"):
             return True
+        if name == CAMERA_DEPTH and axis in CAMERA_DEPTH_AXES:
+            return True
         return axis in GANTRY_AXES and self.split_name(name) is not None
 
     def _entry(self, axis, name):
@@ -711,6 +714,9 @@ class PositionStore:
             base = self._entry(axis, sp[0])[1]
             off = self.point_approach[sp[0]][sp[1]].get(axis)
             return None if base is None else (base if off is None else round(base + off, 3))
+        if name == CAMERA_DEPTH:                        # from the last camera picture
+            c = self.camera_line
+            return None if c is None else c.get(axis)
         arc = self.catch_arc(name)
         if arc:
             p = self.catch_point(arc)
@@ -749,6 +755,43 @@ class PositionStore:
     def remove(self, axis, name):
         self.data[axis] = [e for e in self.data.get(axis, []) if e[0] != name]
         self.changed()
+
+    def is_calculated(self, name):
+        """Calculated when a row runs (not taught): the rotor catch, the camera depth."""
+        return bool(self.catch_arc(name)) or name == CAMERA_DEPTH
+
+    # ---------------------------------------------------------------- the camera's liquid line
+    def camera_target(self, depth_mm, margin_mm, max_depth_mm):
+        """Where the pipette goes for a line `depth_mm` from the top of the tube (user,
+        2026-12-07): from 'Camera pipetting zero' (the tip at the tube entrance) along the
+        tube, the direction = from the zero's entry to the zero (the 45 degree line), by
+        d = depth - margin, kept within 0..max depth. Returns dict(X, Y, Z1, d_mm).
+        Raises ValueError (readable) when the zero or its entry isn't taught."""
+        zero = {ax: self.get(ax, CAMERA_ZERO) for ax in CAMERA_DEPTH_AXES}
+        ent = {ax: self.get(ax, f"{CAMERA_ZERO} entry") for ax in ("X", "Z1")}
+        if None in zero.values():
+            raise ValueError(f"'{CAMERA_ZERO}' X / Y / Z1 is not set (Positions tab)")
+        if None in ent.values():
+            raise ValueError(f"'{CAMERA_ZERO} entry' is not set (tick entry, give its "
+                             "offsets on the Positions tab)")
+        dx, dz = zero["X"] - ent["X"], zero["Z1"] - ent["Z1"]
+        length = math.hypot(dx, dz)
+        if length < 1:
+            raise ValueError(f"'{CAMERA_ZERO}' and its entry are at the same place: no "
+                             "direction into the tube")
+        d = min(max(depth_mm - margin_mm, 0.0), max_depth_mm)
+        return {"X": round(zero["X"] + d * dx / length, 3), "Y": zero["Y"],
+                "Z1": round(zero["Z1"] + d * dz / length, 3), "d_mm": round(d, 2)}
+
+    def camera_default(self):
+        """The default pipetting place (no clear line): 'Camera pipetting position'."""
+        out = {ax: self.get(ax, CAMERA_DEFAULT) for ax in CAMERA_DEPTH_AXES}
+        if None in out.values():
+            raise ValueError(f"'{CAMERA_DEFAULT}' X / Y / Z1 is not set (Positions tab)")
+        return out
+
+    def set_camera_line(self, result):
+        self.camera_line = result
 
     # ---------------------------------------------------------------- arcs (centrifuge rotor)
     def catch_arc(self, name):

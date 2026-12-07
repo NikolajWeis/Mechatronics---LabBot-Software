@@ -12,6 +12,12 @@ station camera, in two halves:
                           (tip_section.py / tip_analyzer.py: changed from a clear reference
                           picture, the buddy's grums.py method, + dark spots in the light).
 
+In a run (user, 2026-12-07): a CAMERA row calls take_line(): a fresh picture (the camera
+is opened if needed; without a camera: the picture opened here, for test mode), the line,
+and 'Camera pipetting depth' = 'Camera pipetting zero' + (line depth - "Aspirate above the
+line") along the tube (at most "Max depth"); no clear line = 'Camera pipetting position'
+(the default). A pop-up shows the picture and the values and waits: Continue / Stop.
+
 The top bar is shared: camera on / off, Open image (test with a saved picture), Save image.
 Settings (camera number, calibration) are saved in settings.json under "camera".
 
@@ -29,6 +35,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from axes import CAMERA_DEFAULT, CAMERA_ZERO
 from ui import ScrollColumn
 
 try:
@@ -48,6 +55,9 @@ IMAGE_DIR = os.path.join(HERE, "camera_images")      # Save image / Open image s
 LIVE_MS = 100                                         # live view: about 10 pictures a second
 MAX_RESULTS = 200
 DEFAULT_ASPIRATE_OFFSET = 3.0                         # theirs: vision_z_offset_mm (recipe)
+DEFAULT_MAX_DEPTH = 35.0      # mm into the tube at most (40 mm tube - 5; theirs: 38 max)
+UL_PER_MM = 17.5              # plunger: ul per mm (the previous group's ul_per_mm, unverified)
+PUMP_VOLUME = "Pump tube liquid volume"               # the plunger travel: fixed (user)
 
 DEFAULT_SETTINGS = {
     "index": 0,
@@ -55,7 +65,8 @@ DEFAULT_SETTINGS = {
     "line": {"bottom": list(PREVIOUS_GROUP["bottom"]) if not MISSING else [384, 438],
              "top": list(PREVIOUS_GROUP["top"]) if not MISSING else [199, 253],
              "scan_length_mm": 20.0, "tube_length_mm": 40.0, "threshold": 3.0,
-             "aspirate_offset_mm": DEFAULT_ASPIRATE_OFFSET, "resolution": None},
+             "aspirate_offset_mm": DEFAULT_ASPIRATE_OFFSET,
+             "max_depth_mm": DEFAULT_MAX_DEPTH, "resolution": None},
 }
 
 
@@ -253,7 +264,8 @@ class CameraPage(ttk.Frame):
         self.num_vars = {}
         nums = (("scan_length_mm", "Scan length (mm)"), ("tube_length_mm", "Tube length (mm)"),
                 ("threshold", "Threshold (signal)"),
-                ("aspirate_offset_mm", "Aspirate above the line (mm)"))
+                ("aspirate_offset_mm", "Aspirate above the line (mm)"),
+                ("max_depth_mm", "Max depth into the tube (mm)"))
         nf = ttk.Frame(cal)
         nf.grid(row=3, column=0, columnspan=6, sticky="w", pady=(4, 0))
         for i, (key, label) in enumerate(nums):
@@ -453,6 +465,166 @@ class CameraPage(ttk.Frame):
         """Called when the GUI closes."""
         if not MISSING:
             self.camera.close()
+
+    # ------------------------------------------------------------------ in a run: CAMERA LINE
+    def take_line(self, callback):
+        """A CAMERA row (sequence.py): picture -> line -> 'Camera pipetting depth' -> pop-up.
+        callback(True) = Continue, callback(False) = Stop. Never blocks Tk."""
+        self.line_cb = callback
+        self.app.positions.set_camera_line(None)          # never the previous tube's value
+        if MISSING:
+            self._line_frame(None, "", f"no camera software ({MISSING})")
+            return
+        if self.camera.is_open:
+            def work():
+                frame = self.camera.fresh_frame()
+                self.done.put(lambda: self._line_frame(
+                    frame, f"camera {self.camera.index}",
+                    "" if frame is not None else "no new picture from the camera"))
+            threading.Thread(target=work, daemon=True).start()
+        elif self.source in ("file", "result") and self.still is not None:
+            self._line_frame(self.still, self.still_name, "")    # test: the picture opened here
+        else:
+            try:
+                idx = int(self.index_var.get())
+            except ValueError:
+                idx = 0
+
+            def work():
+                frame, err = None, ""
+                try:
+                    self.camera.open(idx)
+                    frame = self.camera.fresh_frame()
+                    if frame is None:
+                        err = "no picture from the camera"
+                except Exception as exc:              # noqa: BLE001 (shown to the user)
+                    err = f"camera {idx} did not open: {exc}"
+                self.done.put(lambda: self._line_opened(frame, idx, err))
+            threading.Thread(target=work, daemon=True).start()
+
+    def _line_opened(self, frame, idx, err):
+        if self.camera.is_open:
+            self.source = "live"
+            self.b_cam.configure(text="Stop camera")
+        self._line_frame(frame, f"camera {idx}", err)
+
+    def _line_frame(self, frame, source, err):
+        """Tk side: work out the place, remember it, show the pop-up."""
+        if getattr(self, "line_cb", None) is None:
+            return                                         # stopped meanwhile
+        store = self.app.positions
+        c = self.cfg_raw
+        margin = float(c.get("aspirate_offset_mm", DEFAULT_ASPIRATE_OFFSET))
+        max_depth = float(c.get("max_depth_mm", DEFAULT_MAX_DEPTH))
+        res = find_line(frame, self.cfg()) if frame is not None and not MISSING else None
+        out = dict(found=bool(res and res.found), depth_mm=res.depth_mm if res else None,
+                   strength=res.strength if res else None, source=source)
+        error = ""
+        try:
+            if out["found"]:
+                out.update(store.camera_target(res.depth_mm, margin, max_depth), default=False)
+            else:
+                out.update(store.camera_default(), default=True, d_mm=None)
+                out["reason"] = err or (f"strength {res.strength:.1f}, needs "
+                                        f"{float(c['threshold']):g}")
+        except ValueError as exc:
+            error = str(exc)
+        if not error:
+            store.set_camera_line(out)
+        if frame is not None and not MISSING:
+            self._add_result(frame, source, res, margin)
+        self.app.log("Camera line: " + (
+            error if error else
+            f"line {out['depth_mm']} mm from the top -> {out['d_mm']} mm into the tube, "
+            f"X {out['X']:.2f} / Z1 {out['Z1']:.2f}" if out["found"] else
+            f"no clear line ({out['reason']}): default '{CAMERA_DEFAULT}' X {out['X']:.2f} / Z1 {out['Z1']:.2f}"))
+        self._line_popup(frame, res, out, margin, max_depth, error)
+
+    def _add_result(self, frame, source, res, margin):
+        """The picture also goes in this tab's result list (like Scan now)."""
+        asp = round(res.depth_mm - margin, 1) if res.found else None
+        iid = self.tree.insert("", 0, values=(
+            time.strftime("%H:%M:%S"), f"run: {source}",
+            f"{res.depth_mm}" if res.found else "no clear line",
+            f"{asp}" if asp is not None else "-", f"{res.strength:.1f}"),
+            tags=("ok" if res.found else "bad",))
+        self.tree.tag_configure("bad", foreground="#c0392b")
+        self.results[iid] = (frame, source)
+        for old in self.tree.get_children()[MAX_RESULTS:]:
+            self.tree.delete(old)
+            self.results.pop(old, None)
+
+    def _line_popup(self, frame, res, out, margin, max_depth, error):
+        d = tk.Toplevel(self.app.root)
+        self.line_dialog = d
+        d.title("Camera: liquid line")
+        d.transient(self.app.root)
+        d.attributes("-topmost", True)
+        d.protocol("WM_DELETE_WINDOW", lambda: self._line_close(False))
+        if frame is not None and not MISSING:
+            view = ImageView(d)
+            view.canvas.configure(width=560, height=400, cursor="arrow")
+            view.pack(padx=10, pady=(10, 4))
+            shown = draw_overlay(frame, res, self.cfg())
+            # drawn when the window has its real size (before that the canvas is 1 pixel)
+            view.canvas.bind("<Configure>", lambda e, im=shown: view.show(im))
+        big = ("TkDefaultFont", 13, "bold")
+        if error:
+            lines = [("Cannot work out where to pipette:", big), (error, None),
+                     ("Teach it on the Positions tab, then run again.", None)]
+        else:
+            if out["found"]:
+                head = (f"Line: {out['depth_mm']} mm from the top of the tube  (strength "
+                        f"{out['strength']:.1f})", big)
+                where = (f"Pipette {out['d_mm']} mm into the tube from '{CAMERA_ZERO}' "
+                         f"(line - {margin:g} mm, at most {max_depth:g} mm)", None)
+            else:
+                head = (f"No clear line: {out['reason']}", big)
+                where = (f"The default is used: '{CAMERA_DEFAULT}'", None)
+            store = self.app.positions
+            vol, neutral = store.get("PUMP", PUMP_VOLUME), store.get("PUMP", "Pump Neutral")
+            if vol is None:
+                plunger = f"Plunger: '{PUMP_VOLUME}' is not set"
+            else:
+                mm = vol - (neutral or 0)
+                plunger = (f"Plunger: {PUMP_VOLUME} = {vol:g} mm ({mm:g} mm from Neutral, about "
+                           f"{mm * UL_PER_MM:.0f} ul at {UL_PER_MM:g} ul/mm)")
+            lines = [head, where,
+                     (f"Gantry: X {out['X']:.2f}   Y {out['Y']:.2f}   Z1 {out['Z1']:.2f} mm", big),
+                     (plunger, None)]
+        for text, font in lines:
+            ttk.Label(d, text=text, font=font, wraplength=560, justify="left").pack(
+                anchor="w", padx=12, pady=1)
+        bf = ttk.Frame(d, padding=(12, 8, 12, 12))
+        bf.pack()
+        if not error:
+            tk.Button(bf, text="Continue", bg="#2e8b57", fg="white",
+                      font=("TkDefaultFont", 12, "bold"), padx=14,
+                      command=lambda: self._line_close(True)).pack(side="left", padx=6)
+        tk.Button(bf, text="Stop", bg="#d9534f", fg="white", font=("TkDefaultFont", 12, "bold"),
+                  padx=14, command=lambda: self._line_close(False)).pack(side="left", padx=6)
+        self.app.root.bell()
+
+    def _line_close(self, ok):
+        cb, self.line_cb = getattr(self, "line_cb", None), None
+        self._destroy_line_dialog()
+        if cb is not None:
+            cb(ok)
+        if not ok:
+            self.app.stop_all()
+
+    def _destroy_line_dialog(self):
+        d, self.line_dialog = getattr(self, "line_dialog", None), None
+        if d is not None:
+            try:
+                d.destroy()
+            except tk.TclError:
+                pass
+
+    def cancel_line(self):
+        """The run stopped (STOP ALL) while the pop-up was open."""
+        self.line_cb = None
+        self._destroy_line_dialog()
 
     def _tick(self):
         try:

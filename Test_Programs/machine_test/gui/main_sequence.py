@@ -53,7 +53,7 @@ import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from axes import (ARCS, AXES, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
+from axes import (ARCS, AXES, CAMERA_DEPTH, HOME_ALL_CHECK, HOME_EVERYTHING_ORDER, LIDS, PAGES, RODS, SEQ_FOLDERS,
                   SERVOS, home_rows)
 from positions import N_TOKEN, apply_n, uses_n
 from sequence import MAX_STEP, SEQ_DIR, SequenceRunner, group_rows, load_rows, sort_rows, row_axes
@@ -407,8 +407,14 @@ def _set_check(app, rows, where):
         return
     for r in rows:
         name = str(r.get("position") or "")
+        if name == CAMERA_DEPTH:                 # worked out from the picture: its zero point
+            try:                                 # + entry and the default must be taught
+                store.camera_target(0.0, 0.0, 0.0)
+                store.camera_default()
+            except ValueError as exc:
+                raise ValueError(f"{where}: {exc}") from None
         if (r.get("action") in ("GOTO", "SERVO") and name and r.get("axis")
-                and N_TOKEN not in name and not store.catch_arc(name)
+                and N_TOKEN not in name and not store.is_calculated(name)
                 and store.has(r["axis"], name) and store.get(r["axis"], name) is None):
             raise ValueError(f"{where}: '{name}' ({r['axis']}) is not set: teach it on the "
                              "Positions tab first")
