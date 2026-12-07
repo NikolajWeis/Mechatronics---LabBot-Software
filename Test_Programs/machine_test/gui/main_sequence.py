@@ -1415,6 +1415,15 @@ class MainSequencePanel(ttk.LabelFrame):
         self.status_var.set(f"Loaded {len(rows)} rows from {os.path.basename(path)}")
         self.app.log(f"Main Control loaded: {path}")
 
+    def set_rows(self, raw_rows, title):
+        """Fill the queue from code (the start screen): rows like a CSV's."""
+        self.rows = sort_rows([check_main_row(r, default_step=i + 1)
+                               for i, r in enumerate(raw_rows)])
+        self._refresh()
+        self.step_var.set(str(self._next_step()))
+        self.status_var.set(f"{title}: {len(self.rows)} rows")
+        self.app.log(f"Main Control: {title}")
+
     # ------------------------------------------------------------- run
     def run(self):
         if not self.app.connected():

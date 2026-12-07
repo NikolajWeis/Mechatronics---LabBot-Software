@@ -25,10 +25,15 @@ connection: Start runs the full run itself in Main Control.
    The layout and the numbers come from axes.DEFAULT_GROUPS + positions.grid_cell: the same
    as on the Positions tab.
 3. Start: checks (at least 1 tube, enough tips, final tray in place, the START_CHECKS boxes
-   ticked), FULL_RUN must exist; then: connect (if not connected yet), drivers on, FULL_RUN
-   loaded in Main Control with Tubes = n, and Main Control's Run (its own Check, PAUSE
-   dialogs, centrifuge balance question). The screen shows Main Control's progress and has
-   a STOP button (= STOP ALL). The jog keys are off while this screen is shown.
+   ticked), the FULL_RUN files must exist; then: connect (if not connected yet), drivers on,
+   Main Control gets one RUN row per FULL_RUN file (Step_4, 5, 6, 7 in that order, user
+   2026-12-07) with Tubes = n, and Main Control's Run (its own Check, PAUSE dialogs,
+   centrifuge balance question). The files are only NAMED: Main Control reads them when it
+   runs, so a change in e.g. Step_5 is always used. The screen shows Main Control's
+   progress and has a STOP button (= STOP ALL). The jog keys are off while this screen is
+   shown.
+4. Show buttons (user, 2026-12-07): the SHOWS files in 'Show Sequences', run the same way
+   (no tube / tip checks).
 """
 
 import os
@@ -39,8 +44,31 @@ from axes import DEFAULT_GROUPS
 from positions import grid_cell, grid_size
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-# the Main Control file Start runs (not made yet, user 2026-12-07: "we will build that later")
-FULL_RUN = os.path.join(HERE, "sequences", "main_sequences", "Final sequences", "Full_run.csv")
+SEQ = os.path.join(HERE, "sequences")
+# what Start runs (user, 2026-12-07): these Main Control files, one after the other. Names
+# relative to sequences/; found without caring about upper / lower case (step_6.csv)
+FULL_RUN = [f"main_sequences/Final sequences/{n}.csv"
+            for n in ("Step_4", "Step_5", "Step_6", "Step_7")]
+# the show buttons (user, 2026-12-07): button text -> Main Control file
+SHOWS = [("Show off Tray carrier and collector",
+          "main_sequences/Show Sequences/tray_carrier_show_sequence.csv"),
+         ("Show Pipette Tip Analysis",
+          "main_sequences/Show Sequences/pipette_tip_analysis_show.csv")]
+
+
+def find_file(rel):
+    """The file as it is on disk (its own upper / lower case), relative to sequences/, or
+    None. Linux (the Pi) cares about case: Step_6 vs step_6."""
+    if os.path.isfile(os.path.join(SEQ, rel)):
+        return rel
+    folder, name = os.path.split(rel)
+    try:
+        for f in os.listdir(os.path.join(SEQ, folder)):
+            if f.lower() == name.lower():
+                return f"{folder}/{f}"
+    except OSError:
+        pass
+    return None
 
 # demo logins (user, 2026-12-06): NOT secure, just who may open the normal tabs
 USERS = {"user": "1234", "admin": "1234"}
@@ -389,6 +417,11 @@ class StartScreen(ttk.Frame):
         self.stop_btn.pack(side="right", padx=(8, 0))
         self.start_btn = ttk.Button(bottom, text="Start", style="Big.TButton", command=self.start)
         self.start_btn.pack(side="right")
+        self.show_btns = []
+        for text, rel in reversed(SHOWS):
+            b = ttk.Button(bottom, text=text, command=lambda r=rel, t=text: self.show_run(t, r))
+            b.pack(side="right", padx=(0, 12))
+            self.show_btns.append(b)
 
         run = ttk.LabelFrame(f, text="Run", padding=(8, 2))
         run.grid(row=6, column=0, sticky="ew", pady=(6, 0))
@@ -459,25 +492,36 @@ class StartScreen(ttk.Frame):
         if bad:
             messagebox.showwarning("Cannot start", "\n\n".join(bad))
             return
-        if not os.path.isfile(FULL_RUN):
-            messagebox.showwarning(
-                "Cannot start", "The full run is not made yet. An admin saves it in Main "
-                f"Control as:\n{os.path.relpath(FULL_RUN, HERE)}")
-            return
+        if self._run_files("the full run", FULL_RUN, self.tubes()):
+            for v in self.check_vars:        # checked again before the next run
+                v.set(False)
+
+    def show_run(self, title, rel):
+        if not self.running():
+            self._run_files(title, [rel], 1)
+
+    def _run_files(self, title, files, tubes):
+        """Main Control runs these files one after the other (one RUN row each). True if
+        it started."""
+        found = [find_file(r) for r in files]
+        missing = [r for r, f in zip(files, found) if f is None]
+        if missing:
+            messagebox.showwarning("Cannot start", f"{title}: missing file(s) in "
+                                   "sequences/:\n" + "\n".join(missing))
+            return False
         app = self.app
         if not app.connected():
             app.connect()                    # asks for test mode itself if there's no Teensy
             if not app.connected():
-                return
+                return False
         app.enable_var.set(True)             # this screen has no Drivers box
         app.on_enable()
         panel = app.main_panel
-        panel.load_csv(FULL_RUN)
-        panel.tubes_var.set(str(self.tubes()))
+        panel.set_rows([dict(step=i + 1, action="RUN", file=f, value="1", message="", n="")
+                        for i, f in enumerate(found)], title)
+        panel.tubes_var.set(str(tubes))
         panel.run()                          # its own Check / balance question / errors
-        if self.running():
-            for v in self.check_vars:        # checked again before the next run
-                v.set(False)
+        return self.running()
 
     # ------------------------------------------------------------- status (every 300 ms)
     def _tick(self):
@@ -493,7 +537,9 @@ class StartScreen(ttk.Frame):
                         text = "TEST MODE - " + text
                 self.conn_var.set(text)
                 self.conn_lbl.configure(bg=bg)
-                self.start_btn.configure(state="disabled" if self.running() else "normal")
+                state = "disabled" if self.running() else "normal"
+                for b in [self.start_btn] + self.show_btns:
+                    b.configure(state=state)
             except tk.TclError:
                 pass
         self.tick_id = self.after(300, self._tick)
