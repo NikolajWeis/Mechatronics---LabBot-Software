@@ -58,7 +58,10 @@ MAX_RESULTS = 200
 DEFAULT_ASPIRATE_OFFSET = 3.0                         # theirs: vision_z_offset_mm (recipe)
 DEFAULT_MAX_DEPTH = 35.0      # mm into the tube at most (40 mm tube - 5; theirs: 38 max)
 UL_PER_MM = 17.5              # plunger: ul per mm (the previous group's ul_per_mm, unverified)
-PUMP_VOLUME = "Pump tube liquid volume"               # the plunger travel: fixed (user)
+PUMP_VOLUME = "Pump tube liquid volume"
+# the CAMERA TIP pop-up says what the real run would do (user, 2026-12-07; the show goes on)
+TIP_OK_TEXT = "Liquid OK (will be moved on)"
+TIP_BAD_TEXT = "The liquid will be discarded in the real scenario"               # the plunger travel: fixed (user)
 
 DEFAULT_SETTINGS = {
     "index": 0,
@@ -686,13 +689,16 @@ class CameraPage(ttk.Frame):
                                                  crop=zoom_box(frame, cfg.roi)))
             else:
                 still.message("no picture")
+        # what it would do in the real run (user, 2026-12-07: a message only, the show goes on)
         if res is None:
             flag, colour, bg = "NO ANALYSIS", "white", "#e08e0b"
+            meaning = ""
             lines = [(err, None), ("Set the tip area and the clear reference on the Camera tab.",
                                    None)]
         else:
             flag, colour, bg = (("CLEAR", "white", "#2e8b57") if res.clear
                                 else ("NOT CLEAR", "white", "#c0392b"))
+            meaning = (TIP_OK_TEXT if res.clear else TIP_BAD_TEXT)
             cfg = self.tip.cfg()
             parts = []
             if res.changed_pct is not None:
@@ -704,6 +710,10 @@ class CameraPage(ttk.Frame):
                 lines.append((res.note, None, "#c06000"))
         tk.Label(d, text=flag, bg=bg, fg=colour, font=("TkDefaultFont", 28, "bold"),
                  padx=30, pady=6).pack(fill="x", padx=12, pady=(4, 6))
+        if meaning:
+            tk.Label(d, text=meaning, fg=bg, font=("TkDefaultFont", 18, "bold")).pack(
+                padx=12, pady=(0, 6))
+            self.app.log(f"Tip analysis: {meaning}")
         self._popup_bottom(d, lines, big, "", busy="Running...")
         self.app.root.bell()
         self._go_on()
