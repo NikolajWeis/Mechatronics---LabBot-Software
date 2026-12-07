@@ -17,6 +17,4 @@ step,action,axis,steps,speed,position
 16,GOTO,EXSHAKER,,,ExcenterShaker Outer
 17,GOTO,EXSHAKER,,,ExcenterShaker Inner
 18,GOTO,EXSHAKER,,,ExcenterShaker Outer
-19,GOTO,EXSHAKER,,,ExcenterShaker Inner
-20,GOTO,EXSHAKER,,,ExcenterShaker Outer
 21,HOME,EXSHAKER,,,
