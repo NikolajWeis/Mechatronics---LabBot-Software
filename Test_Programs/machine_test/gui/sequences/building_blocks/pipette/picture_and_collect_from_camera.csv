@@ -18,6 +18,3 @@ step,action,axis,steps,speed,position
 10,GOTO,Z1,,sync,Camera pipetting zero entry
 11,GOTO,Z1,,,Safe travel height
 11,GOTO,Z2,,,Safe travel height
-12,GOTO,X,,sync lead,Camera tube mounting position entry
-12,GOTO,Y,,sync,Camera tube mounting position entry
-13,GOTO,Z2,,,Camera tube mounting position entry

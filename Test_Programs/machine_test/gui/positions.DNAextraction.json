@@ -76,6 +76,11 @@
         "speed": null
       },
       {
+        "name": "Camera pipetting zero",
+        "pos": 534.96,
+        "speed": null
+      },
+      {
         "name": "Centrifuge tube position",
         "pos": 536.72,
         "speed": null
@@ -170,6 +175,11 @@
       {
         "name": "Camera pipette analysis position",
         "pos": 281.45,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting zero",
+        "pos": 282.28,
         "speed": null
       },
       {
@@ -270,6 +280,11 @@
         "speed": null
       },
       {
+        "name": "Camera pipetting zero",
+        "pos": 58.998,
+        "speed": null
+      },
+      {
         "name": "Centrifuge tube position",
         "pos": null,
         "speed": null
@@ -363,6 +378,11 @@
       },
       {
         "name": "Camera pipette analysis position",
+        "pos": null,
+        "speed": null
+      },
+      {
+        "name": "Camera pipetting zero",
         "pos": null,
         "speed": null
       },
@@ -1156,7 +1176,8 @@
       "Centrifuge index start",
       "Centrifuge tube position",
       "Open tube travel height",
-      "Tube Trash-chute"
+      "Tube Trash-chute",
+      "Camera pipetting zero"
     ],
     "Y": [
       "TubeShaker tube position",
@@ -1180,7 +1201,8 @@
       "Centrifuge index start",
       "Centrifuge tube position",
       "Open tube travel height",
-      "Tube Trash-chute"
+      "Tube Trash-chute",
+      "Camera pipetting zero"
     ],
     "Z1": [
       "TubeShaker tube position",
@@ -1204,7 +1226,8 @@
       "Centrifuge index start",
       "Centrifuge tube position",
       "Open tube travel height",
-      "Tube Trash-chute"
+      "Tube Trash-chute",
+      "Camera pipetting zero"
     ],
     "Z2": [
       "TubeShaker tube position",
@@ -1228,7 +1251,8 @@
       "Centrifuge index start",
       "Centrifuge tube position",
       "Open tube travel height",
-      "Tube Trash-chute"
+      "Tube Trash-chute",
+      "Camera pipetting zero"
     ],
     "TUBESHAKER": [
       "TubeShaker Inner",
@@ -1343,6 +1367,32 @@
         "X": -35.0,
         "Y": null,
         "Z1": -35.0,
+        "Z2": null
+      },
+      "leave": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "release": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      },
+      "dismount": {
+        "X": null,
+        "Y": null,
+        "Z1": null,
+        "Z2": null
+      }
+    },
+    "Camera pipetting zero": {
+      "entry": {
+        "X": -30.0,
+        "Y": null,
+        "Z1": -30.0,
         "Z2": null
       },
       "leave": {
@@ -1561,6 +1611,9 @@
       "release"
     ],
     "Camera pipetting position": [
+      "entry"
+    ],
+    "Camera pipetting zero": [
       "entry"
     ],
     "Centrifuge tube position": [
