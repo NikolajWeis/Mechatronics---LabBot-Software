@@ -37,7 +37,9 @@ from axes import (AXES, APPROACH_KINDS, ARCS, DANGER_ZONES, COLLECT_SPEED_AXES, 
                   AXIS_APPROACH, DROPPED_POINTS, GROUP_ALIASES, OLD_GROUPS, POINT_APPROACH, POSITION_RENAMES,
                   DROPPED_AXIS_POSITIONS, SEED_FROM, canonical_name,
                   DEFAULT_SEQ_SPEEDS, GANTRY_AXES, MAX_SPEED, PREVIOUS_GROUP_POINTS,
-                  PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM)
+                  PREVIOUS_GROUP_TEACH, SERVOS, STEPS_PER_MM, NEW_GROUP_KINDS)
+
+KINDS_SEEDED = "group kinds"      # key in "seeded": new group kinds already ticked once
 
 POSITIONS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "positions.json")
 # positions.json is this machine's own file (not in Git). The first time it doesn't exist,
@@ -314,6 +316,18 @@ class PositionStore:
         for name, g in DEFAULT_GROUPS.items():
             if name not in self.groups:
                 self.groups[name] = self._clean_group(name, g)
+        # new kinds (NEW_GROUP_KINDS) are ticked once; "seeded" remembers it
+        offered = self.seeded.setdefault(KINDS_SEEDED, [])
+        for gname, kinds in NEW_GROUP_KINDS.items():
+            g = self.groups.get(gname)
+            for k in kinds:
+                tag = f"{gname} | {k}"
+                if g is None or tag in offered:
+                    continue
+                offered.append(tag)
+                if k not in g["kinds"]:
+                    g["kinds"] = [x for x in APPROACH_KINDS if x in g["kinds"] or x == k]
+                    self.newly_seeded.add((KINDS_SEEDED, tag))
         for name in OLD_GROUPS:                        # replaced: drop it if nothing was taught
             g = self.groups.get(name)
             if g and name not in DEFAULT_GROUPS and not g["fix"] and not any(

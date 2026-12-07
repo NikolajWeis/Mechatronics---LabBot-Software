@@ -340,7 +340,8 @@ PREVIOUS_GROUP_TEACH = {
 # 2026-12-02): entry = 30 mm right (X +30) and 30 mm up (Z2 -30) of the grip point, leave =
 # 30 mm left (X -30) and 30 mm up. The offsets are edited in Positions -> Numbered groups.
 # release (tray tube, centrifuge) and dismount (pipette dismount) added 2026-12-03 (user)
-APPROACH_KINDS = ("entry", "leave", "release", "dismount")
+# collect (user, 2026-12-07): where the pipette sucks liquid up, deeper than where it ejects
+APPROACH_KINDS = ("entry", "leave", "release", "dismount", "collect")
 
 # The 45° offsets (user, 2026-12-03): the gripper (Z2) comes in from the right (X +30) and
 # above, and leaves to the left; the pipette (Z1) is 45° the other way (X -30 and above).
@@ -361,8 +362,10 @@ DEFAULT_GROUPS = {
     # the PIPETTE over tube n in the tube tray (user, 2026-12-06: eject_into_tray_tube_n):
     # the same 36 tubes and numbering, but the pipette (Z1) sits at another X/Y than the
     # gripper, so it has its own 4 corners; entry 45 degrees like the other pipette points
+    # collect (user, 2026-12-07): 10 mm deeper along the 45 degree line, tuned on the Pi
     "Tray tube pipette position": dict(count=36, per_row=6, numbering="columns",
-                                       approach={"entry": PIPETTE_ENTRY_45}),
+                                       approach={"entry": PIPETTE_ENTRY_45,
+                                                 "collect": {"X": 10.0, "Z1": 10.0}}),
     # neighbours=True (user, 2026-12-06): 3 teach points in every corner (the corner tip +
     # the tip next to it along the row and along the column) = 12; every tip = best fit
     "Pipette tip tray 1": dict(count=96, per_row=8, start=1, numbering="rows_rtl",
@@ -374,6 +377,8 @@ DEFAULT_GROUPS = {
                                 approach={"entry": PIPETTE_ENTRY_45,
                                           "release": {"X": -10.0, "Z1": -10.0}}),
 }
+# new kinds ticked ONCE in an existing positions.json (unticked later = stays unticked)
+NEW_GROUP_KINDS = {"Tray tube pipette position": ["collect"]}
 # replaced groups: dropped from positions.json when nothing in them was taught
 OLD_GROUPS = ["Pipette tip"]
 # one name for several groups that number on from each other (2026-12-05): "Pipette tip 105"

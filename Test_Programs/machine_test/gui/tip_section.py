@@ -426,6 +426,10 @@ class TipSection(ttk.LabelFrame):
         if res is None:
             messagebox.showwarning("Tip analysis", err, parent=self)
             return
+        self.record(frame, source, res)
+
+    def record(self, frame, source, res):
+        """A result into this list + the log (also used by a CAMERA TIP row in a run)."""
         iid = self.tree.insert("", 0, values=(
             time.strftime("%H:%M:%S"), source, "clear" if res.clear else "NOT CLEAR",
             f"{res.changed_pct:.2f}" if res.changed_pct is not None else "-",
