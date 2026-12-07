@@ -18,3 +18,4 @@ step,action,axis,steps,speed,position
 10,GOTO,Z1,,sync,Camera pipetting zero entry
 11,GOTO,Z1,,,Safe travel height
 11,GOTO,Z2,,,Safe travel height
+11,CAMERA,,,,CLOSE

@@ -120,6 +120,17 @@ ALL_ACTIONS = ["MOVE", "GOTO", "HOME", "HOMEPOS", "WAIT", "SERVO", "ROD", "LID",
 # CAMERA LINE (user, 2026-12-07): a picture of the tube at the camera, its liquid line, and
 # 'Camera pipetting depth' worked out from it; a pop-up shows it and waits for Continue
 CAMERA_WHAT = "LINE"
+# CAMERA CLOSE (user, 2026-12-07): the pop-up stays open while the pipette works and this row
+# closes it (e.g. once the pipette is back at the tube entry); it can share a step
+CAMERA_CLOSE = "CLOSE"
+CAMERA_WHATS = (CAMERA_WHAT, CAMERA_CLOSE)
+
+
+def _is_line(r):
+    """A CAMERA row that takes the picture (not CLOSE)."""
+    return r["action"] == "CAMERA" and (r.get("position") or CAMERA_WHAT) == CAMERA_WHAT
+
+
 XY_ACTIONS = ("CLEARZONE", "ARC")    # no axis column: they drive X and Y (centrifuge, 2026-12-05)
 MANUAL = "Manual"            # GOTO with a typed number instead of a named position
 ROD_WAYS = {"EXT": "Extend", "RET": "Retract"}     # ROD rows: steps column -> editor text
@@ -169,10 +180,11 @@ def check_row(row: dict, allowed_axes, default_step: int = 1, allowed_servos=(),
         return _check_xy_row(row, allowed_axes, default_step)
     if action == "CAMERA":                         # no axis: the camera's liquid line
         what = (name or CAMERA_WHAT).upper()
-        if what != CAMERA_WHAT:
-            raise ValueError(f"CAMERA needs '{CAMERA_WHAT}' in the position column")
+        if what not in CAMERA_WHATS:
+            raise ValueError(f"CAMERA needs '{CAMERA_WHAT}' or '{CAMERA_CLOSE}' in the "
+                             "position column")
         return dict(step=_row_step(row, default_step), action="CAMERA", axis="", steps="",
-                    speed="", position=CAMERA_WHAT)
+                    speed="", position=what)
     if name and action in ("GOTO", "SERVO"):
         axis = str(row.get("axis", "") or "").strip().upper()
         name = canonical_name(axis, name)          # "Gripper Open" -> "Open" (renamed names)
@@ -426,8 +438,8 @@ def check_sequence(rows):
     for st, grp in group_rows(rows):
         if any(r["action"] == "ARC" for r in grp) and len(grp) > 1:
             raise ValueError(f"step {st}: an ARC must be alone in its step")
-        if any(r["action"] == "CAMERA" for r in grp) and len(grp) > 1:
-            raise ValueError(f"step {st}: a CAMERA row must be alone in its step")
+        if any(_is_line(r) for r in grp) and len(grp) > 1:
+            raise ValueError(f"step {st}: a CAMERA LINE row must be alone in its step")
 
 
 def moves_to_gotos(rows):
@@ -497,6 +509,7 @@ class SequenceRunner:
         self.rep = 1
         self.arc = None              # an ARC being driven: {name, chords, end_hole}
         self.camera_busy = False     # a CAMERA row: picture + pop-up still open
+        self.camera_shown = False    # this runner opened the camera pop-up (closed at its end)
 
     def start(self):
         if not self.groups:
@@ -562,12 +575,20 @@ class SequenceRunner:
                 return
             self._next_chord()
             return
-        if any(r["action"] == "CAMERA" for r in rows):  # alone in its step: picture + pop-up
+        if any(r["action"] == "CAMERA" and not _is_line(r) for r in rows):   # CAMERA CLOSE
+            cp = getattr(self.app, "camera_page", None)
+            if cp is not None:
+                cp.close_line_popup()
+            rows = [r for r in rows if r["action"] != "CAMERA"]
+            if not rows:
+                self.app.root.after(0, self._check_group_done)
+                return
+        if any(_is_line(r) for r in rows):  # alone in its step: picture + pop-up
             cp = getattr(self.app, "camera_page", None)
             if cp is None:
                 self._finish("Stopped: CAMERA: there is no Camera tab", False)
                 return
-            self.camera_busy = True
+            self.camera_busy = self.camera_shown = True
             cp.take_line(self._camera_done)
             return
         for row in rows:                                  # HOMEPOS: read the panel values now
@@ -815,11 +836,10 @@ class SequenceRunner:
         busy = list(self.pending)
         self.running = False
         self.arc = None                     # an unfinished ARC: the rotor stays unknown
-        if self.camera_busy:                # STOP while the camera pop-up is open
-            self.camera_busy = False
-            cp = getattr(self.app, "camera_page", None)
-            if cp is not None:
-                cp.cancel_line()
+        cp = getattr(self.app, "camera_page", None)
+        if cp is not None and (self.camera_busy or self.camera_shown):
+            cp.cancel_line()                # stopped, or the sequence ended without CLOSE
+        self.camera_busy = self.camera_shown = False
         self.pending = {}
         for wid in self.waits.values():
             self.app.root.after_cancel(wid)
@@ -1058,8 +1078,9 @@ class SequencePanel(ttk.LabelFrame):
     def _fill_camera_editor(self):
         """CAMERA LINE: nothing to fill in (the Camera tab has its settings)."""
         self.axis_box.configure(state="disabled")
-        self.pos_box.configure(values=[CAMERA_WHAT], state="readonly")
-        self.pos_name_var.set(CAMERA_WHAT)
+        self.pos_box.configure(values=list(CAMERA_WHATS), state="readonly")
+        if self.pos_name_var.get() not in CAMERA_WHATS:
+            self.pos_name_var.set(CAMERA_WHAT)
         self.num_spin.configure(state="disabled")
         self.auto_kind_box.configure(state="disabled")
         self.auto_chk.configure(state="disabled")
@@ -1072,8 +1093,9 @@ class SequencePanel(ttk.LabelFrame):
         self.steps_entry.configure(state="disabled")
         self.speed_var.set("")
         self.speed_entry.configure(state="disabled")
-        self.named_var.set("a picture of the tube at the camera -> 'Camera pipetting depth' "
-                           "(pop-up: Continue / Stop)")
+        self.named_var.set("LINE: a picture of the tube at the camera -> 'Camera pipetting "
+                           "depth' (pop-up: Continue / Stop; it stays open);  CLOSE: closes "
+                           "the pop-up")
 
     def _fill_default_speed(self):
         action = self.action_var.get()
@@ -1325,7 +1347,8 @@ class SequencePanel(ttk.LabelFrame):
         act = self.action_var.get()
         if act == "CAMERA":
             return [check_row(dict(step=self.step_var.get(), action="CAMERA", axis="", steps="",
-                                   speed="", position=CAMERA_WHAT), self.axes)]
+                                   speed="", position=self.pos_name_var.get() or CAMERA_WHAT),
+                             self.axes)]
         if act in XY_ACTIONS:                               # CLEARZONE / ARC: one row, no axis
             if act == "CLEARZONE":
                 speed = DEFAULT if self.auto_speed_var.get() else self.speed_var.get()
@@ -1498,7 +1521,8 @@ class SequencePanel(ttk.LabelFrame):
             if r["action"] == "WAIT":
                 steps = f"{r['steps']} ms"
             elif r["action"] == "CAMERA":
-                steps = "picture -> liquid line -> Camera pipetting depth"
+                steps = ("picture -> liquid line -> Camera pipetting depth" if _is_line(r)
+                         else "close the camera pop-up")
             elif r["action"] == "HOME":
                 steps = ""
             elif r["action"] == "SERVO" and r.get("position"):

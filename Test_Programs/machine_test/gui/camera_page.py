@@ -469,7 +469,10 @@ class CameraPage(ttk.Frame):
     # ------------------------------------------------------------------ in a run: CAMERA LINE
     def take_line(self, callback):
         """A CAMERA row (sequence.py): picture -> line -> 'Camera pipetting depth' -> pop-up.
-        callback(True) = Continue, callback(False) = Stop. Never blocks Tk."""
+        callback(True) = Continue, callback(False) = Stop. Never blocks Tk.
+        After Continue the pop-up stays open while the pipette works (user, 2026-12-07);
+        a CAMERA CLOSE row, the end of the sequence or a STOP closes it."""
+        self._destroy_line_dialog()                       # the previous tube's, if still open
         self.line_cb = callback
         self.app.positions.set_camera_line(None)          # never the previous tube's value
         if MISSING:
@@ -560,7 +563,7 @@ class CameraPage(ttk.Frame):
         d.title("Camera: liquid line")
         d.transient(self.app.root)
         d.attributes("-topmost", True)
-        d.protocol("WM_DELETE_WINDOW", lambda: self._line_close(False))
+        d.protocol("WM_DELETE_WINDOW", self._line_window_closed)
         if frame is not None and not MISSING:
             view = ImageView(d)
             view.canvas.configure(width=560, height=400, cursor="arrow")
@@ -597,21 +600,55 @@ class CameraPage(ttk.Frame):
                 anchor="w", padx=12, pady=1)
         bf = ttk.Frame(d, padding=(12, 8, 12, 12))
         bf.pack()
+        self.line_busy = ttk.Label(bf, text="", font=big, foreground="#2e8b57")
         if not error:
-            tk.Button(bf, text="Continue", bg="#2e8b57", fg="white",
-                      font=("TkDefaultFont", 12, "bold"), padx=14,
-                      command=lambda: self._line_close(True)).pack(side="left", padx=6)
-        tk.Button(bf, text="Stop", bg="#d9534f", fg="white", font=("TkDefaultFont", 12, "bold"),
-                  padx=14, command=lambda: self._line_close(False)).pack(side="left", padx=6)
+            self.line_go = tk.Button(bf, text="Continue", bg="#2e8b57", fg="white",
+                                     font=("TkDefaultFont", 12, "bold"), padx=14,
+                                     command=lambda: self._line_close(True))
+            self.line_go.pack(side="left", padx=6)
+        self.line_stop = tk.Button(bf, text="Stop", bg="#d9534f", fg="white",
+                                   font=("TkDefaultFont", 12, "bold"), padx=14,
+                                   command=self._line_stop)
+        self.line_stop.pack(side="left", padx=6)
         self.app.root.bell()
 
     def _line_close(self, ok):
+        """Continue: the run goes on, the pop-up stays open ('Pipetting...').
+        Stop: STOP ALL, the pop-up closes."""
         cb, self.line_cb = getattr(self, "line_cb", None), None
-        self._destroy_line_dialog()
+        if ok and getattr(self, "line_dialog", None) is not None:
+            try:
+                self.line_go.destroy()
+                self.line_busy.configure(text="Pipetting...")
+                self.line_busy.pack(side="left", padx=6, before=self.line_stop)
+            except tk.TclError:
+                pass
+        else:
+            self._destroy_line_dialog()
         if cb is not None:
             cb(ok)
         if not ok:
             self.app.stop_all()
+
+    def _line_stop(self):
+        """Stop: before Continue = like Stop in a PAUSE; while pipetting = STOP ALL too."""
+        if getattr(self, "line_cb", None) is not None:
+            self._line_close(False)
+        else:
+            self._destroy_line_dialog()
+            self.app.stop_all()
+
+    def _line_window_closed(self):
+        """The window's X: Stop while it waits for Continue, else only close it."""
+        if getattr(self, "line_cb", None) is not None:
+            self._line_close(False)
+        else:
+            self._destroy_line_dialog()
+
+    def close_line_popup(self):
+        """A CAMERA CLOSE row: the pipette is done, close the pop-up (none open = nothing)."""
+        if getattr(self, "line_cb", None) is None:
+            self._destroy_line_dialog()
 
     def _destroy_line_dialog(self):
         d, self.line_dialog = getattr(self, "line_dialog", None), None
