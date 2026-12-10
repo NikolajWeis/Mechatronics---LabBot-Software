@@ -1,3 +1,0 @@
-step,action,axis,steps,speed,position
-1,GOTO,Z1,,default,Safe travel height
-1,GOTO,Z2,,default,Safe travel height

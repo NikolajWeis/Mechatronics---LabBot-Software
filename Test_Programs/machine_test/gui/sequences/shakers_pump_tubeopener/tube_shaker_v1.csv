@@ -1,3 +1,0 @@
-step,action,axis,steps,speed,position
-1,GOTO,TUBESHAKER,,default,TubeShaker Inner
-2,GOTO,TUBESHAKER,,default,TubeShaker Outer

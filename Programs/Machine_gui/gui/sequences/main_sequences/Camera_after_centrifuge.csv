@@ -1,0 +1,12 @@
+step,action,file,value,message,n
+1,RUN,building_blocks/stations/centrifuge_open_lid.csv,1,,
+2,LOOP,,1..TUBES,,
+3,RUN,building_blocks/stations/centrifuge_go_to_position_n.csv,1,,1
+4,RUN,building_blocks/gripper/pick_tube_from_centrifuge.csv,1,,
+5,RUN,building_blocks/gripper/place_tube_at_camera.csv,1,,
+6,WAIT,,1000,,
+7,RUN,building_blocks/gripper/tubeopener_place_and_open.csv,1,,
+8,RUN,building_blocks/pipette/collect_from_tubeopener.csv,1,,
+9,RUN,building_blocks/pipette/eject_into_tray_tube_n.csv,1,,1
+10,RUN,building_blocks/gripper/tubeopener_close_and_take_out.csv,1,,
+11,RUN,building_blocks/gripper/place_tube_n_in_tray.csv,1,,31

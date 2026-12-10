@@ -24,10 +24,13 @@ desktop.ini
 
 # GUI files that every machine (laptop, Pi, ...) saves for itself. The repository
 # keeps starting copies: settings.example.json / positions.example.json
-Test_Programs/*/gui/settings.json
-Test_Programs/machine_test/gui/positions.json
-Test_Programs/machine_test/gui/positions_history/
+Programs/Machine_gui/gui/settings.json
+Programs/test_scripts/*/gui/settings.json
+Programs/Machine_gui/gui/positions.json
+Programs/Machine_gui/gui/positions_history/
 *.tmp
-Test_Programs/machine_test/gui/camera_images/
+Programs/Machine_gui/gui/camera_images/
 # the launcher's local choices (Start-GUI enabled tick box)
-Test_Programs/launcher/launcher_settings.json
+Programs/launcher/launcher_settings.json
+# the old folders (before 2026-12-10): leftovers on a machine that pulled the rename
+Test_Programs/

@@ -1,8 +1,0 @@
-step,action,file,value,message
-1,HOME_ALL,,,
-2,RUN,shakers_pump_tubeopener/tube_shaker_HOMEPOS.csv,1,
-3,RUN,gantry_toolhead/pick_tube_1_test_v4.csv,1,
-4,RUN,gantry_toolhead/GOTO_safetravelheight_z1_z2.csv,1,
-5,RUN,gantry_toolhead/place_in_tubeshaker_v1.csv,1,
-6,RUN,shakers_pump_tubeopener/tube_shaker_v1.csv,10,
-7,RUN,shakers_pump_tubeopener/tube_shaker_HOMEPOS.csv,1,

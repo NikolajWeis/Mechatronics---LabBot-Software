@@ -1,8 +1,0 @@
-step,action,axis,steps,speed,position
-1,GOTO,COLLECTOR,,sync lead,Collect
-2,GOTO,CARRIER,,sync lead,Tray 3 position leave
-3,GOTO,COLLECTOR,,sync lead,Wait for carrier
-4,GOTO,COLLECTOR,,sync,Collect
-4,GOTO,CARRIER,,sync lead,Tray 4 position
-5,GOTO,CARRIER,,sync lead,Tray 4 position entry
-6,HOMEPOS,COLLECTOR,,,

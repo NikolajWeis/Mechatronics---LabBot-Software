@@ -1,3 +1,0 @@
-step,action,axis,steps,speed,position
-1,GOTO,TUBESHAKER,,1800,TubeShaker Inner
-2,GOTO,TUBESHAKER,,1800,TubeShaker Outer
