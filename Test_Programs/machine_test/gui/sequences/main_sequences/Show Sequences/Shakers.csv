@@ -1,0 +1,4 @@
+step,action,file,value,message,n
+1,RUN,building_blocks/stations/shake_tube.csv,10,,
+2,RUN,building_blocks/stations/tubeshaker_ready.csv,1,,
+3,RUN,building_blocks/stations/excenter_shake.csv,1,,
