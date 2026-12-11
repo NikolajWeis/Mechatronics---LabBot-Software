@@ -834,7 +834,9 @@ class SequenceRunner:
                 self.app.positions.set_rotor(self.arc["name"], self.arc["end_hole"])
                 self.arc = None
             self.gi += 1
-            self._start_group()
+            hold = getattr(self.app, "hold_if_paused", None)
+            if hold is None or not hold(self._start_group):   # Pause: wait for Continue
+                self._start_group()
 
     def on_reply(self, axis, words):
         if not self.running or axis not in self.pending or not words:

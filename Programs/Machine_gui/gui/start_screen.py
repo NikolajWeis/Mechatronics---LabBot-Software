@@ -7,7 +7,8 @@ connection: Start runs the full run itself in Main Control.
 
 1. Log in: "user" / 1234 or "admin" / 1234 (a demo login, NOT security: the passwords are in
    this file). "user" only sees this screen; "admin" can open the normal tabs (button
-   "Machine control"); from there the button "Start screen" comes back here.
+   "Admin control", user 2026-12-11; was "Machine control"); from there the button
+   "Back to start page" comes back here.
 2. One screen: what is loaded.
    - Four tube trays. The 2 LEFT columns hold the 12 sample tubes (tubes 25-36, half-filled
      circles); the other 24 are empty tubes (open circles). Sample tube 24+k works with the
@@ -21,26 +22,32 @@ connection: Start runs the full run itself in Main Control.
      tips 1..k-1 (if k was there) or 1..k (if not). Every tube needs TIPS_PER_TUBE tips: the
      tips that will be used (the first ones, tray 1 first) are coloured in with bold numbers,
      the other ones pale; when there are not enough, the places of the missing ones are RED.
-   - The final tray: one tick (a whole tray).
+   - The final tray: a box in "Before you start, check" (user, 2026-12-11: no tray card).
+   - Right: the camera (user, 2026-12-11): a live view and the last picture of the run (the
+     liquid line / surface / tip analysis, with its drawing; CameraPage.last_shot).
    The layout and the numbers come from axes.DEFAULT_GROUPS + positions.grid_cell: the same
    as on the Positions tab.
-3. Start: checks (at least 1 tube, enough tips, final tray in place, the START_CHECKS boxes
-   ticked), the FULL_RUN files must exist; then: connect (if not connected yet), drivers on,
+3. Start: checks (at least 1 tube, enough tips, the START_CHECKS boxes ticked), the FULL_RUN
+   files must exist; then: connect (if not connected yet), drivers on,
    Main Control gets one RUN row per FULL_RUN file (Step_4, 5, 6, 7 in that order, user
    2026-12-07) with Tubes = n, and Main Control's Run (its own Check, PAUSE dialogs,
    centrifuge balance question). The files are only NAMED: Main Control reads them when it
    runs, so a change in e.g. Step_5 is always used. The screen shows Main Control's
    progress and has a STOP button (= STOP ALL). The jog keys are off while this screen is
-   shown.
-4. Show buttons (user, 2026-12-07): the SHOWS files in 'Show Sequences', run the same way
-   (no tube / tip checks).
+   shown. Pause (user, 2026-12-11): the moves going on are finished, then the machine waits
+   before its next step until Continue (MachineGUI.set_paused / hold_if_paused).
+   Start always runs all of Step 4-7 (user, 2026-12-11: the step tick boxes and the
+   Show buttons were removed; the show files can still be run from Main Control).
 """
 
 import os
+import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from axes import DEFAULT_GROUPS
+from camera_page import MISSING as CAMERA_MISSING
+from camera_page import ImageView
 from positions import grid_cell, grid_size
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,17 +56,9 @@ SEQ = os.path.join(HERE, "sequences")
 # relative to sequences/; found without caring about upper / lower case (step_6.csv)
 STEPS = ("Step_4", "Step_5", "Step_6", "Step_7")
 FULL_RUN = [f"main_sequences/Final sequences/{n}.csv" for n in STEPS]
-# tick boxes over Start (user, 2026-12-07): which steps to run, e.g. only 6 and 7 (the user
-# sets the machine up for it). Only Step_4 homes (HOME_ALL), Step_7 fills the final tray;
-# the tips are numbered: Step_5 uses tips 1..2n, Step_7 tips 2n+1..4n
-TIPS_PER_STEP = {"Step_5": 2, "Step_7": 2}
-HOMES_STEP = "Step_4"
-FINAL_TRAY_STEP = "Step_7"
-# the show buttons (user, 2026-12-07): button text -> Main Control file
-SHOWS = [("Show off Tray carrier and collector",
-          "main_sequences/Show Sequences/tray_carrier_show_sequence.csv"),
-         ("Show Pipette Tip Analysis",
-          "main_sequences/Show Sequences/pipette_tip_analysis_show.csv")]
+LIVE_MS = 150               # the start screen's live camera view
+LOG_LINES = 5               # the small log: lines shown / kept
+LOG_KEEP = 300
 
 
 def find_file(rel):
@@ -86,6 +85,7 @@ START_CHECKS = [
     "No tube in the gripper",
     "No tip on the pipette",
     "No tubes left in the stations",
+    "Final tray in place",
 ]
 
 TUBE_TRAYS = 4
@@ -257,20 +257,6 @@ class TipTrayCard(TrayCard):
         return "tip" if n in self.used else "spare"
 
 
-class FinalTrayCard(TrayCard):
-    def __init__(self, parent, on_change):
-        super().__init__(parent, "Final tray", "Final tray position", "Final tray in place",
-                         on_change)
-
-    def ticked(self):
-        self.draw()
-        self.on_change()
-
-    def kind(self, n):
-        return "well" if self.on else None
-
-
-
 class StartScreen(ttk.Frame):
     """Lies over the whole Machine control window (place); app = the MachineGUI."""
 
@@ -285,9 +271,13 @@ class StartScreen(ttk.Frame):
         self.user = None
         self.frame = None
         self.check_vars = []
+        self.live_view = self.shot_view = None
+        self.shot_seen = -1
+        self.cam_state = None
         self.show()
         self.show_login()
         self._tick()
+        self._live_tick()
 
     # ------------------------------------------------------------- shown / hidden
     @property
@@ -370,7 +360,7 @@ class StartScreen(ttk.Frame):
         self.conn_lbl.pack(side="left", padx=16)
         ttk.Button(top, text="Log out", command=self.log_out).pack(side="right", padx=4)
         if self.user in ADMINS:
-            ttk.Button(top, text="Machine control", style="Big.TButton",
+            ttk.Button(top, text="Admin control", style="Big.TButton",
                        command=self.hide).pack(side="right", padx=4)
         ttk.Label(top, text=f"Logged in as {self.user}", foreground="#555").pack(
             side="right", padx=12)
@@ -379,30 +369,40 @@ class StartScreen(ttk.Frame):
                           f"({TIPS_PER_TUBE} pipette tips per tube; click tips the same way).",
                   style="Head.TLabel").grid(row=1, column=0, sticky="w", pady=(10, 2))
 
-        tubes = ttk.Frame(f)
-        tubes.grid(row=2, column=0, sticky="nsew")
+        # left: the trays (tube trays over the tip trays) | right: the camera (user, 2026-12-11)
+        body = ttk.Frame(f)
+        body.grid(row=2, column=0, sticky="nsew")
         f.rowconfigure(2, weight=1)
+        body.columnconfigure(0, weight=3, uniform="body")
+        body.columnconfigure(1, weight=2, uniform="body")
+        body.rowconfigure(0, weight=1)
+        trays = ttk.Frame(body)
+        trays.grid(row=0, column=0, sticky="nsew")
+        trays.columnconfigure(0, weight=1)
+        trays.rowconfigure(0, weight=2)
+        trays.rowconfigure(1, weight=3)
+
+        tubes = ttk.Frame(trays)
+        tubes.grid(row=0, column=0, sticky="nsew")
         self.tube_cards = []
         for k in range(TUBE_TRAYS):
             card = TubeTrayCard(tubes, f"Tube tray {k + 1}", self.update_all)
-            card.grid(row=0, column=k, sticky="nsew", padx=4, pady=4)
+            card.grid(row=0, column=k, sticky="nsew", padx=3, pady=3)
             tubes.columnconfigure(k, weight=1, uniform="tube")
             self.tube_cards.append(card)
         tubes.rowconfigure(0, weight=1)
 
-        lower = ttk.Frame(f)
-        lower.grid(row=3, column=0, sticky="nsew")
-        f.rowconfigure(3, weight=2)
+        lower = ttk.Frame(trays)
+        lower.grid(row=1, column=0, sticky="nsew")
         self.tip_cards = []
         for k in range(2):
             card = TipTrayCard(lower, k, self.update_all)
-            card.grid(row=0, column=k, sticky="nsew", padx=4, pady=4)
-            self.tip_cards.append(card)
-        self.final_card = FinalTrayCard(lower, self.update_all)
-        self.final_card.grid(row=0, column=2, sticky="nsew", padx=4, pady=4)
-        for k in range(3):
+            card.grid(row=0, column=k, sticky="nsew", padx=3, pady=3)
             lower.columnconfigure(k, weight=1, uniform="lower")
+            self.tip_cards.append(card)
         lower.rowconfigure(0, weight=1)
+
+        self._build_camera(body)
 
         checks = ttk.LabelFrame(f, text="Before you start, check", padding=(8, 2))
         checks.grid(row=4, column=0, sticky="ew", pady=(6, 0))
@@ -411,17 +411,6 @@ class StartScreen(ttk.Frame):
             v = tk.BooleanVar(value=False)
             ttk.Checkbutton(checks, text=text, variable=v).pack(side="left", padx=(0, 24))
             self.check_vars.append(v)
-
-        steps = ttk.Frame(f)
-        steps.grid(row=5, column=0, sticky="e", pady=(6, 0))
-        ttk.Label(steps, text="Run these steps:", style="Head.TLabel").pack(side="left", padx=(0, 8))
-        self.step_vars = {}
-        for st in STEPS:
-            v = tk.BooleanVar(value=True)
-            v.trace_add("write", lambda *a: self.update_all())
-            ttk.Checkbutton(steps, text=st.replace("_", " "), variable=v).pack(side="left",
-                                                                             padx=(0, 14))
-            self.step_vars[st] = v
 
         bottom = ttk.Frame(f)
         bottom.grid(row=6, column=0, sticky="ew", pady=(6, 0))
@@ -432,36 +421,130 @@ class StartScreen(ttk.Frame):
                                   fg="white", font=("TkDefaultFont", 14, "bold"), padx=24,
                                   activebackground="#c9302c")
         self.stop_btn.pack(side="right", padx=(8, 0))
+        self.pause_btn = ttk.Button(bottom, text="Pause", style="Big.TButton",
+                                    command=self.toggle_pause, state="disabled")
+        self.pause_btn.pack(side="right", padx=(8, 0))
         self.start_btn = ttk.Button(bottom, text="Start", style="Big.TButton", command=self.start)
         self.start_btn.pack(side="right")
-        self.show_btns = []
-        for text, rel in reversed(SHOWS):
-            b = ttk.Button(bottom, text=text, command=lambda r=rel, t=text: self.show_run(t, r))
-            b.pack(side="right", padx=(0, 12))
-            self.show_btns.append(b)
 
-        run = ttk.LabelFrame(f, text="Run", padding=(8, 2))
-        run.grid(row=7, column=0, sticky="ew", pady=(6, 0))
-        ttk.Label(run, textvariable=self.app.main_panel.status_var, justify="left",
-                  wraplength=1100).pack(anchor="w")
+        # what the machine is doing: Main Control's current step | a small log (user,
+        # 2026-12-11): Machine control's log without the serial traffic (<< / >>)
+        info = ttk.Frame(f)
+        info.grid(row=7, column=0, sticky="ew", pady=(6, 0))
+        info.columnconfigure(0, weight=1, uniform="info")
+        info.columnconfigure(1, weight=1, uniform="info")
+        run = ttk.LabelFrame(info, text="Now", padding=(8, 2))
+        run.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        self.now_lbl = ttk.Label(run, textvariable=self.app.main_panel.status_var,
+                                 justify="left", wraplength=560)
+        self.now_lbl.pack(anchor="w", fill="x")
+        run.bind("<Configure>", lambda e: self.now_lbl.configure(
+            wraplength=max(200, e.width - 20)))
+        logf = ttk.LabelFrame(info, text="Log", padding=(4, 2))
+        logf.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        self.log_box = tk.Text(logf, height=LOG_LINES, wrap="word", state="disabled",
+                               font=("TkDefaultFont", 9), relief="flat", bg="#f7f7f7")
+        sb = ttk.Scrollbar(logf, command=self.log_box.yview)
+        self.log_box.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.log_box.pack(side="left", fill="both", expand=True)
+        if self.add_log not in self.app.log_listeners:
+            self.app.log_listeners.append(self.add_log)
         self.update_all()
+
+    def add_log(self, text):
+        """A line of Machine control's log (not the serial traffic) -> the small log."""
+        if text.startswith(("<<", ">>")):
+            return
+        box = getattr(self, "log_box", None)
+        if box is None or not box.winfo_exists():
+            return
+        box.configure(state="normal")
+        box.insert("end", time.strftime("%H:%M:%S  ") + text + "\n")
+        if int(box.index("end-1c").split(".")[0]) > LOG_KEEP:
+            box.delete("1.0", "2.0")
+        box.see("end")
+        box.configure(state="disabled")
+
+    # ------------------------------------------------------------- camera (right side)
+    def _build_camera(self, parent):
+        """The live view and the last picture of the run (user, 2026-12-11)."""
+        cam = ttk.LabelFrame(parent, text="Camera", padding=4)
+        cam.grid(row=0, column=1, sticky="nsew", padx=(6, 3), pady=3)
+        cam.columnconfigure(0, weight=1)
+        self.shot_seen = -1
+        self.cam_state = None
+        if CAMERA_MISSING or getattr(self.app, "camera_page", None) is None:
+            ttk.Label(cam, text="No camera software on this computer"
+                      + (f" ({CAMERA_MISSING})" if CAMERA_MISSING else ""),
+                      wraplength=400).grid(row=0, column=0, sticky="w")
+            self.live_view = self.shot_view = None
+            return
+        head = ttk.Frame(cam)
+        head.grid(row=0, column=0, sticky="ew")
+        ttk.Label(head, text="Live", style="Head.TLabel").pack(side="left")
+        self.cam_btn = ttk.Button(head, text="Start camera",
+                                  command=self.app.camera_page.toggle_camera)
+        self.cam_btn.pack(side="right")
+        self.live_view = ImageView(cam)
+        self.live_view.canvas.configure(cursor="arrow", height=150)
+        self.live_view.grid(row=1, column=0, sticky="nsew", pady=(2, 6))
+        cam.rowconfigure(1, weight=1)
+        self.shot_var = tk.StringVar(value="Last picture: none yet")
+        ttk.Label(cam, textvariable=self.shot_var, style="Head.TLabel").grid(
+            row=2, column=0, sticky="w")
+        self.shot_view = ImageView(cam)
+        self.shot_view.canvas.configure(cursor="arrow", height=150)
+        self.shot_view.grid(row=3, column=0, sticky="nsew", pady=(2, 0))
+        cam.rowconfigure(3, weight=1)
+        self.shot_view.message("The pictures of the run come here.")
+        self.shot_img = None
+        self.shot_view.canvas.bind("<Configure>", lambda e: self._redraw_shot(), add="+")
+
+    def _redraw_shot(self):
+        if self.shot_view is not None and self.shot_img is not None:
+            try:
+                self.shot_view.show(self.shot_img)
+            except tk.TclError:
+                pass
+
+    def _live_tick(self):
+        """Feeds the live view and shows a new run picture (about 7 times a second)."""
+        try:
+            cp = getattr(self.app, "camera_page", None)
+            if (self.live_view is not None and cp is not None and self.user
+                    and self.visible and self.live_view.winfo_exists()):
+                cam = getattr(cp, "camera", None)
+                if cam is not None and cam.is_open:
+                    frame = cam.latest()
+                    if frame is not None:
+                        self.live_view.show(frame)
+                        self.live_view.message("")
+                    self.cam_state = "on"
+                elif self.cam_state != "off":
+                    self.cam_state = "off"
+                    if self.live_view.item is not None:
+                        self.live_view.canvas.delete(self.live_view.item)
+                        self.live_view.item = None
+                    self.live_view.message("Camera off. It starts by itself at the run's "
+                                           "first picture, or press Start camera.")
+                if cp.shot_id != self.shot_seen and cp.last_shot is not None:
+                    self.shot_seen = cp.shot_id
+                    self.shot_img, caption = cp.last_shot
+                    self.shot_var.set("Last picture: " + caption)
+                    self.shot_view.message("")
+                    self._redraw_shot()
+        except tk.TclError:
+            pass
+        self.live_id = self.after(LIVE_MS, self._live_tick)
 
     # ------------------------------------------------------------- counting
     def tubes(self):
         return sum(c.count for c in self.tube_cards)
 
-    def chosen(self):
-        """The ticked steps, in order (all of them before the screen is built)."""
-        sv = getattr(self, "step_vars", None)
-        return [st for st in STEPS if sv is None or sv[st].get()]
-
     def tips_needed(self):
-        """The highest tip number used: tips are numbered by step (Step_7 starts after
-        Step_5's), so with Step_7 all 4 per tube must be there."""
-        ch = self.chosen()
-        per = (sum(TIPS_PER_STEP.values()) if FINAL_TRAY_STEP in ch
-               else sum(TIPS_PER_STEP[st] for st in ch if st in TIPS_PER_STEP))
-        return per * self.tubes()
+        """Step_5 uses tips 1..2n, Step_7 tips 2n+1..4n: 4 per tube."""
+        return TIPS_PER_TUBE * self.tubes()
 
     def tips_loaded(self):
         return sum(c.count for c in self.tip_cards)
@@ -487,9 +570,7 @@ class StartScreen(ttk.Frame):
         tips_txt = f"pipette tips: {need} needed, {have} loaded"
         self.summary_var.set(
             f"Tubes: {n}{tray_txt}   -   {tips_txt}"
-            + ("  NOT ENOUGH" if need > have else "")
-            + f"   -   final tray: {'in place' if self.final_card.on else 'not in place'}"
-            + ('' if FINAL_TRAY_STEP in self.chosen() else ' (not needed)'))
+            + ("  NOT ENOUGH" if need > have else ""))
         self.summary_lbl.configure(foreground="#c0392b" if need > have else "")
 
     # ------------------------------------------------------------- start
@@ -502,10 +583,6 @@ class StartScreen(ttk.Frame):
             out.append(f"Not enough pipette tips: {n} tube(s) x {self.tips_needed() // n} = "
                        f"{self.tips_needed()} needed, {self.tips_loaded()} loaded. "
                        "Tick a filled tip tray.")
-        if FINAL_TRAY_STEP in self.chosen() and not self.final_card.on:
-            out.append("The final tray is not in place.")
-        if not self.chosen():
-            out.append("No steps chosen: tick at least one of Step 4 - 7.")
         todo = [t for t, v in zip(START_CHECKS, self.check_vars) if not v.get()]
         if todo:
             out.append("Check and tick first: " + "; ".join(todo) + ".")
@@ -515,6 +592,24 @@ class StartScreen(ttk.Frame):
         r = self.app.main_panel.runner
         return bool(r and r.running)
 
+    def toggle_pause(self):
+        """Pause (user, 2026-12-11): the moves going on now are finished, then the machine
+        waits before its next step; Continue goes on from there. STOP still stops."""
+        if self.running():
+            self.app.set_paused(not self.app.paused)
+            self._tick_buttons()
+
+    def _tick_buttons(self):
+        run = self.running()
+        if not run and self.app.paused:              # the run ended / was stopped
+            self.app.set_paused(False)
+        self.start_btn.configure(state="disabled" if run else "normal")
+        if self.app.paused:
+            text = "Continue" if self.app.pause_waiting else "Pausing..."
+        else:
+            text = "Pause"
+        self.pause_btn.configure(text=text, state="normal" if run else "disabled")
+
     def start(self):
         if self.running():
             return
@@ -522,21 +617,9 @@ class StartScreen(ttk.Frame):
         if bad:
             messagebox.showwarning("Cannot start", "\n\n".join(bad))
             return
-        ch = self.chosen()
-        if HOMES_STEP not in ch and not messagebox.askokcancel(
-                "Start without Step 4",
-                f"Step 4 (with Home ALL) is not chosen. The machine must already be homed "
-                f"and set up for {ch[0].replace('_', ' ')}.\n\nStart "
-                + ", ".join(c.replace("_", " ") for c in ch) + "?", icon="warning"):
-            return
-        files = [f"main_sequences/Final sequences/{st}.csv" for st in ch]
-        if self._run_files(" + ".join(c.replace("_", " ") for c in ch), files, self.tubes()):
+        if self._run_files("Full run (Step 4 - 7)", FULL_RUN, self.tubes()):
             for v in self.check_vars:        # checked again before the next run
                 v.set(False)
-
-    def show_run(self, title, rel):
-        if not self.running():
-            self._run_files(title, [rel], 1)
 
     def _run_files(self, title, files, tubes):
         """Main Control runs these files one after the other (one RUN row each). True if
@@ -575,15 +658,18 @@ class StartScreen(ttk.Frame):
                         text = "TEST MODE - " + text
                 self.conn_var.set(text)
                 self.conn_lbl.configure(bg=bg)
-                state = "disabled" if self.running() else "normal"
-                for b in [self.start_btn] + self.show_btns:
-                    b.configure(state=state)
+                self._tick_buttons()
+                cp = getattr(app, "camera_page", None)
+                if getattr(self, "cam_btn", None) is not None and hasattr(cp, "b_cam"):
+                    self.cam_btn.configure(text=cp.b_cam.cget("text"),
+                                           state=cp.b_cam.cget("state"))
             except tk.TclError:
                 pass
         self.tick_id = self.after(300, self._tick)
 
     def destroy(self):
-        if getattr(self, "tick_id", None):
-            self.after_cancel(self.tick_id)
-            self.tick_id = None
+        for name in ("tick_id", "live_id"):
+            if getattr(self, name, None):
+                self.after_cancel(getattr(self, name))
+                setattr(self, name, None)
         super().destroy()

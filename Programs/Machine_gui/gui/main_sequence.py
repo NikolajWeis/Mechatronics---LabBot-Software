@@ -921,7 +921,9 @@ class MasterRunner:
         if (self.running and not self.starting and not self.children and not self.waits
                 and self.dialog is None):
             self.gi += 1
-            self._start_group()
+            hold = getattr(self.app, "hold_if_paused", None)
+            if hold is None or not hold(self._start_group):   # Pause: wait for Continue
+                self._start_group()
 
     def _condition(self, cond, n):
         if cond in ("CLEAR", "DIRTY"):
@@ -1615,6 +1617,8 @@ class MainSequencePanel(ttk.LabelFrame):
         for k, r in enumerate(rows):
             what, value = describe(r)
             self.child_text[k] = f"{r['action']} {what} {value}".strip()
+        self.app.log(f"Main Control: {self.step_head}: "
+                     + "; ".join(t for _, t in sorted(self.child_text.items())))
         self._show_status()
 
     def _on_child(self, k, text):

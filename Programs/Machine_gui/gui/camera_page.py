@@ -160,6 +160,9 @@ class CameraPage(ttk.Frame):
         super().__init__(parent)
         self.app = app
         st = app.settings.get("camera")
+        # the last picture of a run (LINE / SURFACE / TIP) with its drawing, for the start
+        # screen (user, 2026-12-11): (image, caption); shot_id counts up at every new one
+        self.last_shot, self.shot_id = None, 0
         st = st if isinstance(st, dict) else {}
         self.cfg_raw = {**DEFAULT_SETTINGS["line"], **(st.get("line") or {})}
         self.columnconfigure((0, 1), weight=1, uniform="half")
@@ -623,6 +626,8 @@ class CameraPage(ttk.Frame):
                 for k in sips:
                     self._mark_pipette(shown, top + SIP_STEP_MM * k, str(k))
                 self._show_later(still, shown)
+                self._remember_shot(shown, (f"Liquid surface {top:g} mm" if found
+                                            else "Liquid surface: no line"))
             else:
                 still.message("no picture")
         if error:
@@ -734,6 +739,8 @@ class CameraPage(ttk.Frame):
                 if out.get("found") and out.get("d_mm") is not None:
                     self._mark_pipette(shown, out["d_mm"])
                 self._show_later(still, shown)
+                self._remember_shot(shown, (f"Liquid line {out['depth_mm']} mm" if out.get("found")
+                                            else "Liquid line: none found (default used)"))
             else:
                 still.message("no picture")
         if error:
@@ -779,8 +786,11 @@ class CameraPage(ttk.Frame):
         if still is not None:
             if frame is not None:
                 cfg = self.tip.cfg()
-                self._show_later(still, draw_tip(frame, res, cfg, "" if res else err,
-                                                 crop=zoom_box(frame, cfg.roi)))
+                shown = draw_tip(frame, res, cfg, "" if res else err,
+                                 crop=zoom_box(frame, cfg.roi))
+                self._show_later(still, shown)
+                self._remember_shot(shown, "Pipette tip: " + (
+                    "NO ANALYSIS" if res is None else "CLEAR" if res.clear else "NOT CLEAR"))
             else:
                 still.message("no picture")
         # what it would do in the real run (user, 2026-12-07: a message only, the show goes on)
@@ -811,6 +821,10 @@ class CameraPage(ttk.Frame):
         self._popup_bottom(d, lines, big, "", busy="Running...")
         self.app.root.bell()
         self._go_on()
+
+    def _remember_shot(self, img, caption):
+        self.last_shot = (img, f"{time.strftime('%H:%M:%S')}  {caption}")
+        self.shot_id += 1
 
     def _mark_pipette(self, img, d_mm, label="pipette"):
         """A cyan ring on the tube axis at d_mm below the tube's top (the same scale as the

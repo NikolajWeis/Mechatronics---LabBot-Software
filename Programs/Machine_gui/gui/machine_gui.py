@@ -163,8 +163,13 @@ class MachineGUI:
         root.after(POLL_MS, self.poll_serial)
         # the LabBot start screen (launcher tick box "Start-GUI enabled", user 2026-12-07)
         self.start_screen = None
+        self.log_listeners = []                  # e.g. the start screen's small log
+        # Pause (start screen, user 2026-12-11): the runners finish the step they are in,
+        # then wait here (their next step) until Continue; STOP ALL clears it
+        self.paused = False
+        self.pause_waiting = []
         if start_screen:
-            ttk.Button(self.controls_frame, text="Start screen",
+            ttk.Button(self.controls_frame, text="Back to start page",
                        command=lambda: self.start_screen.show()).pack(side="right", padx=10)
             self.start_screen = StartScreen(self)
 
@@ -350,6 +355,11 @@ class MachineGUI:
             self.log_box.delete("1.0", "2.0")
         self.log_box.see("end")
         self.log_box.configure(state="disabled")
+        for listener in list(getattr(self, "log_listeners", ())):
+            try:
+                listener(text)
+            except tk.TclError:
+                pass
 
     def connected(self):
         return self.link is not None
@@ -661,7 +671,29 @@ class MachineGUI:
     def on_enable(self):
         self.send(f"E {1 if self.enable_var.get() else 0}")
 
+    def hold_if_paused(self, resume):
+        """A runner's next step: held while paused (True), else False (go on)."""
+        if not self.paused:
+            return False
+        self.pause_waiting.append(resume)
+        if len(self.pause_waiting) == 1:
+            self.log("Paused: the machine waits (press Continue)")
+        return True
+
+    def set_paused(self, on):
+        if on == self.paused:
+            return
+        self.paused = on
+        if on:
+            self.log("Pause: the current step is finished first")
+            return
+        waiting, self.pause_waiting = self.pause_waiting, []
+        self.log("Continue")
+        for resume in waiting:
+            resume()                               # a stopped runner does nothing
+
     def stop_all(self):
+        self.paused, self.pause_waiting = False, []
         for r in list(self.runners):
             r.abort("Stopped: STOP ALL")
         self.jogging.clear()
